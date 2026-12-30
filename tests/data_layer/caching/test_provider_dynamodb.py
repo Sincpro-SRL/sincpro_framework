@@ -14,7 +14,7 @@ from sincpro_framework.data_layer.store import KeyValueStore  # noqa: E402
 from sincpro_framework.data_layer.store.adapters.dynamodb import (  # noqa: E402
     DynamoKeyValue,
 )
-from sincpro_framework.runtime.testing import KeyValueStoreContract  # noqa: E402
+from sincpro_framework.test_environment.unit import KeyValueStoreContract  # noqa: E402
 
 TABLE = "sincpro-cache"
 

@@ -9,10 +9,10 @@ from datetime import timedelta
 import pytest
 
 from sincpro_framework import exceptions
-from sincpro_framework.circuit_breaker import CircuitBreaker
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.event_driven import Forwarded, Forwarding, ForwardingHook, Publisher
+from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker
 
 QUICKLY = timedelta(milliseconds=5)
 WAIT = 5

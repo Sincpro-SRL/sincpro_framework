@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Permission, security
 from sincpro_framework.context import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -49,6 +48,7 @@ from sincpro_framework.entrypoints.services.architecture_measures import _cycles
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction, InteractionCommand
 from sincpro_framework.introspection import entity_tags
+from sincpro_framework.plugins.auth import AccessControl, Permission, security
 from sincpro_framework.registry import Registry
 
 

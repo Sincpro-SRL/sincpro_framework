@@ -40,7 +40,7 @@ export TENANT=acme          # optional: GlitchTip environment + tenant tag
 ```
 
 The DSN is read from the framework conf, which resolves `sentry_dsn` from
-`SENTRY_PYTHON_DSN` (`sincpro_framework/conf/sincpro_framework_conf.yml:6`); with the
+`SENTRY_PYTHON_DSN` (`sincpro_framework/settings/conf/sincpro_framework_conf.yml:6`); with the
 extra installed and that variable set, a bus build reports `on:init` instead of `off`.
 `package=` on `UseFramework` is the escape hatch when the caller that built the bus is
 not the library that should own the release (`sincpro_framework/use_bus.py:32-58`).
@@ -106,7 +106,7 @@ Everything is a status, never an exception (`sincpro_framework/observability/err
   (`sincpro_framework/observability/domain.py:90-94`).
 
 `sentry_dsn` resolves from `SENTRY_PYTHON_DSN` in the shipped conf file, and `tenant`
-from `TENANT` (`sincpro_framework/conf/sincpro_framework_conf.yml:6`, `:9`); the
+from `TENANT` (`sincpro_framework/settings/conf/sincpro_framework_conf.yml:6`, `:9`); the
 [configuration page](/openwiki/concepts/configuration.md) owns those fields. What
 error reporting does with `tenant` is its own behaviour: it becomes the client's
 `environment` when non-empty (`setup.py:64-66`) **and** the `tenant` tag on every

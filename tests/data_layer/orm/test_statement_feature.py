@@ -12,11 +12,11 @@ import pytest
 from sqlalchemy import Column, MetaData, Table, Text, column, text
 
 from sincpro_framework import Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Identity, Permission, security
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.ddd import Criteria, Query, ResponsePaginatedQuery
 from sincpro_framework.ddd.criteria import Pagination
+from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 
 from .engines import fresh
 from .models import EPOCH, ROW_COUNT, Things, mapper_registry, thing_table

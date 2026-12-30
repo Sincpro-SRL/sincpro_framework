@@ -11,7 +11,7 @@ in the composition root, behind the `[aws]` extra (boto3).
 | Key-value store (cache, idempotency, context, leases) | `DynamoKeyValue` | `sincpro_framework.data_layer.store.adapters.dynamodb` |
 | Object storage | `S3CompatibleObjectStore` | `sincpro_framework.data_layer.object_storage` |
 | Settings sources | `ParameterStore` (`$SSM:`), `SecretsManager` (`$SECRET:`) | `sincpro_framework.settings.adapters.aws` |
-| Clients | `aws_client(service, given=None)` | `sincpro_framework.common.aws` |
+| Clients | `aws_client(service, given=None)` | `sincpro_framework.infrastructure.aws` |
 
 ## The problem: the cloud leaks into the domain
 
@@ -78,7 +78,7 @@ sequenceDiagram
 The queue a channel is read from, and a client handed in so boto3 is never imported:
 
 ```python
-from sincpro_framework.common.aws import aws_client
+from sincpro_framework.infrastructure.aws import aws_client
 from sincpro_framework.entrypoints.adapters.queue.sqs import queue_name
 
 assert queue_name("billing.invoice.v1.issued") == "billing-invoice-v1-issued"

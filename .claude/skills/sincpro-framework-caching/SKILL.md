@@ -62,8 +62,8 @@ any value, `Idempotency` runs a write once per key — built by hand when a stor
 | `IdempotencyRecords` / `KeyValueRecords(store)` | Where claims and answers live: yours over a database (transactional, `transaction()`) / on a key-value store (best effort) | port / adapter | `sincpro_framework.data_layer.caching` |
 | `DatabaseIdempotencyRecords(database, table)` / `template_table.idempotency_table(name, metadata)` | Exactly once: the claim commits on its own, the answer in the write's unit of work — `@bus.idempotency.exactly_once(records)` | adapter / table | `sincpro_framework.data_layer.orm` |
 | `KeyValueRuns(store)` | Crons across replicas: one claim per tick | adapter | `sincpro_framework.entrypoints.adapters.cron` |
-| `KeyValueStoreContract` / `IdempotencyRecordsContract` | Test base classes a store / records of yours inherit | test contract | `sincpro_framework.runtime.testing` |
-| `CodecContract` / `FreshnessContract` / `EvictionContract` | Same, for a codec / freshness / eviction | test contract | `sincpro_framework.runtime.testing` |
+| `KeyValueStoreContract` / `IdempotencyRecordsContract` | Test base classes a store / records of yours inherit | test contract | `sincpro_framework.test_environment.unit` |
+| `CodecContract` / `FreshnessContract` / `EvictionContract` | Same, for a codec / freshness / eviction | test contract | `sincpro_framework.test_environment.unit` |
 
 Look-alikes: `QueryCachePolicy` (QueryCaching) ≠ `CachePolicy` (Cache) ≠ `IdempotencyPolicy`.
 `QueryCachePolicy.depends_on` (a field: extra aggregates) ≠ `QueryCaching.depends_on(query)` (a method:

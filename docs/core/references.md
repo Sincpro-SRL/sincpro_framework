@@ -34,7 +34,7 @@ Before publishing a reference in an event or contract, check whether the recipie
 model identity and can represent an unresolved or inaccessible target. Keep identity stable
 when changing an internal table or adapter.
 
-[Reference implementation](../../sincpro_framework/references/) ·
+[Reference implementation](../../sincpro_framework/ddd/references/) ·
 [Domain model](domain.md) · [Cross-context calls](../entrypoints/remote-contexts.md)
 
 <a id="bibliography"></a>

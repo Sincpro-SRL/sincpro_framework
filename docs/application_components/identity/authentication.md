@@ -17,11 +17,11 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ```python
 import time
 
-from sincpro_framework.auth import Credentials
-from sincpro_framework.auth.server import JwtProvider
-from sincpro_framework.auth import ClaimMapping, SharedSecrets, TrustedIssuer
-from sincpro_framework.auth import Unauthenticated
-from sincpro_framework.runtime.testing import signed_token
+from sincpro_framework.plugins.auth import Credentials
+from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth import ClaimMapping, SharedSecrets, TrustedIssuer
+from sincpro_framework.plugins.auth import Unauthenticated
+from sincpro_framework.test_environment.unit import signed_token
 
 KEYCLOAK = "https://auth.sincpro.com.bo/realms/sincpro"
 SECRET = "a shared secret of thirty-two by!"
@@ -67,8 +67,8 @@ assert provider.authenticate(bearer(token(iss="https://elsewhere"))) is None   #
 ```python
 from datetime import UTC, datetime, timedelta
 
-from sincpro_framework.auth import InMemoryRevocations, Permission
-from sincpro_framework.auth.grants import RolePermissions
+from sincpro_framework.plugins.auth import InMemoryRevocations, Permission
+from sincpro_framework.plugins.auth.grants import RolePermissions
 
 
 class BillingPermission(Permission):
@@ -110,7 +110,7 @@ assert backchannel_logout("not a logout token") == 400
 ### Where to get a token
 
 ```python
-from sincpro_framework.auth.server import ProtectedResource
+from sincpro_framework.plugins.auth.server import ProtectedResource
 
 resource = ProtectedResource("https://billing.sincpro.com.bo/mcp", authorization_servers=[KEYCLOAK])
 provider = JwtProvider(keycloak, resource=resource, realm="billing")
@@ -121,7 +121,7 @@ assert provider.challenge_for(Unauthenticated("token expired")) == (
 ```
 
 ```python
-from sincpro_framework.auth import Unauthenticated
+from sincpro_framework.plugins.auth import Unauthenticated
 
 nobody = Unauthenticated("authenticate to run IssueInvoice", anonymous=True)
 assert nobody.refusal_body() == {
@@ -137,8 +137,8 @@ assert Unauthenticated.from_error_body({"kind": "permission_denied", "detail": "
 ### Public keys: an identity provider's, by discovery — `[jwt]`
 
 ```python
-from sincpro_framework.auth import PrivateKey
-from sincpro_framework.runtime.testing import ScriptedHttp
+from sincpro_framework.plugins.auth import PrivateKey
+from sincpro_framework.test_environment.unit import ScriptedHttp
 
 signing = PrivateKey.generate("ES256", key_id="kc-1")         # Keycloak's, in this example
 http = ScriptedHttp({                                          # what Keycloak would answer
@@ -162,7 +162,7 @@ assert keycloak_provider.authenticate(bearer(signed)).subject == "user:4c1d"
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Assurance, Identity, security
+from sincpro_framework.plugins.auth import AccessControl, Assurance, Identity, security
 
 
 class CommandApprovePayment(DataTransferObject):
@@ -203,8 +203,8 @@ with security.as_identity(with_password_only):
 ### Opaque tokens: introspection — RFC 7662
 
 ```python
-from sincpro_framework.auth.client import ClientSecretBasic
-from sincpro_framework.auth.server import IntrospectionProvider
+from sincpro_framework.plugins.auth.client import ClientSecretBasic
+from sincpro_framework.plugins.auth.server import IntrospectionProvider
 
 introspect = f"{KEYCLOAK}/protocol/openid-connect/token/introspect"
 http = ScriptedHttp({f"POST {introspect}": {"active": True, "sub": "4c1d", "aud": "billing-api",
@@ -227,9 +227,9 @@ answer counts while the issuer does not respond. [When to use each](choosing.md#
 ### Webhooks: a signature over the body
 
 ```python
-from sincpro_framework.auth import HexDigest, TimestampedSignature
-from sincpro_framework.auth.client import OutgoingRequest, RequestSigner
-from sincpro_framework.auth.server import SignatureProvider
+from sincpro_framework.plugins.auth import HexDigest, TimestampedSignature
+from sincpro_framework.plugins.auth.client import OutgoingRequest, RequestSigner
+from sincpro_framework.plugins.auth.server import SignatureProvider
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 
 gateway = SignatureProvider(
@@ -249,8 +249,8 @@ assert sender.subject == "service:payment-gateway"
 ### Tokens bound to a key or a certificate — `[jwt]`
 
 ```python
-from sincpro_framework.auth.client import DpopProver
-from sincpro_framework.auth.server import DpopProofs
+from sincpro_framework.plugins.auth.client import DpopProver
+from sincpro_framework.plugins.auth.server import DpopProofs
 
 client_key = DpopProver()                                      # the client's — ClientCredentials(dpop=…)
 bound = signed_token(
@@ -281,7 +281,7 @@ refuses it instead. A client certificate that is presented and is not the token'
 refused.
 
 ```python
-from sincpro_framework.auth.server import WhenUnproven
+from sincpro_framework.plugins.auth.server import WhenUnproven
 
 without_proof = Credentials(transport="http", headers={"authorization": f"Bearer {bound}"})
 assert JwtProvider(own).authenticate(without_proof).subject == "user:ana"
@@ -294,7 +294,7 @@ except Unauthenticated as refused:
 ### Decisions taken outside: policy engines
 
 ```python
-from sincpro_framework.auth.server import AuthZenEngine, PolicyEngineProvider, OpaEngine, OpenFgaEngine
+from sincpro_framework.plugins.auth.server import AuthZenEngine, PolicyEngineProvider, OpaEngine, OpenFgaEngine
 
 pdp = ScriptedHttp({"POST https://pdp.internal/access/v1/evaluation": {"decision": True}})
 decided = PolicyEngineProvider(provider, AuthZenEngine("https://pdp.internal", http=pdp))
@@ -309,9 +309,9 @@ import base64
 import hashlib
 from urllib.parse import parse_qs, urlsplit
 
-from sincpro_framework.auth import Identity, InMemoryRevocations
-from sincpro_framework.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth import Identity, InMemoryRevocations
+from sincpro_framework.plugins.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
+from sincpro_framework.plugins.auth.server import (
     AuthorizationRequest,
     AuthorizationServer,
     InMemoryOAuthClients,
@@ -364,7 +364,7 @@ oauth.revoke(renewed.answer()["refresh_token"], client.client_id)               
 ### Resources: the audience the verifier accepts — RFC 8707
 
 ```python
-from sincpro_framework.auth import OAuthError, OAuthErrorCode, Resources
+from sincpro_framework.plugins.auth import OAuthError, OAuthErrorCode, Resources
 
 MCP = "https://mcp.sincpro.com.bo/mcp"
 CALLBACK = "https://claude.ai/api/mcp/auth_callback"
@@ -403,13 +403,13 @@ except OAuthError as refused:
 ### Clients by their metadata document — CIMD
 
 ```python
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth.server import (
     ClientRegistries,
     KeyValueOAuthClients,
     MetadataDocumentClients,
 )
 from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.runtime.testing import ScriptedHttp
+from sincpro_framework.test_environment.unit import ScriptedHttp
 
 DOCUMENT = "https://claude.ai/oauth/mcp-client.json"
 documents = ScriptedHttp({DOCUMENT: ScriptedHttp.answer({   # MetadataDocumentClients() alone

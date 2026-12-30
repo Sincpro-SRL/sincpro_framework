@@ -44,7 +44,7 @@ from sincpro_framework.data_layer.caching.domain.validation import ExternalVersi
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore, RedisKeyValue
 from sincpro_framework.ddd import Entity
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 
 def keys_in(server: fakeredis.FakeServer) -> list[str]:

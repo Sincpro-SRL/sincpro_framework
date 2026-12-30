@@ -110,7 +110,7 @@ The crons end with their service, however it ends, and the runs in progress fini
 
 ```python
 from sincpro_framework.entrypoints.adapters.cron import InMemoryRuns, RunOutcome
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 clock = ManualClock(datetime(2026, 9, 26, 5, 59, tzinfo=UTC))       # 01:59 in La Paz
 gateway = CronGateway([cron_payments], clock=clock, runs=InMemoryRuns())

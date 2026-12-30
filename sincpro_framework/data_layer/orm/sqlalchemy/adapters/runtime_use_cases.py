@@ -15,7 +15,7 @@ from sqlalchemy import (
 )
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.runtime.runtime_use_cases import RuntimeUseCase, UseCaseStore
+from sincpro_framework.plugins.runtime_use_cases import RuntimeUseCase, UseCaseStore
 
 
 class SqlUseCases(UseCaseStore):

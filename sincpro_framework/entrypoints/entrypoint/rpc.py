@@ -12,7 +12,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
 from typing import Any, ClassVar
 
-from sincpro_framework.auth import Credentials, security
 from sincpro_framework.entrypoints.adapters.rpc import serving
 from sincpro_framework.entrypoints.adapters.rpc.jrpc import (
     DEFAULT_MAX_BATCH_SIZE,
@@ -30,6 +29,7 @@ from sincpro_framework.entrypoints.domain.surface import Exposure, Resolved, Wir
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
 from sincpro_framework.entrypoints.services.client_contract import contract_of
 from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
+from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.use_bus import UseFramework
 
 ALIAS_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")

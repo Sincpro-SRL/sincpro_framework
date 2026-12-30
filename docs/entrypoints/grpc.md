@@ -481,7 +481,7 @@ An `options=` entry with the same key replaces any of these.
 [Describe and .proto export](../../sincpro_framework/entrypoints/adapters/grpc/proto.py) ·
 [Wire: Struct, status, reflection](../../sincpro_framework/entrypoints/adapters/grpc/wire.py) ·
 [Client](../../sincpro_framework/entrypoints/adapters/grpc/client.py) ·
-[Server, health, metadata](../../sincpro_framework/common/transport/grpc.py) ·
+[Server, health, metadata](../../sincpro_framework/infrastructure/transport/grpc.py) ·
 [gRPC tests](../../tests/entrypoints/adapters/grpc/) · [Async execution](../core/async.md) ·
 [Declared exposure](README.md#exposure) · [Public contracts](contracts.md) ·
 [MCP](mcp.md) · [JSON-RPC](rpc.md)

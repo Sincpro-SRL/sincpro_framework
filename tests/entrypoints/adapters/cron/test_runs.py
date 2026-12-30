@@ -21,7 +21,7 @@ from sincpro_framework.entrypoints.adapters.cron import (
     RunOutcome,
     Tick,
 )
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 TICK = datetime(2026, 9, 26, 2, 0, tzinfo=UTC)
 

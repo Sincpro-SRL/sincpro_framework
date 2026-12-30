@@ -21,7 +21,7 @@ from sincpro_framework.data_layer.caching.domain.codec import Codec
 from sincpro_framework.data_layer.caching.domain.eviction import Eviction
 from sincpro_framework.data_layer.caching.domain.freshness import Freshness
 from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.runtime.testing import (
+from sincpro_framework.test_environment.unit import (
     CodecContract,
     EvictionContract,
     FreshnessContract,

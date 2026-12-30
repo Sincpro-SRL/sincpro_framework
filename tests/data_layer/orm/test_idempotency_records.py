@@ -25,7 +25,7 @@ from sincpro_framework.entrypoints.adapters.queue.inbox import (
     InboxCompletion,
     fingerprint_of,
 )
-from sincpro_framework.runtime.testing import IdempotencyRecordsContract, ManualClock
+from sincpro_framework.test_environment.unit import IdempotencyRecordsContract, ManualClock
 
 from .engines import fresh
 from .ledger_models import Owner, bank, declare

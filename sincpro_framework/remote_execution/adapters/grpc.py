@@ -13,10 +13,10 @@ near its per-message limit. This module imports gRPC — it is imported only whe
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from sincpro_framework.auth import security
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.common.transport.grpc import grpc
+from sincpro_framework.infrastructure.transport.grpc import grpc
 from sincpro_framework.observability.tracing.propagation import trace_carrier
+from sincpro_framework.plugins.auth import security
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.address import HostedAt, Scheme
 from sincpro_framework.remote_execution.domain.failure_codec import FailureCodec

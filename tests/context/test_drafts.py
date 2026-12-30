@@ -33,7 +33,7 @@ from sincpro_framework.ddd import apply_values
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.editing.drafts import refuse_stale
 from sincpro_framework.ddd.entity import Entity
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 TTL = timedelta(hours=1)
 ANA = {"user_id": "ana"}

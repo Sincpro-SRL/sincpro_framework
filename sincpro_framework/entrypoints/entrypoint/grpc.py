@@ -306,8 +306,8 @@ class GrpcGateway(Gateway):
         `max_connection_age` seconds so a load balancer rebalances; keepalive pings detect dead
         peers. `options` replaces any of them by key (`wire.server_options`).
         """
-        from sincpro_framework.common.transport.grpc import server
         from sincpro_framework.entrypoints.adapters.grpc import wire
+        from sincpro_framework.infrastructure.transport.grpc import server
 
         built = server(
             max_workers,
@@ -348,7 +348,7 @@ class GrpcGateway(Gateway):
         2. Started; the shutdown hook installed — drain first, then `stop(grace)`.
         Final: blocks until the server terminates.
         """
-        from sincpro_framework.common.transport.grpc import hook_graceful_shutdown
+        from sincpro_framework.infrastructure.transport.grpc import hook_graceful_shutdown
 
         server = self.server(
             max_workers=max_workers,

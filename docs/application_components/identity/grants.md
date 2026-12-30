@@ -11,8 +11,8 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ### The catalog
 
 ```python
-from sincpro_framework.auth import Permission
-from sincpro_framework.auth.grants import Category, Entitlement, GrantCatalog, Privilege, Role
+from sincpro_framework.plugins.auth import Permission
+from sincpro_framework.plugins.auth.grants import Category, Entitlement, GrantCatalog, Privilege, Role
 
 
 class BillingPermission(Permission):
@@ -47,8 +47,8 @@ assert catalog.level_of("invoicing", {"billing.approver"}) == manager
 ```python
 from datetime import UTC, datetime, timedelta
 
-from sincpro_framework.auth import Identity, InvalidGrant, PermissionDenied, security
-from sincpro_framework.auth.grants import Grants
+from sincpro_framework.plugins.auth import Identity, InvalidGrant, PermissionDenied, security
+from sincpro_framework.plugins.auth.grants import Grants
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 
 store = InMemoryKeyValue()                        # the context's store when not given: Redis
@@ -79,7 +79,7 @@ with security.as_identity(bo_admin):
 ```
 
 ```python
-from sincpro_framework.auth.grants import GrantChange
+from sincpro_framework.plugins.auth.grants import GrantChange
 
 
 @grants.allow
@@ -98,7 +98,7 @@ with security.as_identity(bo_admin):
 ### Resolved per call
 
 ```python
-from sincpro_framework.auth.grants import RoleMapping, ScopeLimit
+from sincpro_framework.plugins.auth.grants import RoleMapping, ScopeLimit
 
 grants = Grants(                                     # the same store: the same assignments
     catalog,

@@ -67,7 +67,7 @@ assert quiet.holder("import:2026-10-23") == "worker-b"
 ```python
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import InMemoryContexts
-from sincpro_framework.pipelines import Pipeline, PipelineRun, PipelineRuns, PipelineState
+from sincpro_framework.plugins.pipelines import Pipeline, PipelineRun, PipelineRuns, PipelineState
 
 
 class CommandImportDay(DataTransferObject):

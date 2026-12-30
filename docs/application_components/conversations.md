@@ -141,7 +141,7 @@ from dataclasses import dataclass
 
 from sincpro_framework import UseFramework
 from sincpro_framework.context import InMemoryContexts
-from sincpro_framework.conversations import (
+from sincpro_framework.plugins.conversations import (
     Channel,
     ConversationEvents,
     ConversationList,
@@ -171,7 +171,7 @@ from sincpro_framework.conversations import (
     Timeline,
     find_problems,
 )
-from sincpro_framework.conversations.adapters.in_memory_channel import InMemoryChannel
+from sincpro_framework.plugins.conversations.adapters.in_memory_channel import InMemoryChannel
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import DomainEvent, Entity
 from sincpro_framework.ddd.events import DeliverableEventMixin
@@ -576,7 +576,7 @@ column, and [tenancy](identity/tenancy.md) stamps and narrows every row. The Fea
 classes (`message_class`, `subscription_class`, `notification_class`, `summary_class`,
 `delivery_class`, `marker_class`). A person who works in two companies reads each company's inbox
 apart; another company's caller is answered not found.
-[Tenancy recipe test](../../tests/conversations/test_conversation_tenancy.py)
+[Tenancy recipe test](../../tests/plugins/conversations/test_conversation_tenancy.py)
 
 ### Chats
 
@@ -596,7 +596,7 @@ operation above works on it; `ChatDirectory[Chat]` adds who takes part and
 `LEFT` row. A private chat is not found for anyone outside it through any read.
 `ChatDirectory.may(action, chat, dto)` decides what is done to a chat (`ChatAction`);
 `ChatConversation.may(action, message, dto)` decides what is said in it.
-[Chat tests](../../tests/conversations/test_chats.py)
+[Chat tests](../../tests/plugins/conversations/test_chats.py)
 
 ## Reference
 
@@ -614,7 +614,7 @@ operation above works on it; `ChatDirectory[Chat]` adds who takes part and
 | `Subscription`, `Notification`, `ReadMarker`, `ConversationSummary`, `Delivery` | entities | Who follows, who was told, how far each person read, each conversation in one row, each send |
 | `Channel`, `OutboundMessage`, `Receipt` | port and values | A way out and what it answered |
 | `InMemoryChannel` | adapter | `conversations.adapters.in_memory_channel`: keeps what it sends in `sent` |
-| `MessageContent`, `Block`, `BodyFormat` | values | What a message says, from `sincpro_framework.messages`: text in a format, files, cards, mentions |
+| `MessageContent`, `Block`, `BodyFormat` | values | What a message says, from `sincpro_framework.plugins.conversations.messages`: text in a format, files, cards, mentions |
 
 ### Closed sets
 
@@ -663,7 +663,7 @@ deliverable, and a class the repository does not map.
 
 ### Tables
 
-`sincpro_framework.conversations.adapters.tables` builds each table for SQLAlchemy:
+`sincpro_framework.plugins.conversations.adapters.tables` builds each table for SQLAlchemy:
 `message_table`, `message_event_table`, `subscription_table`, `notification_table`,
 `read_marker_table`, `summary_table`, `delivery_table` and `chat_table`. One set serves the whole
 deployment; each bounded context maps its own message class on the shared message table, and the
@@ -699,8 +699,8 @@ map_events(registry, MessageEvent, message_event_table("message_events", metadat
 - A change notice that cannot be told is logged and the stored write stands; a screen that
   reconnects reads its position again.
 
-[Conversations implementation](../../sincpro_framework/conversations/) ·
-[Message content and cards](../../sincpro_framework/messages/) ·
-[Conversation tests](../../tests/conversations/) ·
-[Reliability tests](../../tests/conversations/test_conversation_reliability.py) ·
-[Channel tests](../../tests/conversations/test_channels.py)
+[Conversations implementation](../../sincpro_framework/plugins/conversations/) ·
+[Message content and cards](../../sincpro_framework/plugins/conversations/messages/) ·
+[Conversation tests](../../tests/plugins/conversations/) ·
+[Reliability tests](../../tests/plugins/conversations/test_conversation_reliability.py) ·
+[Channel tests](../../tests/plugins/conversations/test_channels.py)

@@ -1,8 +1,8 @@
 """What the JSON-RPC wire raises; its codes are `errors`, the protocol's catalogue."""
 
-from sincpro_framework.auth import AuthError
 from sincpro_framework.ddd.exceptions import DuplicateAggregate
 from sincpro_framework.exceptions import ClientError, FailureKind
+from sincpro_framework.plugins.auth import AuthError
 
 
 class MethodNotFound(ClientError):

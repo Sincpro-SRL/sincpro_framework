@@ -29,7 +29,7 @@ from sincpro_framework.ddd import (
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd import violations_of
 from sincpro_framework.ddd.entity import Entity
-from sincpro_framework.runtime.testing.contracts.computed_fields import (
+from sincpro_framework.test_environment.unit.contracts.computed_fields import (
     ComputedFieldsContract,
 )
 

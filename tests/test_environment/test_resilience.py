@@ -11,9 +11,9 @@ import httpx
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Identity, security
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth import AccessControl, Identity, security
 from sincpro_framework.test_environment import (
     DataPolicy,
     Dataset,
@@ -41,7 +41,7 @@ from sincpro_framework.test_environment.entrypoint.remote import (
     RemoteTestEnvironment,
 )
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
-from tests.common.leased_store import LeasedStore
+from tests.data_layer.store.leased_store import LeasedStore
 
 from .payments_application import CommandChargePayment, CommandCreatePayment, Payment
 

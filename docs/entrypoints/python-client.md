@@ -1,6 +1,6 @@
 # A Python client of a service
 
-`python -m sincpro_framework.service_client` reads the contract a service exports and writes one
+`python -m sincpro_framework.entrypoints.service_client` reads the contract a service exports and writes one
 Python module per bounded context: its Commands and answers as typed DTOs, and a client with one
 method per operation the service publishes over REST. An end-to-end test, a script or another
 service calls the API with it as any client does, over HTTP, with nothing copied by hand.
@@ -9,7 +9,7 @@ service calls the API with it as any client does, over HTTP, with nothing copied
 
 ```sh
 python -m sincpro_framework.entrypoints export-client-contract my_service.http:gateways contracts
-python -m sincpro_framework.service_client contracts/billing.contract.json --out clients
+python -m sincpro_framework.entrypoints.service_client contracts/billing.contract.json --out clients
 ```
 
 The second command writes `clients/billing_client.py`. The same contract writes the same bytes, and
@@ -17,7 +17,7 @@ nobody edits the file. In CI, `--check` writes nothing and fails when a client i
 contract writes:
 
 ```sh
-python -m sincpro_framework.service_client contracts/*.contract.json --out clients --check
+python -m sincpro_framework.entrypoints.service_client contracts/*.contract.json --out clients --check
 ```
 
 Calling needs `httpx`; generating does not.
@@ -93,7 +93,7 @@ To read what a request caused in the service, use the client of its
 - A route takes a path value with a `/` in it only if the service declares it so.
 - A contract exported by a framework that does not mark decimals gives them as `float | str`.
 
-[Generator](../../sincpro_framework/service_client/generation.py) ·
-[Client](../../sincpro_framework/service_client/client.py) ·
-[Tests](../../tests/service_client/test_generated_client.py) ·
+[Generator](../../sincpro_framework/entrypoints/service_client/generation.py) ·
+[Client](../../sincpro_framework/entrypoints/service_client/client.py) ·
+[Tests](../../tests/entrypoints/service_client/test_generated_client.py) ·
 [Client contract](contracts.md)

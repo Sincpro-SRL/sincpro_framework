@@ -28,7 +28,7 @@ runs:
     # One folder for everything Cargo compiles: the runtime alone, and the windows of the example.
     - name: Say where Cargo compiles
       if: inputs.environment == 'desktop'
-      run: echo "CARGO_TARGET_DIR=${{ github.workspace }}/sincpro_framework/desktop/runtime/target" >> "$GITHUB_ENV"
+      run: echo "CARGO_TARGET_DIR=${{ github.workspace }}/sincpro_framework/entrypoints/desktop/runtime/target" >> "$GITHUB_ENV"
       shell: bash
 
     - name: Setup Rust toolchain
@@ -38,7 +38,7 @@ runs:
         toolchain: stable
         components: rustfmt, clippy
         rustflags: ""
-        cache-workspaces: sincpro_framework/desktop/runtime -> target
+        cache-workspaces: sincpro_framework/entrypoints/desktop/runtime -> target
 
     - name: Initialize dependencies
       run: make init

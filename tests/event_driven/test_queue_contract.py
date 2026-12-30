@@ -7,7 +7,7 @@ from collections.abc import Callable
 import pytest
 
 from sincpro_framework.event_driven import Queue, Subscriber, SyncQueue
-from sincpro_framework.runtime.testing import QueueContract
+from sincpro_framework.test_environment.unit import QueueContract
 
 
 class TestSyncQueue(QueueContract):

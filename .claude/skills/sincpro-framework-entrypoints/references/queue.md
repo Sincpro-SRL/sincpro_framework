@@ -89,7 +89,7 @@ over `KeyValueRecords` the transaction opens nothing and it behaves as `AFTER_TH
 wire abandoned past `time_limit` never marks: its claim expires and the retry runs it; under
 `WITH_THE_RUN` its writes roll back with it.
 
-Prove a broker delivers like `SyncQueue` with `QueueContract` (`sincpro_framework.runtime.testing`):
+Prove a broker delivers like `SyncQueue` with `QueueContract` (`sincpro_framework.test_environment.unit`):
 same event, same correlation, causation = the publisher's execution.
 
 ## CloudEvents and the producer

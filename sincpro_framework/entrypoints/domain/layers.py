@@ -20,8 +20,8 @@ from collections.abc import Callable, Mapping
 from enum import StrEnum
 from typing import Any
 
-from sincpro_framework.auth import Credentials
 from sincpro_framework.context import EntrypointKind
+from sincpro_framework.plugins.auth import Credentials
 
 
 class Layer(StrEnum):

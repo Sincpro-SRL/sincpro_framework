@@ -505,6 +505,7 @@ def test_conf_uses_sentry_python_dsn():
     conf = (
         Path(__file__).resolve().parents[3]
         / "sincpro_framework"
+        / "settings"
         / "conf"
         / "sincpro_framework_conf.yml"
     )

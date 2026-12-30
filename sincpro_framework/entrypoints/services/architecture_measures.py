@@ -8,7 +8,6 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from sincpro_framework.auth.access_control.entrypoint.access_control import AccessControl
 from sincpro_framework.entrypoints.services.architecture_facts import (
     IntegrationKind,
     UseCaseKind,
@@ -17,7 +16,10 @@ from sincpro_framework.entrypoints.services.architecture_facts import (
 from sincpro_framework.interactions.entrypoint.problems import (
     find_problems as interaction_problems,
 )
-from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
+from sincpro_framework.plugins.auth.access_control.entrypoint.access_control import (
+    AccessControl,
+)
+from sincpro_framework.plugins.tenancy.entrypoint.tenancy import Tenancy
 from sincpro_framework.use_bus import UseFramework
 
 

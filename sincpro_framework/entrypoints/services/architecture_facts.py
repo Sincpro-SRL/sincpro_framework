@@ -19,15 +19,7 @@ from enum import StrEnum
 from typing import Any
 
 from sincpro_framework import exceptions
-from sincpro_framework.auth.access_control.entrypoint.access_control import AccessControl
 from sincpro_framework.common.naming import registered_name, type_name
-from sincpro_framework.conversations.entrypoint.entity_conversation import (
-    ChangeMessage,
-    EditMessage,
-    PostMessage,
-    ReactToMessage,
-    ReceiveMessage,
-)
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.events.domain_event import DomainEvent
 from sincpro_framework.ddd.events.mixins.deliverable import DeliverableEventMixin
@@ -69,7 +61,17 @@ from sincpro_framework.introspection.source_facts import (
     method_facts,
     return_class,
 )
-from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
+from sincpro_framework.plugins.auth.access_control.entrypoint.access_control import (
+    AccessControl,
+)
+from sincpro_framework.plugins.conversations.entrypoint.entity_conversation import (
+    ChangeMessage,
+    EditMessage,
+    PostMessage,
+    ReactToMessage,
+    ReceiveMessage,
+)
+from sincpro_framework.plugins.tenancy.entrypoint.tenancy import Tenancy
 from sincpro_framework.use_bus import UseFramework
 
 
@@ -568,7 +570,8 @@ def _framework_reads(handler: type, dto: type) -> list[type]:
     if not issubclass(handler, EntityReads):
         return []
     conversation = any(
-        base.__module__.startswith("sincpro_framework.conversations") for base in dto.__mro__
+        base.__module__.startswith("sincpro_framework.plugins.conversations")
+        for base in dto.__mro__
     )
     if role_of(dto) is Role.COMMAND and not conversation:
         return []

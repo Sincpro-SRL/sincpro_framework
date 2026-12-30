@@ -5,7 +5,6 @@ holds."""
 from datetime import timedelta
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Permission
 from sincpro_framework.data_layer.caching import (
     Cache,
     Idempotency,
@@ -14,6 +13,7 @@ from sincpro_framework.data_layer.caching import (
 )
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.plugins.auth import AccessControl, Permission
 
 
 class BillingPermission(Permission):

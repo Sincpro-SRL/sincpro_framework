@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.common.failures import GUIDANCE_OF
 from sincpro_framework.common.naming import upper_snake
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
@@ -21,6 +20,7 @@ from sincpro_framework.ddd import Query
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.entrypoints import RpcGateway
 from sincpro_framework.entrypoints.entrypoint.decorators import rpc
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 
 META_SCHEMA = Path(__file__).parent / "fixtures_openrpc_schema.json"
 

@@ -12,7 +12,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any
 
-from sincpro_framework.service_client.names import class_name
+from sincpro_framework.entrypoints.service_client.names import class_name
 
 
 def _shape(dependency: Mapping[str, Any], operations: Mapping[Any, Any]) -> str:

@@ -25,7 +25,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 
-from sincpro_framework.tenancy.domain.catalog import TenantStatus
+from sincpro_framework.plugins.tenancy.domain.catalog import TenantStatus
 
 
 def tenant_columns(field: str = "tenant_id", nullable: bool = True) -> list[Column[Any]]:

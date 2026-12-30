@@ -16,7 +16,6 @@ from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table, Text
 from sqlalchemy.orm import registry
 
 from sincpro_framework import Preview, UseFramework
-from sincpro_framework.auth import AccessControl
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.data_layer.orm import (
     Orphans,
@@ -45,6 +44,7 @@ from sincpro_framework.ddd import (
     check,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.plugins.auth import AccessControl
 
 from .engines import ENGINES, fresh
 

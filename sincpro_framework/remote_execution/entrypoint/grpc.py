@@ -13,14 +13,14 @@ Open Hosts share (`services.hosted_execution.execute_hosted`); the wire is the c
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from sincpro_framework.auth import Credentials
-from sincpro_framework.common.transport.grpc import (
+from sincpro_framework.infrastructure.transport.grpc import (
     TRACE_HEADERS,
     grpc,
     health_handler,
     server,
 )
 from sincpro_framework.observability import process
+from sincpro_framework.plugins.auth import Credentials
 from sincpro_framework.remote_execution.adapters.grpc import (
     ACCEPTED_HEADER,
     CONTEXT_HEADER,

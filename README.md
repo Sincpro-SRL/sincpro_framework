@@ -919,7 +919,7 @@ fails the first time it runs. One assertion checks the whole bus, every handler 
 
 ```python
 # tests/payments/test_framework_setup.py
-from sincpro_framework.runtime.testing import unregistered_dependencies
+from sincpro_framework.test_environment.unit import unregistered_dependencies
 
 from my_service.domains.payments import payments
 
@@ -984,7 +984,7 @@ fails. A name that was never registered is refused, so a typo cannot leave the r
 talking to the outside world.
 
 ```python
-from sincpro_framework.runtime.testing import override_dependencies
+from sincpro_framework.test_environment.unit import override_dependencies
 
 from my_service.domains.payments import payments
 from my_service.domains.payments.services.pay_with_card import CommandPayWithCard, ResponsePayWithCard
@@ -1025,7 +1025,7 @@ given one, so the subscribers still hear it.
 
 ```python
 from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
-from sincpro_framework.runtime.testing import RecordingQueue
+from sincpro_framework.test_environment.unit import RecordingQueue
 
 
 def test_issuing_publishes_invoice_issued():
@@ -1043,7 +1043,7 @@ Two checks read the package's source — without importing it, so an SDK that op
 connection on import is safe to check — and return what they find:
 
 ```python
-from sincpro_framework.runtime.testing import import_cycles, layer_violations
+from sincpro_framework.test_environment.unit import import_cycles, layer_violations
 
 
 def test_no_import_cycles():
@@ -1389,7 +1389,7 @@ A use case stored as source — its Commands, its Responses and the one handler 
 boundary applies to the stored definition as to a handler shipped in the package.
 
 ```python
-from sincpro_framework.runtime.runtime_use_cases import BusRegistry, RuntimeUseCase
+from sincpro_framework.plugins.runtime_use_cases import BusRegistry, RuntimeUseCase
 
 registry = BusRegistry(billing, store)                              # the code's bus + what is stored
 registry.check(RuntimeUseCase(name="quote", source=source, version=2))          # refused before it is saved
@@ -1604,14 +1604,14 @@ A section inherits a shared field it does not set (`qr.environment`) from the ne
 above, and overrides it by setting it. Everything required and missing is one validation error
 naming each path. `Secret[str]` masks a value everywhere it is printed. `describe_settings(settings)`
 lists each value with where it came from — file, section inherited, variable or default.
-`sincpro_framework.runtime.testing.settings_scope_violations` reports a context reading another context's
+`sincpro_framework.test_environment.unit.settings_scope_violations` reports a context reading another context's
 section, for a team that wants the rule. A shared class inheriting `FrameworkSettings` hands the
 framework its log, OTLP, Sentry and release settings — no `framework_settings.x = …` lines.
 
 ## 📦 Variables
 
 The framework reads its defaults from
-[sincpro_framework_conf.yml](sincpro_framework/conf/sincpro_framework_conf.yml).
+[sincpro_framework_conf.yml](sincpro_framework/settings/conf/sincpro_framework_conf.yml).
 These settings control logging, tracing, metrics and error reporting.
 
 - `otlp_endpoint`: OTLP exporter endpoint for distributed tracing. Resolved from `OTEL_EXPORTER_OTLP_ENDPOINT` env var. Default: `null` (tracing disabled). Requires `sincpro-framework[opentelemetry]`.

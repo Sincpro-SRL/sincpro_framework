@@ -57,7 +57,7 @@ anything imports `sincpro_framework` — and importing the package at all is eno
 nothing. The override env var is documented for operators at `README.md:1258-1262`.
 
 The shipped file contains no literal values at all — every field is a `$ENV:` reference, so every
-default lives in the Python model (`sincpro_framework/conf/sincpro_framework_conf.yml:1-9`):
+default lives in the Python model (`sincpro_framework/settings/conf/sincpro_framework_conf.yml:1-9`):
 
 ```yaml
 sincpro_framework_log_level: $ENV:SINCPRO_FRAMEWORK_LOG_LEVEL

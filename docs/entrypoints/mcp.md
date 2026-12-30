@@ -289,7 +289,7 @@ the tool. Here the in-memory caller carries no credentials, so the bus refuses i
 refusal arrives as a `Problem` the agent acts on.
 
 ```python
-from sincpro_framework.auth import AccessControl, Permission
+from sincpro_framework.plugins.auth import AccessControl, Permission
 
 
 class TreasuryPermission(Permission):

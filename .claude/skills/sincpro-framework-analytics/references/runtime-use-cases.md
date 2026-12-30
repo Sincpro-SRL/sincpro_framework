@@ -3,7 +3,7 @@
 Deep doc in the framework repo: `docs/application_components/runtime-use-cases.md` (every
 block there runs as a test). This page stands alone.
 
-`sincpro_framework.runtime.runtime_use_cases` stores Commands, Responses and the Feature or ApplicationService
+`sincpro_framework.plugins.runtime_use_cases` stores Commands, Responses and the Feature or ApplicationService
 that answers them as **data** — the source of a module, in a table or in memory — and loads them onto
 the bus of a bounded context without a deploy. The source is the only truth, written and reviewed as
 any Python module; it answers through the same bus, interceptors and observability as the code.
@@ -18,7 +18,7 @@ and the same dependencies and observability. **Whoever serves requests reads `re
 ## A stored use case
 
 ```python
-from sincpro_framework.runtime.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
+from sincpro_framework.plugins.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
 
 store = InMemoryUseCases()
 store.save(RuntimeUseCase(name="quote", source=QUOTE))

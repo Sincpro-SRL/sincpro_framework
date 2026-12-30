@@ -12,7 +12,6 @@ import copy
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from sincpro_framework.auth import OPEN, AccessControl, DeclarationKind
 from sincpro_framework.common.naming import free_name
 from sincpro_framework.data_layer.store import ChangeNotice
 from sincpro_framework.ddd.metamodel.services.contract import classes_in
@@ -21,8 +20,9 @@ from sincpro_framework.entrypoints.infrastructure import changes
 from sincpro_framework.entrypoints.infrastructure.components import Components
 from sincpro_framework.introspection.entity_tags import only_reads, role_of
 from sincpro_framework.introspection.schemas import COMPONENTS
+from sincpro_framework.plugins.auth import OPEN, AccessControl, DeclarationKind
+from sincpro_framework.plugins.tenancy import Tenancy
 from sincpro_framework.sincpro_abstractions import DryRunnable
-from sincpro_framework.tenancy import Tenancy
 
 OPENAPI_VERSION = "3.1.0"
 

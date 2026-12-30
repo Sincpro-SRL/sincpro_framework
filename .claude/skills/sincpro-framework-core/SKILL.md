@@ -34,7 +34,7 @@ covers those three: `bus.context(...)`, `@bus.interceptor(...)` / `replaces=`, a
 | `self.context` | What a Feature/ApplicationService reads: the context of the execution in progress | DTO | attribute of `Feature` / `ApplicationService` |
 | `bus.current_context()` | The context in play as this bus sees it, read-only — the object `self.context` is | function | method of `UseFramework` |
 | `use_context()` | The same context from anywhere, no bus in hand (`sincpro-framework-context`) | function | `from sincpro_framework.context import use_context` |
-| `EntityRef` / `EntityRefs` / `Resolve` | A record of any bounded context as one text (`billing.Invoice:0192…`) for a payload that comes back later; resolved only through that record's own `Get`, its guards deciding anew; `Resolve` publishes it on every wire — docs/core/references.md | value / service / DTO | `from sincpro_framework.references import EntityRef, EntityRefs, Resolve, EntityRefResolution` |
+| `EntityRef` / `EntityRefs` / `Resolve` | A record of any bounded context as one text (`billing.Invoice:0192…`) for a payload that comes back later; resolved only through that record's own `Get`, its guards deciding anew; `Resolve` publishes it on every wire — docs/core/references.md | value / service / DTO | `from sincpro_framework.ddd.references import EntityRef, EntityRefs, Resolve, EntityRefResolution` |
 | `bus.thread_context()` | The bus bound to the caller's context (`in_context`), for one `ThreadPoolExecutor` task — hand its `.execute` to the pool (prefer `ContextExecutor`) | function | method of every `Bus` |
 | `AsyncBus` | `bus.get_async_bus()`: stateless `async` door of a bus for `async def` code of the project's; each call on the bus's async threads — the same ones every async gateway (REST, JSON-RPC, MCP, queues) runs it on, automatically — docs/core/async.md | adapter | `from sincpro_framework.aio import AsyncBus` |
 | `async_threads=` / `SINCPRO_FRAMEWORK_ASYNC_THREADS` | How many calls coming through async doors run at once: the process's pool (40) shared by every bus, or `UseFramework("sandbox", async_threads=8)` — a bus's own, so a slow context never takes the others' threads. Sync callers (`billing(dto)`, crons, gRPC) never use them | setting | `UseFramework(..., async_threads=)` / environment |
@@ -50,9 +50,9 @@ covers those three: `bus.context(...)`, `@bus.interceptor(...)` / `replaces=`, a
 | `extend(module.attach)` | Install a module: a function (or an object's `attach`) that registers on the bus; before or after the build — after, it answers from the next execution | method | method of `UseFramework`; guide `docs/core/composition.md` |
 | `add_dependency(name, dep, replaces=old)` | Put another adapter in the place of a registered one; without `replaces`, a taken name raises `DependencyAlreadyRegistered` | method | method of `UseFramework` |
 | `describe` / `features` | What answers a Command and which interceptors wrap it | function | `from sincpro_framework.introspection import describe, features` |
-| `HttpClient(service, base_url, retry=…, circuit_breaker=None, raises_for_status=True, **httpx options)` | The client of one HTTP service, an `httpx.Client` (extra `[httpx]`): 10 s timeout, failures as `ServiceUnavailableError` / `OutcomeUnknownError` / `HttpStatusError` (`status`, `response`, `retry_after`), retry with backoff and jitter only for idempotent methods, an `Idempotency-Key` or a request never sent | class | `from sincpro_framework.http_client import HttpClient`; guide `docs/application_components/reliability/http-client.md` |
-| `CircuitBreaker(name, failures=5, open_for=30s)` | Stops calling a dependency that fails repeatedly: `with circuit:`, `@circuit` (functions, methods, coroutines, generators — guarded while iterated), `circuit.call(fn, ...)`, or handed to an adapter's constructor; open → `CircuitOpen` (`UNAVAILABLE` + `retry_after`, ≥ 1 s) without calling; `probe_for=` (default `open_for`) longer than the slowest call; state where the context stores its leases | component | `from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen`; guide `docs/application_components/reliability/circuit-breaker.md` |
-| `RateLimiter(name, limit, per, by=None, wait=0, enforce=True)` | At most `limit` calls every `per` (GCRA: a burst of `limit`, then one every `per/limit`): `with limiter:`, `@limiter` (functions, methods, coroutines), `limiter.call(fn, ...)`; in front of a use case inside an interceptor (`by="user_id"`: a count per caller), around a dependency's quota in its adapter (`wait=`: paced, not failed); past it → `RateLimited` (`EXHAUSTED` + `retry_after`, ≥ 1 s, 429 over REST) without calling; `enforce=False` only watches (`sincpro.rate_limiter.refusals`); state where the context stores its leases; a store that does not answer lets calls through | component | `from sincpro_framework.rate_limiter import RateLimiter, RateLimited`; guide `docs/application_components/reliability/rate-limits.md` |
+| `HttpClient(service, base_url, retry=…, circuit_breaker=None, raises_for_status=True, **httpx options)` | The client of one HTTP service, an `httpx.Client` (extra `[httpx]`): 10 s timeout, failures as `ServiceUnavailableError` / `OutcomeUnknownError` / `HttpStatusError` (`status`, `response`, `retry_after`), retry with backoff and jitter only for idempotent methods, an `Idempotency-Key` or a request never sent | class | `from sincpro_framework.infrastructure.http_client import HttpClient`; guide `docs/application_components/reliability/http-client.md` |
+| `CircuitBreaker(name, failures=5, open_for=30s)` | Stops calling a dependency that fails repeatedly: `with circuit:`, `@circuit` (functions, methods, coroutines, generators — guarded while iterated), `circuit.call(fn, ...)`, or handed to an adapter's constructor; open → `CircuitOpen` (`UNAVAILABLE` + `retry_after`, ≥ 1 s) without calling; `probe_for=` (default `open_for`) longer than the slowest call; state where the context stores its leases | component | `from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen`; guide `docs/application_components/reliability/circuit-breaker.md` |
+| `RateLimiter(name, limit, per, by=None, wait=0, enforce=True)` | At most `limit` calls every `per` (GCRA: a burst of `limit`, then one every `per/limit`): `with limiter:`, `@limiter` (functions, methods, coroutines), `limiter.call(fn, ...)`; in front of a use case inside an interceptor (`by="user_id"`: a count per caller), around a dependency's quota in its adapter (`wait=`: paced, not failed); past it → `RateLimited` (`EXHAUSTED` + `retry_after`, ≥ 1 s, 429 over REST) without calling; `enforce=False` only watches (`sincpro.rate_limiter.refusals`); state where the context stores its leases; a store that does not answer lets calls through | component | `from sincpro_framework.infrastructure.rate_limiter import RateLimiter, RateLimited`; guide `docs/application_components/reliability/rate-limits.md` |
 
 Look-alikes: `bus.context(...)` **opens** a context; `self.context` **reads** it inside a handler;
 `bus.current_context()` **reads** it from anywhere else. `replaces=` on a Feature swaps the handler;
@@ -249,7 +249,7 @@ its Features dry (`self.feature_bus(cmd.model_copy(update={"dry_run": True}), Pr
 previewed by default: `dry_run: bool = True` on the project's own base. Never a hand-made
 `confirmed` flag raising an exception. Depth: `docs/application_components/dry-run.md`.
 
-**Running a job of steps** (`sincpro_framework.pipelines`). A `Pipeline` is an ApplicationService that is
+**Running a job of steps** (`sincpro_framework.plugins.pipelines`). A `Pipeline` is an ApplicationService that is
 the order of its steps, declared as data — `class RunNightly(Pipeline, ApplicationService): steps =
 [CommandCollect, CommandBill]; always = CommandClose` — registered with `@bus.app_service(Command)`.
 Each step is a Feature of the same bus, filled from the input by the names of its fields; `ok=False`
@@ -303,14 +303,14 @@ name as a string (`interactionSession`, `@sincpro/client-framework`). The atomic
 `BuyTicket.state_of(id)`. Not a `Pipeline` (no plan) and not drafts (no record). Depth:
 `docs/application_components/interactions.md`.
 
-**Calling an HTTP API** (`sincpro_framework.http_client`). An adapter takes an `HttpClient("bank", url)`
+**Calling an HTTP API** (`sincpro_framework.infrastructure.http_client`). An adapter takes an `HttpClient("bank", url)`
 in its constructor and calls it as any `httpx.Client`. Write no `except httpx.TimeoutException` and no
 retry loop: a failure already is the framework's error, and a `POST` is repeated only with an
 `Idempotency-Key` header. Catch `HttpStatusError` to translate a `status` the domain understands; let
 the rest go on. Tests hand it `transport=httpx.MockTransport(answers)`. Depth:
 `docs/application_components/reliability/http-client.md`.
 
-**Guarding a call out of the process** (`sincpro_framework.circuit_breaker`). An adapter that reaches
+**Guarding a call out of the process** (`sincpro_framework.infrastructure.circuit_breaker`). An adapter that reaches
 SIAT, a gateway or another API takes a `CircuitBreaker("siat")` in its constructor (registered once in
 `dependencies.py`, shared by every Feature) and wraps its calls `with self.circuit:` — or decorates
 the method, or `circuit.call(...)`. After `failures` calls in a row that say the dependency is not
@@ -327,7 +327,7 @@ one layer only. A bus hosted elsewhere has one only when asked: `?circuit_breake
 the caller's transport raised (`error.unreached`), never what the host answered — not even the host's
 own `CircuitOpen`. Depth: `docs/application_components/reliability/circuit-breaker.md`.
 
-**Limiting how often** (`sincpro_framework.rate_limiter`). Wired where a circuit is, never inside a
+**Limiting how often** (`sincpro_framework.infrastructure.rate_limiter`). Wired where a circuit is, never inside a
 use case. A dependency's quota: the adapter takes a `RateLimiter("siat", 10, per=1s, wait=5s)` in
 its constructor beside its circuit, built in `infrastructure/dependencies.py`, and opens the limiter
 **outside** it — `with self.rate_limiter, self.circuit_breaker:` — or the limiter's refusals

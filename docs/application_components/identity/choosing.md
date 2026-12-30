@@ -32,11 +32,11 @@ minutes more.
 import time
 from datetime import timedelta
 
-from sincpro_framework.auth import Credentials, Identity, InMemoryRevocations, Unauthenticated
-from sincpro_framework.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
-from sincpro_framework.auth.client import ClientSecretBasic
-from sincpro_framework.auth.server import IntrospectionProvider, JwtProvider
-from sincpro_framework.runtime.testing import ScriptedHttp
+from sincpro_framework.plugins.auth import Credentials, Identity, InMemoryRevocations, Unauthenticated
+from sincpro_framework.plugins.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
+from sincpro_framework.plugins.auth.client import ClientSecretBasic
+from sincpro_framework.plugins.auth.server import IntrospectionProvider, JwtProvider
+from sincpro_framework.test_environment.unit import ScriptedHttp
 
 keys = SigningKeys.hmac({"2026-12": "a token secret of thirty-two bytes!"})
 ana = Identity.user("user:ana", tenant="acme")
@@ -111,9 +111,9 @@ the ones held in that tenant.
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, PermissionDenied, security
+from sincpro_framework.plugins.auth import AccessControl, PermissionDenied, security
 from sincpro_framework.context import EntrypointKind
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     ActiveTenants,
     ByHeader,
     GetTenantContext,
@@ -279,7 +279,7 @@ Only a permission checked **before** the use case runs needs the tenant from out
 project answers one port, and its resolvers read the tenant with `acting_tenant(identity)`:
 
 ```python
-from sincpro_framework.auth import select_tenants
+from sincpro_framework.plugins.auth import select_tenants
 
 
 class ByCompanyHeader:
@@ -336,7 +336,7 @@ on without knowing of the others.
   answer trades: fewer requests for a window in which a revoked token still works. `cache_for` is
   that window.
 
-[Tenant choice tests](../../../tests/tenancy/test_tenant_choice.py) ·
-[Token freshness tests](../../../tests/auth/test_token_freshness.py) ·
-[Open sessions tests](../../../tests/auth/test_open_sessions.py) ·
-[Refresh token storage tests](../../../tests/auth/test_refresh_token_storage.py)
+[Tenant choice tests](../../../tests/plugins/tenancy/test_tenant_choice.py) ·
+[Token freshness tests](../../../tests/plugins/auth/test_token_freshness.py) ·
+[Open sessions tests](../../../tests/plugins/auth/test_open_sessions.py) ·
+[Refresh token storage tests](../../../tests/plugins/auth/test_refresh_token_storage.py)

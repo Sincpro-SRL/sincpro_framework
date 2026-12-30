@@ -10,7 +10,7 @@ key ever asked for stays — a leak that shows as a pod killed for memory days a
 few (`adapters/eviction.py`). An eviction is called from every thread that uses the cache, so it
 is thread-safe, and after `admitted` the tier holds no more than its bound. A project needing
 admission (W-TinyLFU) wraps `cachetools` or its own behind this port and proves it with
-`sincpro_framework.runtime.testing.EvictionContract`.
+`sincpro_framework.test_environment.unit.EvictionContract`.
 """
 
 from abc import ABC, abstractmethod

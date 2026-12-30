@@ -51,7 +51,7 @@ from sincpro_framework.ddd.criteria import (
     Sort,
 )
 from sincpro_framework.ddd.metamodel import description_of
-from sincpro_framework.runtime.testing.contracts.computed_fields import (
+from sincpro_framework.test_environment.unit.contracts.computed_fields import (
     ComputedFieldsContract,
 )
 

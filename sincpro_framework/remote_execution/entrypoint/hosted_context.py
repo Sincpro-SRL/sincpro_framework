@@ -21,11 +21,11 @@ from typing import (
 from pydantic import ValidationError
 from sincpro_log.logger import LoggerProxy
 
-from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.common.serialization import rebuilt
 from sincpro_framework.common.units import in_a_unit_of_work
 from sincpro_framework.context import context_executions, context_scopes
+from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen
 from sincpro_framework.observability.api import Observability
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.address import HostedAt, HostTls

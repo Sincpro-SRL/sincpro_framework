@@ -51,8 +51,8 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.entrypoints.adapters.cron import Cron, CronGateway, Crons, InMemoryRuns, Tick
 from sincpro_framework.data_layer.migrations import ContextMigrations, InMemoryEngine, Migrations
 from sincpro_framework.data_layer.data_analysis import DataFrame
-from sincpro_framework.runtime.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.plugins.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
+from sincpro_framework.test_environment.unit import ManualClock
 
 
 class CommandPing(DataTransferObject):
@@ -189,7 +189,7 @@ else:
 
 import asyncio
 
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     AccessControl,
     Credentials,
     IdentityMiddleware,
@@ -197,13 +197,13 @@ from sincpro_framework.auth import (
     PermissionDenied,
     security,
 )
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth.server import (
     ApiKey,
     ApiKeyProvider,
     InMemoryApiKeys,
     ServiceTokenProvider,
 )
-from sincpro_framework.runtime.testing import AuthProviderContract, granting
+from sincpro_framework.test_environment.unit import AuthProviderContract, granting
 
 
 class Perm(Permission):
@@ -238,27 +238,27 @@ with granting():
         raise AssertionError("a guarded use case ran for an identity that lacks its permission")
 
 try:
-    from sincpro_framework.auth.server import Jwks
+    from sincpro_framework.plugins.auth.server import Jwks
 except ImportError as error:
     assert "sincpro-framework[jwt]" in str(error), error
 else:
     raise AssertionError("Jwks imported without PyJWT")
 
-from sincpro_framework.auth import SharedSecrets, TrustedIssuer
-from sincpro_framework.auth.server import JwtProvider
-import sincpro_framework.auth.accounts  # no extra loaded by a door
-import sincpro_framework.auth.grants
+from sincpro_framework.plugins.auth import SharedSecrets, TrustedIssuer
+from sincpro_framework.plugins.auth.server import JwtProvider
+import sincpro_framework.plugins.auth.accounts  # no extra loaded by a door
+import sincpro_framework.plugins.auth.grants
 
 JwtProvider(TrustedIssuer("core", audience="core", keys=SharedSecrets({"k": "a secret of 32 bytes or more!!"})))
 
-from sincpro_framework.auth.client import (
+from sincpro_framework.plugins.auth.client import (
     ClientCredentials,
     OutgoingRequest,
     TokenCache,
     call_with_credentials,
 )
 from sincpro_framework.data_layer.store import InMemoryKeyValue as _Memory
-from sincpro_framework.runtime.testing import FakeTokenEndpoint
+from sincpro_framework.test_environment.unit import FakeTokenEndpoint
 
 token_server = FakeTokenEndpoint(clients={"core": "s"})
 outbound = ClientCredentials(client_id="core", client_secret="s", issuer=token_server.issuer,
@@ -435,7 +435,7 @@ assert refined_failure_kind(PermissionDenied("a", "b", "c")) == FailureKind.PERM
 for module, extra in (
     ("sincpro_framework.entrypoints.adapters.fastapi", "fastapi"),
     ("sincpro_framework.event_driven.adapters.faststream", "faststream"),
-    ("sincpro_framework.common.transport.grpc", "grpc"),
+    ("sincpro_framework.infrastructure.transport.grpc", "grpc"),
 ):
     try:
         __import__(module)

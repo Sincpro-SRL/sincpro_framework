@@ -26,7 +26,6 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from sincpro_framework.common.transport.http import disposition
 from sincpro_framework.data_layer.object_storage import (
     Access,
     FileRefusal,
@@ -35,6 +34,7 @@ from sincpro_framework.data_layer.object_storage import (
     ObjectStream,
 )
 from sincpro_framework.ddd.stored_file import linking
+from sincpro_framework.infrastructure.transport.http import disposition
 
 UPLOAD_SPOOL_BYTES = 1024 * 1024
 """An upload's body kept in memory up to one mebibyte, on disk past it — as Starlette does with a

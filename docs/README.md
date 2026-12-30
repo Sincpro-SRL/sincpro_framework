@@ -107,6 +107,26 @@ flowchart LR
 Read the arrows as runtime calls, not as package imports. The composition root supplies every
 adapter and chooses which operations each entrypoint publishes.
 
+### What is at the root, and why
+
+The folders of `sincpro_framework/` are ordered by what depends on what. Each group has one question,
+and the first one that is answered with a yes is the place of a new piece.
+
+| Group | Its question | What it holds |
+|---|---|---|
+| **Core** | Is a use case written with it, or told to another one through it? | the bus and its files, `bus_pipeline`, `context`, `ddd`, `aio`, `interactions`, `event_driven`, `observability`, `settings`, `introspection`, `remote_execution` |
+| `common` | Do several packages use it, and does it know none of them? | ids, naming, ordering, failures, serialization, scoping |
+| `data_layer` | Does it store data? | `orm`, `store`, `caching`, `migrations`, `object_storage`, `data_analysis`, `repositories` |
+| `entrypoints` | Does somebody come in through it? | every wire, workers and crons, `desktop`, `service_client` |
+| `infrastructure` | Is it not functional: without it an application does the same, slower, weaker or more exposed? | `rate_limiter`, `circuit_breaker`, `retry`, `http_client`, `transport`, `aws`, `child_process` |
+| `plugins` | Does a feature go away without it, and the rest go on working? | `auth`, `tenancy`, `conversations`, `pipelines`, `runtime_use_cases` |
+| `test_environment` | Is it only to test? | a whole application under test, and `unit` for one piece at a time |
+
+`common` and `infrastructure` are both used by everybody. What tells them apart is that a piece of
+`common` says how something is written — an id, a name, an order —, and one of `infrastructure` how
+something runs. `tests/core/test_package_direction.py` holds the list of the root and the files that
+know a plugin, and that second list only shrinks.
+
 ### The architectural stance
 
 | Decision | What it means in a service | Industry anchor |

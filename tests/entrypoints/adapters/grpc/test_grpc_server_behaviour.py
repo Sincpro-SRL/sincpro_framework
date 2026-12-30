@@ -16,10 +16,10 @@ import pytest
 from grpc_reflection.v1alpha import reflection_pb2
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.common.transport import grpc as transport
 from sincpro_framework.entrypoints import GrpcGateway
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
 from sincpro_framework.entrypoints.domain.surface import Exposure
+from sincpro_framework.infrastructure.transport import grpc as transport
 
 ASK = "/billing.v1.BillingService/Charge"
 HOLD = "/billing.v1.BillingService/Hold"

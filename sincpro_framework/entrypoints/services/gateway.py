@@ -31,7 +31,6 @@ from typing import Any, ClassVar, Self
 from pydantic import BaseModel, ValidationError
 
 from sincpro_framework import exceptions
-from sincpro_framework.auth import OPEN, AccessControl
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.ddd.events import DomainEvent
@@ -58,9 +57,10 @@ from sincpro_framework.entrypoints.services.catalog import Catalog
 from sincpro_framework.entrypoints.services.readiness import ReadinessChecks
 from sincpro_framework.introspection import inspector
 from sincpro_framework.introspection.entity_tags import only_reads
+from sincpro_framework.plugins.auth import OPEN, AccessControl
+from sincpro_framework.plugins.tenancy import Tenancy
 from sincpro_framework.sincpro_abstractions import ReadOnly
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.tenancy import Tenancy
 from sincpro_framework.use_bus import UseFramework
 
 DEFAULT_LAYERS = (Layer.APP_SERVICES, Layer.FEATURES)

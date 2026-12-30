@@ -32,8 +32,8 @@ def _imports_of(package: str) -> list[tuple[str, str]]:
     [
         ("entrypoints", "sincpro_framework.remote_execution"),
         ("remote_execution", "sincpro_framework.entrypoints"),
-        ("common/transport", "sincpro_framework.entrypoints"),
-        ("common/transport", "sincpro_framework.remote_execution"),
+        ("infrastructure/transport", "sincpro_framework.entrypoints"),
+        ("infrastructure/transport", "sincpro_framework.remote_execution"),
     ],
 )
 def test_a_door_never_imports_the_other(package, forbidden):

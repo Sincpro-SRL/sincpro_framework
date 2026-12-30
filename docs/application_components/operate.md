@@ -85,7 +85,7 @@ tenant, the correlation and the causation chain arrive with it. The project runs
 
 **Prove each adapter against its port.** `KeyValueStoreContract`, `IdempotencyRecordsContract`,
 `NoticeChannelContract`, `ObjectStoreContract` and the other contracts in
-`sincpro_framework.runtime.testing` hold the guarantees each port promises. A project's own Redis,
+`sincpro_framework.test_environment.unit` hold the guarantees each port promises. A project's own Redis,
 DynamoDB or S3 adapter inherits the matching contract.
 
 Why test classes and not a checklist: a contract that runs in the project's suite fails on the
@@ -105,7 +105,7 @@ from decimal import Decimal
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.ddd import DomainError
 from sincpro_framework.event_driven import SyncQueue
-from sincpro_framework.runtime.testing import HostedContextContract, QueueContract
+from sincpro_framework.test_environment.unit import HostedContextContract, QueueContract
 
 
 class CreditLimitExceeded(DomainError):
@@ -215,13 +215,13 @@ The [draft lifecycle](drafts.md#request-to-activation) locates the responsible o
 
 | Name | Module | What it proves |
 |---|---|---|
-| `HostedContextContract` | `sincpro_framework.runtime.testing` | A context answers and refuses the same locally and hosted over gRPC. Implement `make_context`, `calls`, and `refusals` when some calls must fail. |
-| `QueueContract` | `sincpro_framework.runtime.testing` | A queue delivers an event once per listening context, intact, with its tenant, correlation and causation. Implement `delivered(subscriber, publish)`. |
-| `KeyValueStoreContract`, `IdempotencyRecordsContract`, `NoticeChannelContract`, `ObjectStoreContract` | `sincpro_framework.runtime.testing` | A store adapter keeps the guarantees of its port. Implement the contract's factory method. |
-| `TenantIsolationContract`, `MembershipsContract`, `TenantCatalogContract` | `sincpro_framework.runtime.testing` | Tenancy adapters keep their isolation and catalog guarantees. |
-| `AuthProviderContract`, `GrantStoreContract`, `ApiKeyStoreContract`, `RefreshTokensContract`, `RevocationsContract`, `TokenSourceContract`, `SessionAttributesContract` | `sincpro_framework.runtime.testing` | Identity adapters keep the guarantees of their ports. |
-| `unregistered_dependencies(bus)` | `sincpro_framework.runtime.testing` | Maps each handler to the dependencies it declares and nobody registered; `{}` when the wiring is whole. |
-| `import_cycles(package)`, `layer_violations(package)` | `sincpro_framework.runtime.testing` | Architecture guards for CI. |
+| `HostedContextContract` | `sincpro_framework.test_environment.unit` | A context answers and refuses the same locally and hosted over gRPC. Implement `make_context`, `calls`, and `refusals` when some calls must fail. |
+| `QueueContract` | `sincpro_framework.test_environment.unit` | A queue delivers an event once per listening context, intact, with its tenant, correlation and causation. Implement `delivered(subscriber, publish)`. |
+| `KeyValueStoreContract`, `IdempotencyRecordsContract`, `NoticeChannelContract`, `ObjectStoreContract` | `sincpro_framework.test_environment.unit` | A store adapter keeps the guarantees of its port. Implement the contract's factory method. |
+| `TenantIsolationContract`, `MembershipsContract`, `TenantCatalogContract` | `sincpro_framework.test_environment.unit` | Tenancy adapters keep their isolation and catalog guarantees. |
+| `AuthProviderContract`, `GrantStoreContract`, `ApiKeyStoreContract`, `RefreshTokensContract`, `RevocationsContract`, `TokenSourceContract`, `SessionAttributesContract` | `sincpro_framework.test_environment.unit` | Identity adapters keep the guarantees of their ports. |
+| `unregistered_dependencies(bus)` | `sincpro_framework.test_environment.unit` | Maps each handler to the dependencies it declares and nobody registered; `{}` when the wiring is whole. |
+| `import_cycles(package)`, `layer_violations(package)` | `sincpro_framework.test_environment.unit` | Architecture guards for CI. |
 | `python -m sincpro_framework.entrypoints map <module:targets>` | Command | What the composition publishes, where each operation runs, what each context hears. |
 | `GET /readyz` | Every HTTP gateway | Each registered dependency answers within its timeout. |
 
@@ -236,7 +236,7 @@ The [draft lifecycle](drafts.md#request-to-activation) locates the responsible o
 - The map and the readiness report read one process. A topology of several services is verified
   by running both on each of them.
 
-[Contract tests](../../sincpro_framework/runtime/testing/contracts/) ·
+[Contract tests](../../sincpro_framework/test_environment/unit/contracts/) ·
 [Hosted-context contract tests](../../tests/remote_execution/test_hosted_context_contract.py) ·
 [Service map](../../sincpro_framework/entrypoints/services/service_map.py) ·
 [Deploy a service](../entrypoints/deployment.md) · [Readiness](../entrypoints/readiness.md) ·

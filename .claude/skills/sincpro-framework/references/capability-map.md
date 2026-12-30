@@ -15,17 +15,17 @@ so read it only when the framework repo is at hand.
 | A process and the loops it runs | `entrypoints/entrypoint/workers.py` | `sincpro-framework-operations` | `docs/entrypoints/workers.md` |
 | Dependency injection + typing | `use_bus.py` (`add_dependency`, `deps`), `ioc.py` | [bootstrap.md](bootstrap.md) | README "Recommended Infrastructure Structure" |
 | Folder layout, repo variants | — | [module-structure.md](module-structure.md) | `docs/core/README.md` |
-| Boundaries, `common/`, domain vs adapters | `runtime/testing/analysis/architecture.py` (the checks) | [context-boundaries.md](context-boundaries.md) | `docs/core/README.md` |
+| Boundaries, `common/`, domain vs adapters | `test_environment/unit/analysis/architecture.py` (the checks) | [context-boundaries.md](context-boundaries.md) | `docs/core/README.md` |
 | The context: `use_context()`, the tree of levels, threads, providers, stores, propagation, execution identity | `context/` | `sincpro-framework-context` | `docs/core/context.md` |
 | Interceptors + `replaces=` | `bus_pipeline/interceptors/` | `sincpro-framework-core` | `docs/core/interceptors.md` |
-| Call another service over HTTP: finite timeout, the framework's errors, retry only when repeatable (`HttpClient`, `HttpStatusError`) | `http_client/` | `sincpro-framework-core` | `docs/application_components/reliability/http-client.md` |
-| Circuit breaker for an adapter or a bus hosted elsewhere (`CircuitBreaker`, `CircuitOpen`) | `circuit_breaker/` | `sincpro-framework-core` | `docs/application_components/reliability/circuit-breaker.md` |
-| Rate limit in front of a use case or around a dependency's quota — refused or paced (`RateLimiter`, `RateLimited`) | `rate_limiter/` | `sincpro-framework-core` | `docs/application_components/reliability/rate-limits.md` |
+| Call another service over HTTP: finite timeout, the framework's errors, retry only when repeatable (`HttpClient`, `HttpStatusError`) | `infrastructure/http_client/` | `sincpro-framework-core` | `docs/application_components/reliability/http-client.md` |
+| Circuit breaker for an adapter or a bus hosted elsewhere (`CircuitBreaker`, `CircuitOpen`) | `infrastructure/circuit_breaker/` | `sincpro-framework-core` | `docs/application_components/reliability/circuit-breaker.md` |
+| Rate limit in front of a use case or around a dependency's quota — refused or paced (`RateLimiter`, `RateLimited`) | `infrastructure/rate_limiter/` | `sincpro-framework-core` | `docs/application_components/reliability/rate-limits.md` |
 | Error handlers | `error_handler.py` | `sincpro-framework-core` | README "Error Handling" |
 | Object storage: objects by key on any store, and publications of them by id — time, uses, read or write; no URL — open, take once, expiring objects, upload-then-claim with one id, bytes whole to process or by parts to pass on (`stream`, `direct`: a proxy that holds one part, or the storage's own URL), a URL a user gave read straight into the store within a size, a time, redirects and hosts (`fetch`, `FetchRefused`, `FetchFailed`), an upload taken only of the types and size its publication allows, judged by its magic bytes (`upload`, `validate`, `FileType`, `sniff`, `FileRefused`), public objects at a URL for good — a CDN's or the gateway's `/media` with ETag and Range (`public_prefix`, `public_url`) (`ObjectStorage`, `ObjectStore`, `S3CompatibleObjectStore`, `LocalObjectStore`, `ObjectRef`, `StoredObject`, `ObjectStream`, `Publication`, `Grant`, `Access`, `Refusal`) — not filesystems (NFS, SMB) | `data_layer/object_storage/` | [capability-map.md](capability-map.md) | `docs/application_components/object-storage.md` |
 | Dry run: a Command that says what it would do (`DryRunnable`, `preview`, `Preview`) | `sincpro_abstractions.py`, `bus.py` | `sincpro-framework-core` | `docs/application_components/dry-run.md` |
 | Failure classification and the problem every wire draws (`DomainError`, `failure_kind`, `Problem`, `NextStep`, `problem_of`, `refine_problem`) | `ddd/exceptions.py`, `common/failures/` | `sincpro-framework-entrypoints` | `docs/core/failures.md` |
-| Settings / configuration per context | `settings/`, `conf/` | `sincpro-framework-settings` | `docs/core/settings.md` |
+| Settings / configuration per context | `settings/` | `sincpro-framework-settings` | `docs/core/settings.md` |
 | Aggregates, tables, repository, UoW | `ddd/`, `data_layer/orm/` | `sincpro-framework-persistence` | `docs/core/persistence/guide.md` |
 | Repository capabilities, aggregate views, shared UoW | `ddd/repositories/`, `data_layer/orm/sqlalchemy/` | `sincpro-framework-persistence` | `docs/core/persistence/README.md`, `docs/core/persistence/transactions.md` |
 | Transactional numbering | `ddd/repositories/numbering.py`, `data_layer/orm/sqlalchemy/adapters/numbering.py` | `sincpro-framework-persistence` | `docs/core/persistence/guide.md` |
@@ -41,16 +41,16 @@ so read it only when the framework repo is at hand.
 | Traces / errors / logs / metrics | `observability/` | `sincpro-framework-observability` | `docs/observability/` |
 | Entrypoints (REST/FastAPI/RPC/gRPC/MCP/queue) | `entrypoints/` | `sincpro-framework-entrypoints` | `docs/entrypoints/` |
 | Liveness and readiness probes — checks by name, each bounded in time, `/healthz` + `/readyz`, gRPC health (`gateway.readiness`, `ReadinessChecks`, `ReadinessReport`, `NotReady`) | `entrypoints/services/readiness.py`, `entrypoints/domain/readiness.py` | `sincpro-framework-entrypoints` | `docs/entrypoints/readiness.md` |
-| A program on the customer's machine: installer, window, updates and going back, copies and migrations at the start, tests of the packed program (`DesktopApplication`, `DesktopDatabase`, `desktop_folders`, `desktop_program`, `python -m sincpro_framework.desktop`) | `desktop/` | `sincpro-framework-desktop` | `docs/entrypoints/desktop.md` |
+| A program on the customer's machine: installer, window, updates and going back, copies and migrations at the start, tests of the packed program (`DesktopApplication`, `DesktopDatabase`, `desktop_folders`, `desktop_program`, `python -m sincpro_framework.entrypoints.desktop`) | `entrypoints/desktop/` | `sincpro-framework-desktop` | `docs/entrypoints/desktop.md` |
 | Bounded contexts across services | `remote_execution/` | `sincpro-framework-entrypoints` | `docs/entrypoints/remote-contexts.md` |
 | Introspection (registries of a built bus) | `introspection/` | `sincpro-framework-entrypoints` | `docs/entrypoints/README.md` |
 | Architecture map, its view by priority and agent review (`architecture_of`, `architecture_view`, `architecture_markdown`, `export_architecture_view`, `architecture_review`, `focused`, `composition_of`, `export_architecture`, `entrypoints architecture [--view] [--format] [--out] [--review] [--full] [--context]`) | `entrypoints/services/architecture.py`, `entrypoints/services/architecture_view.py` | `sincpro-framework-entrypoints` | `docs/application_components/architecture-map.md` |
-| Auth (permissions, providers) | `auth/` | `sincpro-framework-auth` | `docs/application_components/identity/README.md` |
+| Auth (permissions, providers) | `plugins/auth/` | `sincpro-framework-auth` | `docs/application_components/identity/README.md` |
 | Crons | `entrypoints/adapters/cron/` | `sincpro-framework-operations` | `docs/entrypoints/cron.md` |
 | Migrations across contexts | `data_layer/migrations/` | `sincpro-framework-operations` | `docs/core/persistence/migrations.md` |
 | Data analysis (Arrow/pandas/polars/DuckDB) | `data_layer/data_analysis/` | `sincpro-framework-analytics` | `docs/application_components/analytics.md` |
-| Runtime use cases (source on the bus) | `runtime/runtime_use_cases/` | `sincpro-framework-analytics` | `docs/application_components/runtime-use-cases.md` |
+| Runtime use cases (source on the bus) | `plugins/runtime_use_cases/` | `sincpro-framework-analytics` | `docs/application_components/runtime-use-cases.md` |
 | Extensions of an entity you do not own | `ddd/entity/extensions.py`, `data_layer/orm/sqlalchemy/services/extension_*.py` | `sincpro-framework-extensions` | `docs/core/persistence/extensions.md`, `docs/core/persistence/extensions.md` |
 | System shapes (one DB / DB per context / facts as state) | — | `sincpro-framework-persistence`, `sincpro-framework-domain-events` | `docs/core/persistence/README.md` |
 | Test environment: datasets, executions, monkey patches, generated clients | `test_environment/` | `sincpro-framework-testing` | `docs/application_components/test-environment.md` |
-| Testing utilities | `runtime/testing/` | [testing.md](testing.md) | `docs/application_components/operate.md` |
+| Testing utilities | `test_environment/unit/` | [testing.md](testing.md) | `docs/application_components/operate.md` |

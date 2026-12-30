@@ -16,11 +16,15 @@ from datetime import timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen, CircuitState
 from sincpro_framework.common.failures import retry_after
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.exceptions import FailureKind, OutcomeUnknownError
+from sincpro_framework.infrastructure.circuit_breaker import (
+    CircuitBreaker,
+    CircuitOpen,
+    CircuitState,
+)
 from sincpro_framework.remote_execution import HostedAt, InvalidAddress, Scheme
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.failure_codec import FailureCodec

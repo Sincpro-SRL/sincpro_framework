@@ -22,7 +22,7 @@ from sincpro_framework.data_layer.caching import (
     TimeToLive,
 )
 from sincpro_framework.data_layer.store import InMemoryKeyValue, RedisKeyValue
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 
 class Tenant(DataTransferObject):

@@ -1,5 +1,5 @@
 """The clock a gateway runs on: `InProcessClock` looks on a loop of its own. The one a test moves by
-hand, `ManualClock`, is in `sincpro_framework.runtime.testing`."""
+hand, `ManualClock`, is in `sincpro_framework.test_environment.unit`."""
 
 import random
 from datetime import UTC, datetime, timedelta

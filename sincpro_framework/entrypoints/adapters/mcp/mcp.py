@@ -22,11 +22,11 @@ from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppServic
 from sincpro_framework.exceptions import FailureKind
 from sincpro_framework.introspection import metamodel_of
 from sincpro_framework.observability import process
+from sincpro_framework.plugins.tenancy import Tenancy
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.tenancy import Tenancy
 
 if TYPE_CHECKING:
-    from sincpro_framework.auth import AccessControl
+    from sincpro_framework.plugins.auth import AccessControl
     from sincpro_framework.use_bus import UseFramework
 
 EMPTY = inspect.Parameter.empty

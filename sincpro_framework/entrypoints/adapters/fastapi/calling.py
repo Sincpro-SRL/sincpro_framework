@@ -22,7 +22,6 @@ from fastapi import Depends, Request
 from pydantic import Field
 
 from sincpro_framework.aio.async_threads import on_async_thread
-from sincpro_framework.auth import AccessControl, Credentials, security
 from sincpro_framework.context import EntrypointKind, context_executions, context_propagation
 from sincpro_framework.data_layer.caching import (
     IDEMPOTENCY_KEY,
@@ -35,6 +34,7 @@ from sincpro_framework.entrypoints.adapters.fastapi.problems import BUSES_STATE
 from sincpro_framework.introspection.entity_tags import only_reads
 from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import trace_id_of
+from sincpro_framework.plugins.auth import AccessControl, Credentials, security
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.use_bus import UseFramework
 

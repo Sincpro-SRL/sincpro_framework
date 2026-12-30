@@ -35,7 +35,7 @@ from sincpro_framework.data_layer.store import (
 )
 from sincpro_framework.entrypoints import FastApiGateway, Profile, RestGateway
 from sincpro_framework.interactions import Interaction, InteractionCommand
-from sincpro_framework.runtime.testing import NoticeChannelContract
+from sincpro_framework.test_environment.unit import NoticeChannelContract
 from tests.data_layer.orm.engines import POSTGRES_URL
 
 TOPIC = "balance:billing:C-1"

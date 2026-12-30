@@ -7,7 +7,7 @@ Context: every cached value has a timeline — fresh until `fresh_until`, served
 caller recomputes it until `stale_until`. A `Freshness` answers those moments and nothing else:
 pure, no I/O, the same answer for the same arguments. `roll` is a uniform draw in [0, 1) the cache
 supplies, so a test fixes it. A project's own proves itself with
-`sincpro_framework.runtime.testing.FreshnessContract`.
+`sincpro_framework.test_environment.unit.FreshnessContract`.
 
 `TimeToLive` — the four knobs, and the incident each prevents:
 

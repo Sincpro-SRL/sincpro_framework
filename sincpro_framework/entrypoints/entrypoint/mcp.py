@@ -21,7 +21,7 @@ from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses
 from sincpro_framework.use_bus import UseFramework
 
 if TYPE_CHECKING:
-    from sincpro_framework.auth import AccessControl
+    from sincpro_framework.plugins.auth import AccessControl
 
 
 class Entrypoint:

@@ -33,7 +33,7 @@ to `QueryCaching`, `Cache` and `Idempotency` (each with its own `namespace`).
 A store of yours proves itself with the contract the built-ins pass:
 
 ```python
-from sincpro_framework.runtime.testing import KeyValueStoreContract
+from sincpro_framework.test_environment.unit import KeyValueStoreContract
 from sincpro_framework.data_layer.store import KeyValueStore
 
 
@@ -47,7 +47,7 @@ class TestDictStore(KeyValueStoreContract):
 ```
 
 A codec, a freshness or an eviction of yours proves itself the same way, with
-`CodecContract`, `FreshnessContract`, `EvictionContract` (`sincpro_framework.runtime.testing`).
+`CodecContract`, `FreshnessContract`, `EvictionContract` (`sincpro_framework.test_environment.unit`).
 
 ## Records for idempotency and the queue inbox
 
@@ -56,7 +56,7 @@ A codec, a freshness or an eviction of yours proves itself the same way, with
   `sincpro_framework.entrypoints.adapters.queue`, see `sincpro-framework-entrypoints`):
   `QueueOptions(inbox=KeyValueRecords(RedisKeyValue(...)))` across replicas, `inbox=None` off.
 - A transactional `IdempotencyRecords` of yours proves itself with
-  `sincpro_framework.runtime.testing.IdempotencyRecordsContract`.
+  `sincpro_framework.test_environment.unit.IdempotencyRecordsContract`.
 
 On a key-value store, "once" is best effort for a replica that dies between the use case and
 `complete`. On records that commit inside the use case's own transaction, effects are exactly once
@@ -81,5 +81,5 @@ assert one.claim("close-books", tick) and not other.claim("close-books", tick)
 - `QueryCache` (`sincpro_framework.data_layer.data_analysis`) — the rows of a read held **in one process** for
   analysis (pandas/polars/DuckDB). `QueryCaching` is a Query's answer cached for its bus across
   replicas. Different things.
-- `ManualClock` (`sincpro_framework.runtime.testing`) — a clock for tests: `InMemoryKeyValue(now=clock.now)`,
+- `ManualClock` (`sincpro_framework.test_environment.unit`) — a clock for tests: `InMemoryKeyValue(now=clock.now)`,
   `Cache(now=clock.now)`, `QueryCaching(store, now=clock.now)`.

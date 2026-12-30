@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
 
-from sincpro_framework.auth import security
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.observability.tracing.propagation import within_trace
+from sincpro_framework.plugins.auth import security
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.payload import Payload
 
 if TYPE_CHECKING:
-    from sincpro_framework.auth import Credentials
+    from sincpro_framework.plugins.auth import Credentials
     from sincpro_framework.use_bus import UseFramework
 
 

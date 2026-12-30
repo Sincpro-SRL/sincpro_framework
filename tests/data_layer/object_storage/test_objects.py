@@ -12,7 +12,7 @@ from sincpro_framework.data_layer.object_storage import (
 )
 from sincpro_framework.data_layer.object_storage.services.objects import Objects
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 NOON = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)
 

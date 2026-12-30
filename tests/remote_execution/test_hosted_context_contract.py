@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.runtime.testing import HostedContextContract
+from sincpro_framework.test_environment.unit import HostedContextContract
 from tests.remote_execution.test_across_services import (
     CommandEcho,
     CommandFail,

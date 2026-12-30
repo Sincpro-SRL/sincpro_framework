@@ -27,14 +27,17 @@ ON_REQUEST = {
     ),
     "load": ("realworld/test_stress.py",),
     "desktop": (
-        "desktop/core/test_power_cuts.py",
-        "desktop/core/test_starting.py",
-        "desktop/delivery/test_checking_a_project.py",
-        "desktop/delivery/test_command_line.py",
-        "desktop/packed",
+        "entrypoints/desktop/core/test_power_cuts.py",
+        "entrypoints/desktop/core/test_starting.py",
+        "entrypoints/desktop/delivery/test_checking_a_project.py",
+        "entrypoints/desktop/delivery/test_command_line.py",
+        "entrypoints/desktop/packed",
     ),
 }
 """What a push does not wait for, by category."""
+
+ON_EVERY_PUSH = ("test_environment/unit",)
+"""What is a unit test inside of a folder of another category."""
 
 HERE = Path(__file__).parent
 
@@ -43,8 +46,8 @@ def category_of(file: Path) -> str | None:
     """The category of a test by its file; none when it is a unit test."""
     found = [
         (len(name), category)
-        for category, names in ON_REQUEST.items()
+        for category, names in (*ON_REQUEST.items(), (None, ON_EVERY_PUSH))
         for name in names
         if file.is_relative_to(HERE / name)
     ]
-    return max(found, default=(0, None))[1]
+    return max(found, key=lambda one: one[0], default=(0, None))[1]

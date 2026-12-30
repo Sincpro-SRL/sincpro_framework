@@ -6,7 +6,7 @@ and `settings`, the framework's own, built with it at import.
 
 Context: the framework's own `settings` lives here, beside the function that hands it what a
 project's shape inheriting `FrameworkSettings` set — `sincpro_framework.sincpro_conf` is its door.
-The file is the framework's `conf/sincpro_framework_conf.yml`, or the one
+The file is the framework's `settings/conf/sincpro_framework_conf.yml`, or the one
 `SINCPRO_FRAMEWORK_CONFIG_FILE` names.
 """
 
@@ -22,7 +22,7 @@ from sincpro_framework.settings.domain.config import (
 from sincpro_framework.settings.services.building import build_settings, hand_to_the_framework
 
 DEFAULT_CONFIG_FILE_PATH = os.getenv("SINCPRO_FRAMEWORK_CONFIG_FILE", default=None) or str(
-    Path(__file__).parents[2] / "conf" / "sincpro_framework_conf.yml"
+    Path(__file__).parents[1] / "conf" / "sincpro_framework_conf.yml"
 )
 
 

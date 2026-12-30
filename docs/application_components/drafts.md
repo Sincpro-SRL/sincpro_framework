@@ -81,8 +81,8 @@ provider and store at composition time in a deployed host.
 from fastapi.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Identity
-from sincpro_framework.auth.server import StaticProvider
+from sincpro_framework.plugins.auth import AccessControl, Identity
+from sincpro_framework.plugins.auth.server import StaticProvider
 from sincpro_framework.context import StoreSection
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.entrypoints import FastApiGateway

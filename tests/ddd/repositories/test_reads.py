@@ -11,13 +11,13 @@ from pathlib import Path
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework.common.reads import aggregate_tag, noting_reads
 from sincpro_framework.data_layer.orm import (
     Database,
     Repository,
     map_aggregates,
     template_table,
 )
+from sincpro_framework.data_layer.reads import aggregate_tag, noting_reads
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Criteria, Entity
 

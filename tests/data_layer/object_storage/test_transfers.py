@@ -20,7 +20,7 @@ from sincpro_framework.data_layer.object_storage import (
 )
 from sincpro_framework.data_layer.object_storage.services.objects import Objects
 from sincpro_framework.data_layer.object_storage.services.transfers import Transfers
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 from tests.data_layer.object_storage.test_stores import FakeS3
 
 NOON = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)

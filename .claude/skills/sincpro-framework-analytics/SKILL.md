@@ -29,11 +29,11 @@ skill stands alone; the deep docs it names live in the framework repository, not
 | `DataFrame` | Columnar rows: `columns`, `types`, `complete`, `cursor`; `narrow`, `sort`, `select`, `to_arrow`/`to_parquet`/`to_ipc`/`to_json`, `from_arrow` | dataclass (frozen) | `from sincpro_framework.data_layer.data_analysis import DataFrame` |
 | Fingerprint | The key of a read: filter, order, mask, scope — never the page | function | `repository.fingerprint(target, criteria)` |
 | `invalidate_on_commit` | Lets a cache go of an aggregate's reads when a write of it commits | function | `from sincpro_framework.data_layer.orm import invalidate_on_commit` |
-| `RuntimeUseCase` | A use case as data: `name`, `source`, `version`, `active`, `replaces` | DTO | `from sincpro_framework.runtime.runtime_use_cases import RuntimeUseCase` |
-| `UseCaseStore` | Where use cases are stored: `active()`, `save(use_case)` | port (abstract) | `from sincpro_framework.runtime.runtime_use_cases import UseCaseStore` |
-| `InMemoryUseCases` | Store in the process | adapter | `from sincpro_framework.runtime.runtime_use_cases import InMemoryUseCases` |
+| `RuntimeUseCase` | A use case as data: `name`, `source`, `version`, `active`, `replaces` | DTO | `from sincpro_framework.plugins.runtime_use_cases import RuntimeUseCase` |
+| `UseCaseStore` | Where use cases are stored: `active()`, `save(use_case)` | port (abstract) | `from sincpro_framework.plugins.runtime_use_cases import UseCaseStore` |
+| `InMemoryUseCases` | Store in the process | adapter | `from sincpro_framework.plugins.runtime_use_cases import InMemoryUseCases` |
 | `SqlUseCases` / `use_case_table` | Store in a table of the context's database / that table on its `MetaData` | adapter / function | `from sincpro_framework.data_layer.orm import SqlUseCases, template_table` → `template_table.use_case_table` (extra `[sqlalchemy]`) |
-| `BusRegistry` | The code's bus plus the stored use cases, as generations: `current`, `generation`, `in_force`, `execute`, `reload`, `check`, `put`, `check_all` | registry | `from sincpro_framework.runtime.runtime_use_cases import BusRegistry` |
+| `BusRegistry` | The code's bus plus the stored use cases, as generations: `current`, `generation`, `in_force`, `execute`, `reload`, `check`, `put`, `check_all` | registry | `from sincpro_framework.plugins.runtime_use_cases import BusRegistry` |
 | Generation | `bus.fresh()` (every code registration replayed) + stored sources, built, swapped in whole | function | `UseFramework.fresh()` |
 
 Exceptions: `ProgrammingError` (narrowing a frame that stopped at a page), `ProgrammingError`
@@ -50,7 +50,7 @@ context's bus `billing` (the code only, never sees a stored use case).
 **In the framework.** `sincpro_framework.data_layer.data_analysis` (`cache` QueryCache, `frame` DataFrame,
 `arrow` the hand-off) needs only the core; Arrow/Parquet need pyarrow, extra `[data-analysis]`,
 imported only when asked for. polars, pandas and DuckDB are the project's own dependencies — they
-take a frame through the Arrow PyCapsule interface. `sincpro_framework.runtime.runtime_use_cases` (`domain`
+take a frame through the Arrow PyCapsule interface. `sincpro_framework.plugins.runtime_use_cases` (`domain`
 RuntimeUseCase + `UseCaseStore` port, `in_memory`, `loading`, `registry` BusRegistry) is stdlib; the
 SQL store is `sincpro_framework.data_layer.orm` (`[sqlalchemy]`).
 
@@ -133,7 +133,7 @@ by_journal = polars.DataFrame(sales).group_by("journal").agg(polars.col("amount"
 ## Runtime use cases — how
 
 ```python
-from sincpro_framework.runtime.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
+from sincpro_framework.plugins.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
 
 store = InMemoryUseCases()
 store.save(RuntimeUseCase(name="quote", source=QUOTE))     # QUOTE: Command, Response, one Feature

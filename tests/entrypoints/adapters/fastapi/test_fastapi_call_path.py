@@ -19,8 +19,6 @@ from fastapi.testclient import TestClient
 from pydantic import model_validator
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.auth import AccessControl, Identity, Permission, security
-from sincpro_framework.auth.server import StaticProvider
 from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
 from sincpro_framework.data_layer.store import InMemoryKeyValue
@@ -34,6 +32,8 @@ from sincpro_framework.entrypoints.adapters.fastapi import (
     install_problem_handlers,
 )
 from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
+from sincpro_framework.plugins.auth.server import StaticProvider
 
 
 class Perm(Permission):
