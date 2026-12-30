@@ -19,7 +19,7 @@ from sincpro_framework.observability.domain import (
 )
 from sincpro_framework.observability.domain import installed_version as dist_version
 from sincpro_framework.observability.domain import resolve_identity
-from sincpro_framework.observability.errors.record_error import record_error
+from sincpro_framework.observability.errors.record_error import ErrorKind, record_error
 from sincpro_framework.observability.errors.setup import setup_errors
 from sincpro_framework.observability.registry import observability_registry
 from sincpro_framework.settings import framework_settings
@@ -259,7 +259,7 @@ def test_record_error_sends_every_metadata_field(monkeypatch):
         ObservabilityIdentity(
             artifact="sincpro-payments-sdk", version="5.1.0", bus="payment-qr"
         ),
-        kind="instance",
+        kind=ErrorKind.INSTANCE,
         outcome="internal",
     )
 

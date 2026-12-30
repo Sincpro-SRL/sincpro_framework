@@ -14,8 +14,10 @@ from sincpro_framework.data_layer.caching.services.idempotency import Idempotenc
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.domain.bindings import (
     Binding,
+    HttpMethod,
     McpBinding,
     QueueBinding,
+    QueueKind,
     RestBinding,
     RpcBinding,
 )
@@ -61,7 +63,7 @@ def _rest_problems(
     3. `GET` only on what only reads (`only_reads`): a `ReadOnly` (a `Query` is one), or a
        framework read.
     4. `DELETE` or a 204 answers nothing.
-    5. `PATCH` without `body="merge-patch"` leaves no required field outside the path.
+    5. `PATCH` changes a part: no field is required outside the path.
     Final: every problem found, said at once.
     """
     problems: list[str] = []
@@ -80,24 +82,24 @@ def _rest_problems(
                 f"{where}: location {binding.location} names {{{name}}}, which is not a field "
                 f"of what it answers ({getattr(response, "__name__", str(response))})"
             )
-    if binding.method == "GET" and not only_reads(command):
+    if binding.method == HttpMethod.GET and not only_reads(command):
         problems.append(
             f"{where}: GET on a Command that writes — a read says so by its base, ReadOnly "
             f"(class {command.__name__}(ReadOnly)); a Query is one, and so are the framework's "
             f"reads (Get, GetMany, LiteralSearch, PreviewEntity)"
         )
-    answers_no_body = binding.method == "DELETE" or binding.status == 204
+    answers_no_body = binding.method == HttpMethod.DELETE or binding.status == 204
     if answers_no_body and response not in (None, type(None)):
         problems.append(
             f"{where}: DELETE / 204 answers no body, but execute answers "
             f"{getattr(response, "__name__", str(response))} — answer None"
         )
-    if binding.method == "PATCH" and binding.body != "merge-patch":
+    if binding.method == HttpMethod.PATCH:
         required = _required_fields_of(command) - set(in_path)
         if required:
             problems.append(
-                f"{where}: PATCH changes part of a resource — declare body='merge-patch' or "
-                f"make {', '.join(sorted(required))} optional"
+                f"{where}: PATCH changes part of a resource — make "
+                f"{', '.join(sorted(required))} optional"
             )
     return problems
 
@@ -135,13 +137,13 @@ def binding_problems(
             problems.append(f"{where}: {binding.name} — the rpc. prefix is reserved")
     elif isinstance(binding, QueueBinding):
         is_event = isinstance(command, type) and issubclass(command, DomainEvent)
-        if binding.kind == "consumes" and is_event:
+        if binding.kind == QueueKind.CONSUMES and is_event:
             problems.append(
                 f"{where}: consumes a DomainEvent — an event is heard: queue.hears"
             )
-        if binding.kind == "consumes" and not binding.channel:
+        if binding.kind == QueueKind.CONSUMES and not binding.channel:
             problems.append(f"{where}: consumes from no channel — name its channel")
-        if binding.kind == "hears" and not is_event:
+        if binding.kind == QueueKind.HEARS and not is_event:
             problems.append(
                 f"{where}: hears a Command — a Command is consumed: queue.consumes(channel)"
             )

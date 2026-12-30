@@ -8,7 +8,8 @@ A crash, a `ProgrammingError`, a service that did not answer are reported. A bus
 it wants to see.
 """
 
-from typing import Any, Literal, Mapping
+from enum import StrEnum
+from typing import Any, Mapping
 
 from sincpro_framework.common.failures.classification import is_fault
 from sincpro_framework.observability import correlation
@@ -20,7 +21,14 @@ from sincpro_framework.observability.domain import (
 from sincpro_framework.observability.errors import setup
 from sincpro_framework.observability.tracing.setup import current_otel_context
 
-ErrorKind = Literal["instance", "framework"]
+
+class ErrorKind(StrEnum):
+    """Whose error it is: raised by the project's code, or by how the bus was put together."""
+
+    INSTANCE = "instance"
+    FRAMEWORK = "framework"
+
+
 IgnoredExceptions = tuple[type[Exception], ...]
 
 
@@ -78,7 +86,7 @@ def record_error(
     dto_name: str,
     layer: str,
     identity: ObservabilityIdentity,
-    kind: ErrorKind = "instance",
+    kind: ErrorKind = ErrorKind.INSTANCE,
     ignored_exceptions: IgnoredExceptions = (),
     details: Mapping[str, Any] | None = None,
     outcome: str = "",
@@ -123,11 +131,11 @@ def record_error(
     try:
         if not setup.SDK_AVAILABLE:
             return
-        if kind == "instance" and not is_fault(
+        if kind == ErrorKind.INSTANCE and not is_fault(
             error, ignored_exceptions, reported_exceptions
         ):
             return
-        if kind == "framework":
+        if kind == ErrorKind.FRAMEWORK:
             identity = framework_identity(identity.bus)
 
         import sentry_sdk

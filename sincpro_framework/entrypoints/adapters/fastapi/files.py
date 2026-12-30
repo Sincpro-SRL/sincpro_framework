@@ -100,15 +100,15 @@ def files_route(path: str, storage: ObjectStorage) -> Route:
         if url:
             return RedirectResponse(url, status_code=307)
         streamed = await run_in_threadpool(storage.stream, linked.key)
-        ref = streamed.ref
-        name = ref.metadata.get("filename") or ref.key.rsplit("/", 1)[-1]
+        stored = streamed.ref
+        name = stored.metadata.get("filename") or stored.key.rsplit("/", 1)[-1]
         kind = "attachment" if "download" in request.query_params else "inline"
         left = max(0, int((linked.ends_at - datetime.now(UTC)).total_seconds()))
         return StreamingResponse(
             streamed.chunks(),
-            media_type=ref.content_type,
+            media_type=stored.content_type,
             headers={
-                "Content-Length": str(ref.size),
+                "Content-Length": str(stored.size),
                 "Content-Disposition": disposition(kind, name),
                 "Cache-Control": f"private, max-age={left}",
             },
@@ -209,11 +209,11 @@ def upload_route(path: str, storage: ObjectStorage) -> Route:
                     )
                 body.write(chunk)
             body.seek(0)
-            ref = await run_in_threadpool(
+            stored = await run_in_threadpool(
                 storage.upload, id, cast(BinaryIO, body), request.headers.get("content-type")
             )
         return JSONResponse(
-            {"key": ref.key, "size": ref.size, "content_type": ref.content_type},
+            {"key": stored.key, "size": stored.size, "content_type": stored.content_type},
             status_code=201,
         )
 

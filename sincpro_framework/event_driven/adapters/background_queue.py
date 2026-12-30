@@ -19,7 +19,7 @@ from sincpro_framework import exceptions
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.events.domain_event import NAME
 from sincpro_framework.event_driven.domain.subscribes import Subscribes
-from sincpro_framework.infrastructure.child_process import ends_with_its_service
+from sincpro_framework.infrastructure.child_process import StartMethod, ends_with_its_service
 from sincpro_framework.observability import process, trace_carrier, within_trace
 from sincpro_framework.sincpro_logger import logger
 
@@ -80,26 +80,19 @@ class BackgroundQueue:
     """
 
     def __init__(
-        self, build_subscriber: Callable[[], Subscribes], context: str = "spawn"
+        self,
+        build_subscriber: Callable[[], Subscribes],
+        start_method: StartMethod = StartMethod.SPAWN,
     ) -> None:
-        """`spawn` and never `fork`: a spawned worker starts a fresh interpreter, so what
-        `build_subscriber()` builds — engines, pools, sessions — is its own. A forked one
-        would inherit the parent's open connections, which SQLAlchemy forbids sharing.
+        """The worker starts a fresh interpreter, so what `build_subscriber()` builds — engines,
+        pools, sessions — is its own.
 
-            BackgroundQueue(build_subscriber)      ->  spawn, an empty inbox, no worker
-            BackgroundQueue(build_subscriber, "forkserver")  ->  accepted
-            BackgroundQueue(build_subscriber, "fork")
-                ->  raises ProgrammingError("BackgroundQueue does not fork: …")
+            BackgroundQueue(build_subscriber)      ->  an empty inbox, no worker
             BackgroundQueue(Subscriber(planning))
                 ->  raises ProgrammingError("… Subscriber is not callable …")
 
         Nothing is spawned here — `start()` does it.
         """
-        if context == "fork":
-            raise exceptions.ProgrammingError(
-                "BackgroundQueue does not fork: the worker would inherit the parent's database "
-                "connections; use 'spawn' or 'forkserver'"
-            )
         if not callable(build_subscriber):
             raise exceptions.ProgrammingError(
                 f"BackgroundQueue takes a function that builds a Subscriber; "
@@ -109,7 +102,7 @@ class BackgroundQueue:
                 "there"
             )
         self.build_subscriber = build_subscriber
-        self._context: Any = multiprocessing.get_context(context)
+        self._context: Any = multiprocessing.get_context(StartMethod(start_method))
         self.inbox: Any = self._context.Queue()
         self.process: Any = None
 

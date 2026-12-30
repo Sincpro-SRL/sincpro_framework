@@ -16,7 +16,7 @@ from faststream.rabbit import RabbitBroker
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.entrypoints import Exposure, QueueGateway, queue
+from sincpro_framework.entrypoints import Exposure, QueueGateway, QueueKind, queue
 from sincpro_framework.entrypoints.adapters.queue import QueueOptions, QueueWire
 from sincpro_framework.entrypoints.domain.bindings import QueueBinding
 from sincpro_framework.plugins.auth import AccessControl, Permission
@@ -329,7 +329,7 @@ def test_a_queue_binding_is_bound_by_the_composition():
     gateway = QueueGateway(KafkaBroker(), [bus])
     gateway.bind(
         CommandReconcile,
-        QueueBinding(kind="consumes", channel="ops.reconcile", producers=(SALES,)),
+        QueueBinding(kind=QueueKind.CONSUMES, channel="ops.reconcile", producers=(SALES,)),
     )
 
     assert set(_channels(gateway)) == {ISSUE_CHANNEL, "ops.reconcile"}

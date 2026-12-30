@@ -42,7 +42,7 @@ def unique_on(table: Table, columns: set[str]) -> bool:
     for constraint in table.constraints:
         if (
             isinstance(constraint, UniqueConstraint)
-            and {c.name for c in constraint.columns} == columns
+            and {column.name for column in constraint.columns} == columns
         ):
             return True
     for index in table.indexes:

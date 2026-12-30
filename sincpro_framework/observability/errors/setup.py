@@ -139,5 +139,5 @@ def setup_errors(identity: ObservabilityIdentity) -> ComponentStatus:
         if client_for(identity.release) is None:
             return failed("client_not_created")
         return on("init")
-    except Exception as exc:
-        return failure_of(exc)
+    except Exception as error:
+        return failure_of(error)

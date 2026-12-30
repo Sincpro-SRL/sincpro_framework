@@ -78,7 +78,9 @@ class RefreshTokensContract:
             barrier.wait()
             won.append(store.rotate("d-1", record(f"next-{index}"), datetime.now(UTC)))
 
-        threads = [threading.Thread(target=rotate, args=(i,)) for i in range(self.racers)]
+        threads = [
+            threading.Thread(target=rotate, args=(number,)) for number in range(self.racers)
+        ]
         for thread in threads:
             thread.start()
         for thread in threads:

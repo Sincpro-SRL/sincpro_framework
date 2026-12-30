@@ -112,6 +112,7 @@ from sincpro_framework.ddd.entity.entity_collection import (
     model_and_collection,
 )
 from sincpro_framework.ddd.entity.entity_meta import (
+    FieldKind,
     Meta,
     ambient_resolution,
     related_class,
@@ -1021,7 +1022,7 @@ class MemoryRepository(
         """
         meta = self.definition(aggregate)
         for level in grouping.group_by:
-            if len(level.path) > 1 or meta.field(level.field).kind == "relation":
+            if len(level.path) > 1 or meta.field(level.field).kind == FieldKind.RELATION:
                 raise exceptions.ProgrammingError(
                     f"a memory repository cannot group by '{level.field}' across a relation; a "
                     "path to another record is answered by the database adapter"

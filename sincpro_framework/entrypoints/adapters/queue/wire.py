@@ -19,7 +19,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 from pydantic import BaseModel, Field
 
@@ -60,7 +60,7 @@ from sincpro_framework.entrypoints.adapters.queue.verdicts import (
     combined,
     failed,
 )
-from sincpro_framework.entrypoints.domain.bindings import QueueBinding
+from sincpro_framework.entrypoints.domain.bindings import QueueBinding, QueueKind
 from sincpro_framework.entrypoints.domain.surface import Group, Operation, Resolved, Wire
 from sincpro_framework.event_driven import ATTEMPTS_HEADER, Broker, Delivery, Envelope
 from sincpro_framework.infrastructure.retry import backoff
@@ -197,7 +197,7 @@ class Subscription(ImmutableDataTransferObject):
 
     channel: str
     group: str
-    kind: Literal["consumes", "hears"]
+    kind: QueueKind
     by_type: dict[str, tuple[Resolved[QueueBinding], ...]]
 
 
@@ -345,8 +345,10 @@ class QueueWire(Wire[QueueBinding]):
         """An event is heard on its wire name; a Command is consumed from the channel it
         declares — never derived, so it is never consumed by default."""
         if isinstance(operation.command, type) and issubclass(operation.command, DomainEvent):
-            return QueueBinding(kind="hears", channel=registered_name(operation.command, ""))
-        return QueueBinding(kind="consumes")
+            return QueueBinding(
+                kind=QueueKind.HEARS, channel=registered_name(operation.command, "")
+            )
+        return QueueBinding(kind=QueueKind.CONSUMES)
 
     def name_of(self, resolved: Resolved[QueueBinding]) -> str:
         """A queue operation is named by its channel — the manifest's `name`."""
@@ -384,7 +386,7 @@ class QueueWire(Wire[QueueBinding]):
                 if value is not None and value < 1:
                     problems.append(f"{command} (queue): {field}={value} — at least 1")
             channel = channel_of(one)
-            if binding.kind == "consumes":
+            if binding.kind == QueueKind.CONSUMES:
                 consumed.setdefault(channel, []).append(f"{one.operation.alias}:{command}")
             else:
                 heard.add(channel)
@@ -417,7 +419,7 @@ class QueueWire(Wire[QueueBinding]):
         delivers once to the group, and `process` runs every context.
         """
         grouped: dict[
-            tuple[str, str, Literal["consumes", "hears"]],
+            tuple[str, str, QueueKind],
             dict[str, list[Resolved[QueueBinding]]],
         ] = {}
         for one in surface:
@@ -442,7 +444,7 @@ class QueueWire(Wire[QueueBinding]):
         by type — a message without one goes to its only event, if it has only one."""
         handlers = list(by_type.values())
         if len(handlers) == 1 and (
-            handlers[0][0].binding.kind == "consumes" or envelope.type is None
+            handlers[0][0].binding.kind == QueueKind.CONSUMES or envelope.type is None
         ):
             return handlers[0]
         return by_type.get(envelope.type or "", ())
@@ -815,7 +817,7 @@ class QueueWire(Wire[QueueBinding]):
 
         handle.__name__ = handle.__qualname__ = "_".join(
             (
-                "consume" if subscription.kind == "consumes" else "hear",
+                "consume" if subscription.kind == QueueKind.CONSUMES else "hear",
                 *sorted(subscription.by_type),
             )
         )
@@ -837,7 +839,7 @@ class QueueWire(Wire[QueueBinding]):
 
             wire.build([<billing hears InvoiceIssued>, <accounting hears InvoiceIssued>])
             ->  [Subscription(channel="billing.invoice.v1.issued", group="billing",
-                              kind="hears", ...), <the same channel, group "accounting">]
+                              kind=QueueKind.HEARS, ...), <the same channel, group "accounting">]
             wire.build(surface)          ->  the same list again, nothing re-registered
 
         1. Built before: what was registered.
@@ -890,12 +892,12 @@ class EventsWire(QueueWire):
         """An event on `channel_of_name(its name)`, in the shared group; anything else as the
         queue wire derives it.
 
-            derive(InvoiceIssued)  ->  QueueBinding(kind="hears",
+            derive(InvoiceIssued)  ->  QueueBinding(kind=QueueKind.HEARS,
                                                     channel="billing.invoice.v1.issued",
                                                     group="planning+assurance")
         """
         derived = super().derive(operation, group)
-        if derived.kind != "hears":
+        if derived.kind != QueueKind.HEARS:
             return derived
         channel = self._channel_of_name(registered_name(operation.command, ""))
         return derived.model_copy(update={"channel": channel, "group": self._group})

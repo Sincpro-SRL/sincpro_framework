@@ -239,8 +239,8 @@ def hook_graceful_shutdown(server: Any, name: str, grace: float | None) -> None:
         server.stop(grace)
 
     try:
-        for sig in SHUTDOWN_SIGNALS:
-            signal.signal(sig, _shutdown)
+        for stop_signal in SHUTDOWN_SIGNALS:
+            signal.signal(stop_signal, _shutdown)
     except ValueError:
         logger.warning(
             "gRPC server [%s] started off the main thread: SIGTERM/SIGINT cannot be hooked "

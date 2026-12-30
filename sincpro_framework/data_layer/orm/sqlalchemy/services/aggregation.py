@@ -424,11 +424,11 @@ def ids_per_group(
     inner = joins.joined(select(*sort_columns, *keys, position, total).select_from(model))
     if clause is not None:
         inner = inner.where(clause)
-    sub = inner.subquery()
+    ranked = inner.subquery()
     statement = (
-        select(sub)
-        .where(sub.c[sql_translator.POSITION] <= criteria.limit)
-        .order_by(*(sub.c[key.name] for key in keys), sub.c[sql_translator.POSITION])
+        select(ranked)
+        .where(ranked.c[sql_translator.POSITION] <= criteria.limit)
+        .order_by(*(ranked.c[key.name] for key in keys), ranked.c[sql_translator.POSITION])
     )
 
     pages: dict[tuple[Any, ...], tuple[list[Any], str | None]] = {}

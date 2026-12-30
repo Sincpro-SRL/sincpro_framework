@@ -61,16 +61,15 @@ ROUTES: dict[Role, str] = {
 def route_parts(spec: str) -> tuple[HttpMethod, str]:
     """`"GET /orders/{id}"` as its method and its path — a path left out is the base itself.
 
-    route_parts("GET /orders/{id}")   ->  ("GET", "/orders/{id}")
-    route_parts("GET ")               ->  ("GET", "")
+    route_parts("GET /orders/{id}")   ->  (HttpMethod.GET, "/orders/{id}")
+    route_parts("GET ")               ->  (HttpMethod.GET, "")
     """
     method, _, path = spec.strip().partition(" ")
-    method = method.upper()
-    if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+    if method.upper() not in HttpMethod:
         raise ValueError(
             f"{spec!r} is no route: write it '<METHOD> <path>' — 'GET /orders/{{id}}'"
         )
-    return method, path.strip()
+    return HttpMethod(method.upper()), path.strip()
 
 
 def action_route(dto: type) -> str:
@@ -81,7 +80,7 @@ def action_route(dto: type) -> str:
     action_route(QueryOverdueOrders)   ->  "GET /overdue-orders"       # a ReadOnly
     """
     name = dto.__name__.removeprefix("Command").removeprefix("Query") or dto.__name__
-    method = "GET" if issubclass(dto, ReadOnly) else "POST"
+    method = HttpMethod.GET if issubclass(dto, ReadOnly) else HttpMethod.POST
     fields = getattr(dto, "model_fields", {})
     return f"{method} {'/{id}' if 'id' in fields else ''}/{kebab(name)}"
 

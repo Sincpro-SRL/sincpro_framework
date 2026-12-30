@@ -72,7 +72,9 @@ class ContextThread(threading.Thread):
 class ContextExecutor(ThreadPoolExecutor):
     """A `ThreadPoolExecutor` whose every task runs in a copy of its submitter's context."""
 
-    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+    def submit(
+        self, function: Callable[..., Any], /, *args: Any, **kwargs: Any
+    ) -> Future[Any]:
         """`fn` submitted to run in a fresh copy of the submitter's context — one per task, so
         concurrent workers never share a copy."""
-        return super().submit(copy_context().run, fn, *args, **kwargs)
+        return super().submit(copy_context().run, function, *args, **kwargs)

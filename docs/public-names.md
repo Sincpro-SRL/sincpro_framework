@@ -279,6 +279,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `DataFrame` | Rows held by column, with one type per column, the filter they answer and whether they are all of it. |
+| `Direction` | Which end of a column comes first. `ASCENDING`, `DESCENDING` |
 | `QueryCache` | Reads cached as frames, by the repository's fingerprint of each, continued page by page and let go least recently used first past `max_rows`. |
 
 ## `sincpro_framework.data_layer.data_analysis.export`
@@ -520,6 +521,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Export` | Every record by criteria, as a file — Parquet, an Arrow stream, JSON Lines, or the CSV or Excel sheet an import reads back —, read a page at a time from one snapshot and streamed as it is written. |
 | `ExportFormat` | What an export is written as. `PARQUET`, `ARROW`, `JSON_LINES`, `CSV`, `EXCEL` |
 | `ExternalKey` | One record's name in one origin: unique by `(scope, origin, entity_type, key)`. |
+| `FieldKind` | What a field is, before its type: the one word a client branches on. `SCALAR`, `EMBEDDED`, `RELATION` |
 | `FieldMeta` | The definition of one field as a client needs it: its type, what it may be asked, how a form shows it and, for a relation or a value object, what is on the other side. |
 | `FieldState` | How a form shows one field for the record a preview built: its hints, evaluated. |
 | `FieldType` | The logical type of a field — what a client renders and which operators it offers — as opposed to the Python type it was declared with. `TEXT`, `INTEGER`, `NUMBER`, `BOOLEAN`, `DATE`, `DATETIME`, `TEXT_LIST`, `TRANSLATED`, `EMBEDDED`, `MANY2ONE`, `ONE2MANY`, `MANY2MANY`, `UUID`, `UNKNOWN` |
@@ -828,6 +830,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Group` | The conventions of one bounded context on a wire — `None` leaves the wire's default: REST a prefix, tags and a version segment; JSON-RPC a namespace; gRPC a package. |
 | `GrpcBinding` | A method of a gRPC service — `service` splits a context's one service. |
 | `GrpcGateway` | gRPC facade over one or more UseFramework instances. |
+| `HttpMethod` | The method of a route. `GET`, `POST`, `PUT`, `PATCH`, `DELETE` |
 | `Loop` | A loop this process can run: `run` blocks, `stop` makes it return. |
 | `ManifestEntry` | One operation of a surface, as an inventory reads it — JSON-safe, so a project snapshots `gateway.manifest()` in a test and every change to its public surface shows in the diff. |
 | `McpBinding` | An MCP tool. |
@@ -840,6 +843,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Profile` | How `FastApiGateway` derives its routes: `RESOURCE`, the default, publishes only what a use case declares (`@rest...`, `Exposure.DECLARED`); `RPC` publishes every use case (`Exposure.CATALOG`) at `POST /{group}/{kebab(Dto)}` — RPC over HTTP, never REST. `RESOURCE`, `RPC` |
 | `QueueBinding` | A use case run from a broker: a Command it `consumes` from one channel, point to point, from the `producers` allowed; or a DomainEvent it `hears` in a consumer `group`. |
 | `QueueGateway` | The queue entrypoint: the buses' declared Commands consumed and their events heard from one broker, every delivery settled from its verdict. |
+| `QueueKind` | What a use case does with a message: a Command is consumed, point to point; a DomainEvent is heard, by every group that wants it. `CONSUMES`, `HEARS` |
 | `ReadinessReport` | Every readiness check of a gateway, as they answered: ready when each one is. |
 | `Resolved` | One operation with its binding resolved by precedence — what a wire builds from. |
 | `RestBinding` | An HTTP operation: `method` + `path`, a template whose `{field}` names a Command field; `location` a template whose `{field}` names a response field (the `Location` of a 201). |
@@ -881,7 +885,7 @@ each component says how its names are used: [every page](README.md#every-page).
 |---|---|
 | `Cron` | A cron: its registry injects every dependency it has, as a bus does for its Features; `run` is what happens at each tick. |
 | `CronGateway` | The orchestrator of one or more `Crons`: a clock looks, it claims and runs what is due. |
-| `CronProcess` | Context: never forked — a forked child inherits the parent's database connections — so `context` is `spawn` or `forkserver`. |
+| `CronProcess` | The crons of a service in a process of their own, that begins and ends with it. |
 | `CronRuns` | The once-per-tick guard, and the record the next tick is decided from. |
 | `CronStatus` | What `CronGateway.status()` answers per cron — a health page, an admin screen. |
 | `Crons` | Parameterize with the bounded context's `CronDependencyContextType` so `deps` is typed, the way a bus is `UseFramework[DependencyContextType]`. |
@@ -1714,6 +1718,10 @@ each component says how its names are used: [every page](README.md#every-page).
 |---|---|
 | `ContextAddress` | One entry of `context_map`, as it is written: a bounded context and where it is hosted. |
 | `FrameworkSettings` | The framework's own settings — the shape of `settings.framework_settings`, built at import from the framework's file and the environment. |
+| `LogBackend` | Where the log of the framework goes. `PRINT`, `STDLIB`, `FILE` |
+| `LogLevel` | What the framework logs. `INFO`, `DEBUG` |
+| `MetricsBackend` | Where the metrics go. `AUTO`, `PROMETHEUS`, `OTEL`, `OFF` |
+| `OtlpProtocol` | How the signals reach the OpenTelemetry collector. `GRPC`, `HTTP` |
 | `Secret` | `pydantic.Secret`, as it is. |
 | `SettingDescription` | One leaf of a settings object: its dotted path, its annotation as written, its value (masked when it is a secret) and where that value came from. |
 | `SettingSource` | A name to its value — `None` when the source holds none: a parameter store, a vault. |

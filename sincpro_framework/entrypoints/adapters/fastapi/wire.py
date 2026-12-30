@@ -67,7 +67,7 @@ from sincpro_framework.entrypoints.adapters.rest.routing import (
     out_of_place,
     payload_from_query,
 )
-from sincpro_framework.entrypoints.domain.bindings import RestBinding
+from sincpro_framework.entrypoints.domain.bindings import HttpMethod, RestBinding
 from sincpro_framework.entrypoints.domain.resources import resource_route
 from sincpro_framework.entrypoints.domain.surface import (
     Group,
@@ -86,7 +86,7 @@ from sincpro_framework.use_bus import UseFramework
 
 TEMPLATE_FIELD = re.compile(r"\{([^{}]+)\}")
 PATH_PARAMETER = re.compile(r"\{[^{}:]+(?::([^{}]+))?\}")
-READ_FROM_URL = ("GET", "DELETE")
+READ_FROM_URL = (HttpMethod.GET, HttpMethod.DELETE)
 NO_CONTENT = 204
 
 
@@ -456,7 +456,7 @@ class FastApiWire(Wire[RestBinding]):
         if self.profile == Profile.RESOURCE:
             name = name.removeprefix("Command").removeprefix("Query") or name
         fields: dict[str, Any] = {
-            "method": "GET" if operation.is_read_only else "POST",
+            "method": HttpMethod.GET if operation.is_read_only else HttpMethod.POST,
             "path": f"/{kebab(name)}",
         }
         if operation.response is type(None):
@@ -496,15 +496,15 @@ class FastApiWire(Wire[RestBinding]):
     def _methods(self, resolved: Resolved[RestBinding]) -> list[str]:
         """A `ReadOnly` on its derived rpc path answers `POST` too, for a criteria too long for a
         URL — a path the use case declared answers only what it declared."""
-        method = resolved.binding.method or "POST"
+        method = resolved.binding.method or HttpMethod.POST
         derived = f"/{kebab(resolved.operation.command.__name__)}"
         if (
             self.profile == Profile.RPC
             and resolved.operation.is_read_only
-            and method == "GET"
+            and method == HttpMethod.GET
             and resolved.binding.path == derived
         ):
-            return ["GET", "POST"]
+            return [HttpMethod.GET, HttpMethod.POST]
         return [method]
 
     def full_path(self, resolved: Resolved[RestBinding]) -> str:
@@ -525,7 +525,7 @@ class FastApiWire(Wire[RestBinding]):
         """
         path = self.full_path(resolved)
         return {
-            "method": resolved.binding.method or "POST",
+            "method": resolved.binding.method or HttpMethod.POST,
             "path": path,
             "path_fields": re.findall(r"{(\w+)}", path),
         }
@@ -538,15 +538,12 @@ class FastApiWire(Wire[RestBinding]):
             validate([GET /v1/billing/invoices/{id}, GET /v1/billing/invoices/{number}])
             ->  ["rest: GET /v1/billing/invoices/{number} answers both QueryInvoice and
                  QueryInvoiceByNumber"]
-            validate([<binding with body="merge-patch">])
-            ->  ["CommandPatchInvoice (rest): body='merge-patch' is served in phase 2 ..."]
 
         Context: the Command names that appear more than once are collected first, so their
         `operationId`s are qualified by their group.
 
         1. Two operations on one method and path — `{id}` and `{number}` are one path.
-        2. Two operations with one `operationId`, once qualified by their group.
-        3. Final: what is declared but served only in phase 2 — merge patch, `If-Match`.
+        Final: two operations with one `operationId`, once qualified by their group.
         """
         names = [one.operation.command.__name__ for one in surface]
         self._repeated = {name for name in names if names.count(name) > 1}
@@ -570,16 +567,6 @@ class FastApiWire(Wire[RestBinding]):
                     f"{qualified_name(one.operation.command)}"
                 )
             ids[operation_id] = qualified_name(one.operation.command)
-            if one.binding.body == "merge-patch":
-                problems.append(
-                    f"{command} (rest): body='merge-patch' is served in phase 2 — declare its "
-                    "fields optional and PATCH with JSON"
-                )
-            if one.binding.concurrency == "if-match":
-                problems.append(
-                    f"{command} (rest): concurrency='if-match' is served in phase 2 — an "
-                    "If-Match accepted and not checked would be a lie"
-                )
         return problems
 
     # Building
@@ -662,7 +649,7 @@ class FastApiWire(Wire[RestBinding]):
         methods = self._methods(resolved)
         for method in methods:
             from_url = method in READ_FROM_URL
-            by_body = method == "POST" and len(methods) > 1
+            by_body = method == HttpMethod.POST and len(methods) > 1
             router.add_api_route(
                 path,
                 _endpoint(command, from_url, call, status, binding.location, prefix),

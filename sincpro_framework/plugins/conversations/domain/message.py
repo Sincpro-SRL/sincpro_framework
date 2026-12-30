@@ -318,7 +318,9 @@ class Message(MessageContent, Entity):
         if actor in held.get(emoji, []):
             return None
         held.setdefault(emoji, []).append(actor)
-        self.reactions = [Reaction(emoji=e, count=len(by), by=by) for e, by in held.items()]
+        self.reactions = [
+            Reaction(emoji=emoji, count=len(by), by=by) for emoji, by in held.items()
+        ]
         return self.changed(MessageChange.REACTION_ADDED, emoji=emoji)
 
     def unreact(self, emoji: str, actor: str) -> MessageEvent | None:
@@ -329,7 +331,7 @@ class Message(MessageContent, Entity):
             return None
         held[emoji].remove(actor)
         self.reactions = [
-            Reaction(emoji=e, count=len(by), by=by) for e, by in held.items() if by
+            Reaction(emoji=emoji, count=len(by), by=by) for emoji, by in held.items() if by
         ]
         return self.changed(MessageChange.REACTION_REMOVED, emoji=emoji)
 

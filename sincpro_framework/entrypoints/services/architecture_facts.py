@@ -922,7 +922,7 @@ def _rules(
                     }
                 ),
             }
-            for one in sorted({n for rule in rules for n in (*rule.read, *rule.write)})
+            for one in sorted({name for rule in rules for name in (*rule.read, *rule.write)})
         },
     }
 

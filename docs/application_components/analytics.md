@@ -66,7 +66,7 @@ posted = Criteria.model_validate(
 ### Page after page, each read once
 
 ```python
-from sincpro_framework.data_layer.data_analysis import QueryCache
+from sincpro_framework.data_layer.data_analysis import Direction, QueryCache
 
 cache = QueryCache(max_rows=2_000_000)
 
@@ -167,7 +167,7 @@ assert len(frames.fetch_all(payments, Payment, every_payment)) == 1
 import duckdb
 import polars
 
-top = sales.sort([("amount", "desc"), ("id", "asc")]).select(["id", "journal", "amount"])
+top = sales.sort([("amount", Direction.DESCENDING), ("id", Direction.ASCENDING)]).select(["id", "journal", "amount"])
 assert top.column("amount")[0] == max(sales.column("amount"))
 
 by_journal = polars.DataFrame(sales).group_by("journal").agg(polars.col("amount").sum()).sort("journal")

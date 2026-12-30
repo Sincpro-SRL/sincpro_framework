@@ -29,6 +29,7 @@ from datetime import timedelta
 from typing import Any
 
 from sincpro_framework.entrypoints.adapters.queue.flavours import (
+    BrokerName,
     DeadLetterBy,
     Flavour,
     RetryBy,
@@ -47,7 +48,7 @@ def queue_name(channel: str) -> str:
 
 
 SQS = Flavour(
-    name="sqs",
+    name=BrokerName.SQS,
     retry_by=RetryBy.NACK,
     dead_letter_by=DeadLetterBy.NATIVE,
     faststream=False,

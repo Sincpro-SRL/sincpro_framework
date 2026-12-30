@@ -239,7 +239,7 @@ def ordered(placements: Sequence[Placement], off: Iterable[Any] = ()) -> Ordered
                 edges[earlier].add(node.item)
                 incoming[node.item] += 1
     by_registration = _sorted(
-        nodes, edges, incoming, {i: n.sequence for i, n in nodes.items()}
+        nodes, edges, incoming, {item: node.sequence for item, node in nodes.items()}
     )
     effective = {item: node.sequence for item, node in nodes.items()}
     for item in reversed(by_registration):

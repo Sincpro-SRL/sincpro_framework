@@ -48,7 +48,9 @@ def signed_token(
     """
     if key is not None:
         header = {"alg": key.algorithm, "kid": key.key_id}
-        return jws.encode({k: v for k, v in header.items() if v}, claims, key.sign)
+        return jws.encode(
+            {name: value for name, value in header.items() if value}, claims, key.sign
+        )
     if secret is None or kid is None:
         raise ValueError("signed_token signs by a key, or by a secret under a kid")
     return jws.encode(

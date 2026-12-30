@@ -55,9 +55,9 @@ def compose_handler(
         """`handler`'s answer — or, when it raised, the next link's answer to that error."""
         try:
             return handler(error)
-        except Exception as exc:
+        except Exception as raised:
             if next_handler:
-                return next_handler(exc)
+                return next_handler(raised)
             raise
 
     return _wrapped
@@ -78,8 +78,8 @@ def build_error_handler_chain(handlers: list[ErrorHandler]) -> ErrorHandler | No
     if not handlers:
         return None
     chain: ErrorHandler | None = None
-    for h in reversed(handlers):
-        chain = compose_handler(h, chain)
+    for handler in reversed(handlers):
+        chain = compose_handler(handler, chain)
     return chain
 
 
@@ -88,7 +88,7 @@ class BusErrorHandlersMixin:
     application service — each in the order every extension point uses, handed to the buses
     when they are built."""
 
-    _sp_container: "FrameworkContainer"
+    _container: "FrameworkContainer"
 
     if TYPE_CHECKING:
 
@@ -108,11 +108,9 @@ class BusErrorHandlersMixin:
     def _add_error_handlers_provided_by_user(self):
         """Each chain handed to the bus it answers for — `None` too, so a generation built after
         every handler of a chain was switched off answers with none."""
-        self._sp_container.framework_bus.add_attributes(
-            handle_error=self.global_error_handler
-        )
-        self._sp_container.feature_bus.add_attributes(handle_error=self.feature_error_handler)
-        self._sp_container.app_service_bus.add_attributes(
+        self._container.framework_bus.add_attributes(handle_error=self.global_error_handler)
+        self._container.feature_bus.add_attributes(handle_error=self.feature_error_handler)
+        self._container.app_service_bus.add_attributes(
             handle_error=self.app_service_error_handler
         )
 

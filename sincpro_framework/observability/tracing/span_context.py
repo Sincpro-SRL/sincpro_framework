@@ -67,8 +67,8 @@ class FrameworkSpanContext:
 
         self._otel_token: Any = None
         self._root_span: Any = None
-        self._log_ctx_cm: Any = None
-        self._fw_context_cm: FrameworkContext | None = None
+        self._log_context: Any = None
+        self._framework_context: FrameworkContext | None = None
 
     # ------------------------------------------------------------------
     # Context manager protocol
@@ -87,11 +87,11 @@ class FrameworkSpanContext:
         # Bind to shared LoggerProxy — propagates to FeatureBus,
         # ApplicationServiceBus and FrameworkBus automatically because they all
         # share the same LoggerProxy instance.
-        self._log_ctx_cm = self.framework.logger.context(
+        self._log_context = self.framework.logger.context(
             trace_id=resolved_trace_id, span_id=resolved_span_id
         )
         try:
-            self._log_ctx_cm.__enter__()
+            self._log_context.__enter__()
         except Exception:
             # Logger failed — clean up the OTel context we already attached so
             # it doesn't leak into subsequent requests on this worker thread.
@@ -100,11 +100,11 @@ class FrameworkSpanContext:
 
         # Make trace_id/span_id available inside Feature/ApplicationService
         # via self.context.get("trace_id") without any extra imports.
-        self._fw_context_cm = FrameworkContext(
+        self._framework_context = FrameworkContext(
             self.framework,
             {"trace_id": resolved_trace_id, "span_id": resolved_span_id},
         )
-        self._fw_context_cm.__enter__()
+        self._framework_context.__enter__()
 
         return self.framework
 
@@ -124,15 +124,15 @@ class FrameworkSpanContext:
                 opentelemetry.context.detach(self._otel_token)
                 self._otel_token = None
 
-    def _end_root_span(self, exc_type: Any, exc_val: Any) -> None:
+    def _end_root_span(self, error_type: Any, error: Any) -> None:
         """End the root span. A processor that fails here must not stop the cleanup."""
         if not OTEL_AVAILABLE or self._root_span is None:
             return
         try:
-            if exc_type is not None:
+            if error_type is not None:
                 from opentelemetry.trace import StatusCode
 
-                self._root_span.set_status(StatusCode.ERROR, str(exc_val))
+                self._root_span.set_status(StatusCode.ERROR, str(error))
             self._root_span.end()
         except Exception:
             return
@@ -149,21 +149,21 @@ class FrameworkSpanContext:
         except Exception:
             return
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> Literal[False]:
+    def __exit__(self, error_type: Any, error: Any, traceback: Any) -> Literal[False]:
         """Close the block in the reverse order, each step shielded from the one before: the
         root span ends (in error when the block raised), the OTel context is detached, the
         logger unbinds, the framework context closes. Never swallows the block's exception."""
-        self._end_root_span(exc_type, exc_val)
+        self._end_root_span(error_type, error)
         self._detach_otel_context()
 
-        if self._log_ctx_cm is not None:
+        if self._log_context is not None:
             try:
-                self._log_ctx_cm.__exit__(exc_type, exc_val, exc_tb)
+                self._log_context.__exit__(error_type, error, traceback)
             except Exception:
                 pass
 
-        if self._fw_context_cm is not None:
-            self._fw_context_cm.__exit__(exc_type, exc_val, exc_tb)
+        if self._framework_context is not None:
+            self._framework_context.__exit__(error_type, error, traceback)
 
         return False
 
@@ -186,9 +186,9 @@ class FrameworkSpanContext:
         """
         import opentelemetry.trace
 
-        span_ctx = opentelemetry.trace.get_current_span().get_span_context()
-        if span_ctx.is_valid:
-            return format(span_ctx.trace_id, "032x"), format(span_ctx.span_id, "016x")
+        span_context = opentelemetry.trace.get_current_span().get_span_context()
+        if span_context.is_valid:
+            return format(span_context.trace_id, "032x"), format(span_context.span_id, "016x")
         return str(uuid4()), str(uuid4())
 
     def _setup_root_span(self) -> tuple[str, str]:
@@ -210,12 +210,12 @@ class FrameworkSpanContext:
         if tracer is None:
             return str(uuid4()), str(uuid4())
         self._root_span = tracer.start_span(self._identity.bus)
-        ctx = opentelemetry.trace.set_span_in_context(self._root_span)
-        self._otel_token = opentelemetry.context.attach(ctx)
+        opened = opentelemetry.trace.set_span_in_context(self._root_span)
+        self._otel_token = opentelemetry.context.attach(opened)
 
-        span_ctx = self._root_span.get_span_context()
-        if span_ctx.is_valid:
-            return format(span_ctx.trace_id, "032x"), format(span_ctx.span_id, "016x")
+        span_context = self._root_span.get_span_context()
+        if span_context.is_valid:
+            return format(span_context.trace_id, "032x"), format(span_context.span_id, "016x")
 
         # OTel installed but provider is no-op (no SDK configured) →
         # fall back to UUID-based correlation so logs always have trace_id.
@@ -227,13 +227,13 @@ class FrameworkSpanContext:
         import opentelemetry.trace
         from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-        ctx = TraceContextTextMapPropagator().extract(carrier=self._carrier)
-        span = opentelemetry.trace.get_current_span(ctx)
-        span_ctx = span.get_span_context()
+        carried = TraceContextTextMapPropagator().extract(carrier=self._carrier)
+        span = opentelemetry.trace.get_current_span(carried)
+        span_context = span.get_span_context()
 
-        if span_ctx.is_valid:
-            self._otel_token = opentelemetry.context.attach(ctx)
-            return format(span_ctx.trace_id, "032x"), format(span_ctx.span_id, "016x")
+        if span_context.is_valid:
+            self._otel_token = opentelemetry.context.attach(carried)
+            return format(span_context.trace_id, "032x"), format(span_context.span_id, "016x")
 
         # Extraction failed (missing / invalid header) — fall back to a fresh root span
         return self._setup_root_span()
@@ -248,14 +248,14 @@ class FrameworkSpanContext:
         try:
             from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
 
-            span_ctx = SpanContext(
+            span_context = SpanContext(
                 trace_id=int(trace_id, 16),
                 span_id=int(span_id, 16),
                 is_remote=True,
                 trace_flags=TraceFlags(TraceFlags.SAMPLED),
             )
-            ctx = opentelemetry.trace.set_span_in_context(NonRecordingSpan(span_ctx))
-            self._otel_token = opentelemetry.context.attach(ctx)
+            opened = opentelemetry.trace.set_span_in_context(NonRecordingSpan(span_context))
+            self._otel_token = opentelemetry.context.attach(opened)
         except ValueError:
             # IDs are not hex (e.g. plain UUIDs from sincpro_log) — skip OTel
             # attachment; log correlation still works with the provided strings.

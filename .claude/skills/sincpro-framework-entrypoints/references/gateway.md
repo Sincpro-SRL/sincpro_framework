@@ -27,7 +27,7 @@ binding types are frozen DTOs:
 
 | Decorator | Binding | Fields (`None` = derive) |
 |---|---|---|
-| `rest.get/post/put/patch/delete(path, ...)` | `RestBinding` | `method`, `path`, `status`, `location`, `tags`, `summary`, `responses`, `body` (`"json"`/`"merge-patch"`), `concurrency` (`"if-match"`) |
+| `rest.get/post/put/patch/delete(path, ...)` | `RestBinding` | `method`, `path`, `status`, `location`, `tags`, `summary`, `responses` |
 | `rpc(name=None, deprecated=None)` | `RpcBinding` | `name`, `deprecated` |
 | `grpc(service=None, method=None)` | `GrpcBinding` | `service`, `method` |
 | `mcp(name=None, title=None, read_only=None, destructive=None, open_world=False)` | `McpBinding` | `name`, `title`, `read_only`, `destructive`, `open_world` |

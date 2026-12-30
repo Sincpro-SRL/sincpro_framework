@@ -22,6 +22,10 @@ path, AWS); `services/` how a shape is resolved (sections, nested shapes, the ca
 from sincpro_framework.settings.domain.config import (
     ContextAddress,
     FrameworkSettings,
+    LogBackend,
+    LogLevel,
+    MetricsBackend,
+    OtlpProtocol,
     Secret,
     SettingSource,
     SincproConfig,
@@ -36,6 +40,10 @@ from sincpro_framework.settings.entrypoint.description import describe_settings
 __all__ = [
     "ContextAddress",
     "FrameworkSettings",
+    "LogBackend",
+    "LogLevel",
+    "MetricsBackend",
+    "OtlpProtocol",
     "Secret",
     "SettingDescription",
     "SettingSource",

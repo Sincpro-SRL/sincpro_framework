@@ -407,8 +407,10 @@ class Money(ImmutableDataTransferObject):
         with localcontext(self.context):
             total = sum(w for w in weights if w is not None)
             parts = [
-                (whole * (w or 0) / total).quantize(self.currency.unit, rounding=ROUND_DOWN)
-                for w in weights
+                (whole * (weight or 0) / total).quantize(
+                    self.currency.unit, rounding=ROUND_DOWN
+                )
+                for weight in weights
             ]
             left = int((whole - sum(parts)) / unit)
             for index, weight in enumerate(weights):

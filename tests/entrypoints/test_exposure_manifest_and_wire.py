@@ -102,8 +102,6 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
                 "tags": ["invoices"],
                 "summary": None,
                 "responses": [],
-                "body": None,
-                "concurrency": None,
             },
         },
         {
@@ -128,8 +126,6 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
                 "tags": [],
                 "summary": None,
                 "responses": [],
-                "body": None,
-                "concurrency": None,
             },
         },
     ]

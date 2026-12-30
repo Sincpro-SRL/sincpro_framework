@@ -12,7 +12,15 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.ddd import Query
-from sincpro_framework.entrypoints import Exposure, Gateway, Group, internal, mcp, rest
+from sincpro_framework.entrypoints import (
+    Exposure,
+    Gateway,
+    Group,
+    HttpMethod,
+    internal,
+    mcp,
+    rest,
+)
 from sincpro_framework.entrypoints.domain.bindings import Binding, RestBinding, RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Operation, Resolved, Wire
 
@@ -131,7 +139,7 @@ def test_internal_is_published_by_no_mode():
 
 def test_exclude_beats_a_bind():
     gateway = RestSurface().add(_billing(), exclude=[CommandIssueInvoice])
-    gateway.bind(CommandIssueInvoice, RestBinding(method="POST", path="/elsewhere"))
+    gateway.bind(CommandIssueInvoice, RestBinding(method=HttpMethod.POST, path="/elsewhere"))
 
     assert _commands(gateway) == []
 
@@ -185,7 +193,7 @@ def test_a_wiring_error_is_still_raised_where_the_bus_is_mounted():
 def test_bind_publishes_an_unbound_use_case_keyed_by_its_command_or_handler():
     bus = _billing()
     by_command = RestSurface([bus]).bind(
-        QueryInvoice, RestBinding(method="GET", path="/invoices/{invoice_id}")
+        QueryInvoice, RestBinding(method=HttpMethod.GET, path="/invoices/{invoice_id}")
     )
     by_handler = RestSurface([bus]).bind(
         bus.handler_of(QueryInvoice) or QueryInvoice,

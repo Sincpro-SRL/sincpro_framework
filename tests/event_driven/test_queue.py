@@ -59,8 +59,9 @@ def test_a_background_queue_cannot_answer_in_the_same_call(background_queue):
 
 
 def test_a_background_queue_never_forks():
-    with pytest.raises(exceptions.ProgrammingError, match="does not fork"):
-        BackgroundQueue(Subscriber, context="fork")
+    """A forked child has the open connections of its service: no `StartMethod` says so."""
+    with pytest.raises(ValueError, match="'fork' is not a valid StartMethod"):
+        BackgroundQueue(Subscriber, "fork")  # type: ignore[arg-type]
 
 
 def test_a_background_worker_survives_a_subscriber_that_raises(answers):

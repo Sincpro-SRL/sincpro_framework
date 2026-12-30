@@ -180,18 +180,23 @@ def test_delete_or_204_with_a_body_is_refused():
     assert RestSurface([answers_none]).verify() == []
 
 
-def test_a_patch_with_required_fields_needs_merge_patch():
+def test_a_patch_requires_no_field_outside_its_path():
     class CommandRename(DataTransferObject):
         invoice_id: str
         name: str
 
-    plain = _bus(rest.patch("/invoices/{invoice_id}"), command=CommandRename)
-    merge = _bus(
-        rest.patch("/invoices/{invoice_id}", body="merge-patch"), command=CommandRename
-    )
+    class CommandRenameOrNote(DataTransferObject):
+        invoice_id: str
+        name: str | None = None
+        note: str | None = None
 
-    assert "declare body='merge-patch'" in _refused(RestSurface([plain]))
-    assert RestSurface([merge]).verify() == []
+    whole = _bus(rest.patch("/invoices/{invoice_id}"), command=CommandRename)
+    part = _bus(rest.patch("/invoices/{invoice_id}"), command=CommandRenameOrNote)
+
+    assert "PATCH changes part of a resource — make name optional" in _refused(
+        RestSurface([whole])
+    )
+    assert RestSurface([part]).verify() == []
 
 
 def test_the_composition_is_validated_too():

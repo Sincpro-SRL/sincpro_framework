@@ -102,7 +102,9 @@ def message_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column(
             "format",
             Enum(
-                BodyFormat, native_enum=False, values_callable=lambda e: [m.value for m in e]
+                BodyFormat,
+                native_enum=False,
+                values_callable=lambda formats: [member.value for member in formats],
             ),
             nullable=False,
             default=BodyFormat.TEXT,
@@ -117,7 +119,7 @@ def message_table(name: str, metadata: MetaData, *columns: Any) -> Table:
             Enum(
                 DeliveryStatus,
                 native_enum=False,
-                values_callable=lambda e: [m.value for m in e],
+                values_callable=lambda formats: [member.value for member in formats],
             ),
         ),
         Column("pinned", Boolean, nullable=False, default=False),

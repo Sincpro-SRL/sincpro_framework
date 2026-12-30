@@ -77,7 +77,7 @@ MESSAGES: dict[str, Fact] = {
 }
 
 
-def _fact_of(orig: Any) -> Fact | None:
+def _fact_of(error: Any) -> Fact | None:
     """What a driver's error means, read from what that driver carries; `None` when unknown.
 
     1. The SQLSTATE (`sqlstate`, or psycopg2's `pgcode`) — Postgres and any standard driver.
@@ -88,16 +88,16 @@ def _fact_of(orig: Any) -> Fact | None:
         IntegrityError(sqlstate="23505")             ->  DUPLICATE
         sqlite3.IntegrityError("UNIQUE constraint failed: …")  ->  DUPLICATE
     """
-    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    sqlstate = getattr(error, "sqlstate", None) or getattr(error, "pgcode", None)
     if sqlstate in SQLSTATES:
         return SQLSTATES[sqlstate]
-    number = orig.args[0] if getattr(orig, "args", None) else None
+    number = error.args[0] if getattr(error, "args", None) else None
     if isinstance(number, int) and number in MYSQL_ERRORS:
         return MYSQL_ERRORS[number]
-    name = getattr(orig, "sqlite_errorname", None)
+    name = getattr(error, "sqlite_errorname", None)
     if name in SQLITE_ERRORS:
         return SQLITE_ERRORS[name]
-    message = str(orig)
+    message = str(error)
     return next(
         (fact for prefix, fact in MESSAGES.items() if message.startswith(prefix)), None
     )

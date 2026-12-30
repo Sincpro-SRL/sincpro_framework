@@ -37,6 +37,7 @@ from sincpro_framework.sincpro_abstractions import (
     TypeDTOResponse,
 )
 
+from .observability.errors.record_error import ErrorKind
 from .sincpro_logger import is_logger_in_debug, logger
 
 
@@ -481,7 +482,7 @@ class FrameworkBus(Bus):
                     error, (exceptions.UnknownDTOToExecute, exceptions.DTOAlreadyRegistered)
                 ):
                     self.observability.record_error(
-                        error, dto.__class__.__name__, "framework", kind="framework"
+                        error, dto.__class__.__name__, "framework", kind=ErrorKind.FRAMEWORK
                     )
                 if not self.handle_error:
                     if outermost:

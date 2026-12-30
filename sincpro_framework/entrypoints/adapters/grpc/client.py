@@ -52,8 +52,8 @@ class GrpcClient:
 
     def __exit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        error_type: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
         """Close the channel when the `with` block ends, whether it raised or not."""

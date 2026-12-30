@@ -40,7 +40,7 @@ from sincpro_framework.entrypoints.adapters.queue import (
     Verdict,
     inbox_key,
 )
-from sincpro_framework.entrypoints.adapters.queue.flavours import FLAVOURS
+from sincpro_framework.entrypoints.adapters.queue.flavours import FLAVOURS, BrokerName
 from sincpro_framework.event_driven import ATTEMPTS_HEADER, Envelope
 from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue
 from sincpro_framework.plugins.auth import AccessControl, HexDigest, Permission, security
@@ -845,7 +845,7 @@ class _Held(_Message):
 
 def test_a_broker_that_holds_a_retry_is_handed_the_wait_and_the_consumer_goes_on():
     wire = QueueWire(_Recording(), QueueOptions(retry_jitter=False))
-    wire.flavour = FLAVOURS["nats"]
+    wire.flavour = FLAVOURS[BrokerName.NATS]
     wire.retry_by = RetryBy.NACK
     body, _, headers = issue(5)
     message = _Held(body, headers)

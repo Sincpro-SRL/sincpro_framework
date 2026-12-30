@@ -59,9 +59,9 @@ class Images:
     ) -> ObjectRef:
         """`data` put under `key`, the key remembered in `written` — what is removed if a later
         put fails."""
-        ref = self.objects.put(key, data, content_type, metadata)
+        stored = self.objects.put(key, data, content_type, metadata)
         written.append(key)
-        return ref
+        return stored
 
     def put(
         self,

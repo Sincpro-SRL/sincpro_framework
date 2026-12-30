@@ -109,9 +109,9 @@ def _stored_columns(model: type) -> dict[str, str]:
     own flush never writes it; neither may a statement of ours.
     """
     return {
-        prop.key: prop.columns[0].name
-        for prop in sqlalchemy.inspect(model).column_attrs
-        if prop.key not in HIDDEN and isinstance(prop.columns[0], sqlalchemy.Column)
+        attribute.key: attribute.columns[0].name
+        for attribute in sqlalchemy.inspect(model).column_attrs
+        if attribute.key not in HIDDEN and isinstance(attribute.columns[0], sqlalchemy.Column)
     }
 
 
@@ -122,12 +122,12 @@ def _computed_columns(model: type) -> list[str]:
         _computed_columns(Bill)   ->  ["balance"]
     """
     return [
-        prop.key
-        for prop in sqlalchemy.inspect(model).column_attrs
-        if prop.key not in HIDDEN
+        attribute.key
+        for attribute in sqlalchemy.inspect(model).column_attrs
+        if attribute.key not in HIDDEN
         and (
-            not isinstance(prop.columns[0], sqlalchemy.Column)
-            or prop.columns[0].computed is not None
+            not isinstance(attribute.columns[0], sqlalchemy.Column)
+            or attribute.columns[0].computed is not None
         )
     ]
 

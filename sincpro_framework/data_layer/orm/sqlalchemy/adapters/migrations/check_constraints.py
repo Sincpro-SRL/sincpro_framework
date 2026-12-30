@@ -150,12 +150,18 @@ def _without_its_check(type_: TypeEngine[Any], dialect: Dialect) -> TypeEngine[A
     Context: Alembic creates the CHECK of a type along with the column, so writing both would
     create it twice, and undoing the step would drop the column and leave its CHECK behind.
     """
-    impl = type_.load_dialect_impl(dialect) if isinstance(type_, TypeDecorator) else type_
-    if isinstance(impl, Boolean) and impl.create_constraint:
+    implemented = (
+        type_.load_dialect_impl(dialect) if isinstance(type_, TypeDecorator) else type_
+    )
+    if isinstance(implemented, Boolean) and implemented.create_constraint:
         return Boolean()
-    native = isinstance(impl, Enum) and impl.native_enum and dialect.supports_native_enum
-    if isinstance(impl, Enum) and impl.create_constraint and not native:
-        return String(impl.length)
+    native = (
+        isinstance(implemented, Enum)
+        and implemented.native_enum
+        and dialect.supports_native_enum
+    )
+    if isinstance(implemented, Enum) and implemented.create_constraint and not native:
+        return String(implemented.length)
     return type_
 
 

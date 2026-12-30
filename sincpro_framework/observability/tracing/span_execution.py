@@ -112,10 +112,10 @@ def _log_fields_of(
     try:
         fields = dict(coordinates)
         if OTEL_AVAILABLE and span is not None:
-            span_ctx = span.get_span_context()
-            if span_ctx.is_valid:
-                fields["trace_id"] = format(span_ctx.trace_id, "032x")
-                fields["span_id"] = format(span_ctx.span_id, "016x")
+            span_context = span.get_span_context()
+            if span_context.is_valid:
+                fields["trace_id"] = format(span_context.trace_id, "032x")
+                fields["span_id"] = format(span_context.span_id, "016x")
         return logger.context(**fields)
     except Exception:
         return nullcontext()

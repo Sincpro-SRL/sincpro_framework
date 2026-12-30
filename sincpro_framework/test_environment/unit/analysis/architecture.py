@@ -85,10 +85,10 @@ def _package_root(package: str) -> Path:
         _package_root("my_sdk.sales")   ->  Path(".../site-packages/my_sdk/sales")
     """
     top, *rest = package.split(".")
-    spec = importlib.util.find_spec(top)
-    if spec is None or not spec.submodule_search_locations:
+    found = importlib.util.find_spec(top)
+    if found is None or not found.submodule_search_locations:
         raise ModuleNotFoundError(f"{package!r} is not an importable package")
-    root = Path(next(iter(spec.submodule_search_locations))).joinpath(*rest)
+    root = Path(next(iter(found.submodule_search_locations))).joinpath(*rest)
     if not root.is_dir():
         raise ModuleNotFoundError(f"{package!r} is not a package directory ({root})")
     return root
@@ -222,8 +222,8 @@ def _first_binding_lines(module: _Module) -> dict[str, int]:
             case ast.Assign(targets=targets):
                 names = [
                     leaf.id
-                    for t in targets
-                    for leaf in ast.walk(t)
+                    for target in targets
+                    for leaf in ast.walk(target)
                     if isinstance(leaf, ast.Name)
                 ]
             case ast.AnnAssign(target=ast.Name(id=name), value=value) if value is not None:
@@ -276,9 +276,9 @@ def _reachable(start: str, targets: dict[str, set[str]], loading: str = "") -> s
     through its own ``__init__`` is handed back as it is, not run again."""
     seen, queue = {start, loading}, deque([start])
     while queue:
-        for nxt in targets[queue.popleft()] - seen:
-            seen.add(nxt)
-            queue.append(nxt)
+        for following in targets[queue.popleft()] - seen:
+            seen.add(following)
+            queue.append(following)
     return seen - {loading}
 
 
@@ -310,15 +310,15 @@ def _shortest_cycle(
     queue = deque([start])
     while queue:
         node = queue.popleft()
-        for nxt in sorted(targets[node] & group):
-            if nxt == start:
+        for following in sorted(targets[node] & group):
+            if following == start:
                 path = [node]
                 while path[-1] != start:
                     path.append(previous[path[-1]])
                 return tuple(reversed(path))
-            if nxt not in previous:
-                previous[nxt] = node
-                queue.append(nxt)
+            if following not in previous:
+                previous[following] = node
+                queue.append(following)
     return (start,)
 
 
@@ -329,7 +329,11 @@ class _Graph:
     def __init__(self, package: str) -> None:
         """Read and parse ``package`` and index its edges by importer."""
         self.modules = _read_modules(package)
-        self.edges = [e for m in self.modules.values() for e in _edges_of(m, self.modules)]
+        self.edges = [
+            edge
+            for module in self.modules.values()
+            for edge in _edges_of(module, self.modules)
+        ]
         self.edges_from: dict[str, list[_Edge]] = {name: [] for name in self.modules}
         self.targets: dict[str, set[str]] = {name: set() for name in self.modules}
         for edge in self.edges:
@@ -542,10 +546,14 @@ def layer_violations(package: str, ignore: Iterable[str] = ()) -> list[LayerViol
     """
     skipped = set(ignore)
     graph = _Graph(package)
-    found = [v for v in (_layer_rule(edge, graph) for edge in graph.edges) if v is not None]
+    found = [
+        violation
+        for violation in (_layer_rule(edge, graph) for edge in graph.edges)
+        if violation is not None
+    ]
     found += [*_context_cycles(graph), *_common_reaching_up(graph)]
     unique = {(v.rule, v.importer, v.imported, v.line): v for v in found}
     return sorted(
-        (v for v in unique.values() if v.rule not in skipped),
-        key=lambda v: (v.rule, v.importer, v.line),
+        (violation for violation in unique.values() if violation.rule not in skipped),
+        key=lambda violation: (violation.rule, violation.importer, violation.line),
     )

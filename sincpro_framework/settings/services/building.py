@@ -19,6 +19,8 @@ from sincpro_framework.settings.adapters.environment import with_environment_by_
 from sincpro_framework.settings.adapters.yaml_file import line_of, load_yaml_file
 from sincpro_framework.settings.domain.config import (
     FrameworkSettings,
+    LogBackend,
+    LogLevel,
     SettingSource,
     SincproConfig,
     TypeSincproConfigModel,
@@ -127,7 +129,7 @@ def hand_to_the_framework(built: FrameworkSettings, framework: FrameworkSettings
         setattr(framework, name, getattr(built, name))
     if any(name.startswith("sincpro_framework_log") for name in handed):
         sincpro_log.configure_global_logging(
-            framework.sincpro_framework_log_level,
-            backend=framework.sincpro_framework_log_backend,
+            LogLevel(framework.sincpro_framework_log_level).value,
+            backend=LogBackend(framework.sincpro_framework_log_backend).value,
             file_path=framework.sincpro_framework_log_file_path,
         )

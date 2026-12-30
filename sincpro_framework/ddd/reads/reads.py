@@ -474,7 +474,9 @@ def told(events: Iterable[Any], entity: type) -> list[Any]:
         for carried in ("changes", "field_labels"):
             values = getattr(event, carried, None)
             if isinstance(values, dict) and unreadable & values.keys():
-                update[carried] = {k: v for k, v in values.items() if k not in unreadable}
+                update[carried] = {
+                    name: value for name, value in values.items() if name not in unreadable
+                }
         answered.append(dataclasses.replace(event, **update) if update else event)
     return answered
 

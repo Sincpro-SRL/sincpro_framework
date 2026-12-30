@@ -326,7 +326,7 @@ class EntityCollection[T]:
         out     EntityCollection([a, b])
         """
         wanted = {identity_of(record) for record in other}
-        return self._derived(r for r in self.items if identity_of(r) in wanted)
+        return self._derived(one for one in self.items if identity_of(one) in wanted)
 
     def __sub__(self, other: "EntityCollection[T]") -> "EntityCollection[T]":
         """Everything here that is not there, in order.
@@ -335,7 +335,7 @@ class EntityCollection[T]:
         out     EntityCollection([a, c])
         """
         unwanted = {identity_of(record) for record in other}
-        return self._derived(r for r in self.items if identity_of(r) not in unwanted)
+        return self._derived(one for one in self.items if identity_of(one) not in unwanted)
 
     def __xor__(self, other: "EntityCollection[T]") -> "EntityCollection[T]":
         """In one or the other but not both.
@@ -581,8 +581,10 @@ class EntityCollection[T]:
         return Changes(
             added=added,
             removed=removed,
-            changed=tuple((a, b) for a, b in both if not alike(a, b)),
-            unchanged=tuple(a for a, b in both if alike(a, b)),
+            changed=tuple(
+                (before, after) for before, after in both if not alike(before, after)
+            ),
+            unchanged=tuple(before for before, after in both if alike(before, after)),
         )
 
     def sorted_by(

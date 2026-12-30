@@ -59,7 +59,8 @@ class ServerMetadata(ImmutableDataTransferObject):
         """The metadata out of a discovery document — the fields it names, and the document."""
         named = {name: document.get(name) for name in cls.model_fields if name != "document"}
         return cls(
-            **{k: v for k, v in named.items() if isinstance(v, str)}, document=document
+            **{name: value for name, value in named.items() if isinstance(value, str)},
+            document=document,
         )
 
     def endpoint(self, name: str) -> str:

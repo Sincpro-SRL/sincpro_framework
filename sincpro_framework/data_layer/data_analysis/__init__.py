@@ -15,6 +15,6 @@ The core needs nothing; Parquet and Arrow need pyarrow, the `[data-analysis]` ex
 """
 
 from sincpro_framework.data_layer.data_analysis.cache import QueryCache
-from sincpro_framework.data_layer.data_analysis.frame import DataFrame
+from sincpro_framework.data_layer.data_analysis.frame import DataFrame, Direction
 
-__all__ = ["DataFrame", "QueryCache"]
+__all__ = ["DataFrame", "Direction", "QueryCache"]

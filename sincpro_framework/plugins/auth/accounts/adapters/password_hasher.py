@@ -117,8 +117,8 @@ class PasswordHasher:
     def _scrypt_parts(self, stored: str) -> tuple[ScryptCost, bytes, bytes] | None:
         """The cost, salt and key of a `$scrypt$` hash — `None` when it is not one."""
         try:
-            _, name, params, salt, key = stored.split("$")
-            values = dict(one.split("=") for one in params.split(","))
+            _, name, parameters, salt, key = stored.split("$")
+            values = dict(one.split("=") for one in parameters.split(","))
             cost = ScryptCost.model_validate(values)
         except ValueError:
             return None

@@ -71,7 +71,12 @@ from sincpro_framework.ddd.entity.entity_collection import (
     Dropped,
     EntityCollection,
 )
-from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
+from sincpro_framework.ddd.entity.entity_meta import (
+    FieldKind,
+    FieldMeta,
+    FieldType,
+    Meta,
+)
 from sincpro_framework.ddd.entity.presentation import (
     Presentation,
     When,
@@ -217,6 +222,7 @@ __all__ = [
     "ExternalKey",
     "FieldMeta",
     "FieldState",
+    "FieldKind",
     "FieldType",
     "FromContext",
     "FromField",

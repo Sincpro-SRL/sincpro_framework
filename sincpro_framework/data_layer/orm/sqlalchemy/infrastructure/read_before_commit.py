@@ -104,7 +104,7 @@ def _read_again(
     is asked of the class itself, which answers an inherited one as its own.
     """
     entity = mapper.class_
-    keys = [prop.key for prop in mapper.column_attrs if prop.key in expired]
+    keys = [attribute.key for attribute in mapper.column_attrs if attribute.key in expired]
     if not keys:
         return
     primary = [

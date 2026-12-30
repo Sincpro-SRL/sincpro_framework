@@ -21,13 +21,13 @@ import multiprocessing
 from collections.abc import Callable
 from contextlib import suppress
 from multiprocessing.connection import Connection
-from multiprocessing.context import ForkServerProcess, SpawnProcess
+from multiprocessing.process import BaseProcess
 from threading import Thread
-from typing import Literal
+from typing import Any
 
 from sincpro_framework import exceptions
 from sincpro_framework.entrypoints.adapters.cron.entrypoint.gateway import CronGateway
-from sincpro_framework.infrastructure.child_process import ends_with_its_service
+from sincpro_framework.infrastructure.child_process import StartMethod, ends_with_its_service
 
 STOP = b"stop"
 """The word `stop()` sends to the child."""
@@ -57,24 +57,19 @@ def _serve(build: Callable[[], CronGateway], told: Connection) -> None:
 
 
 class CronProcess:
-    """Context: never forked — a forked child inherits the parent's database connections — so
-    `context` is `spawn` or `forkserver`."""
+    """The crons of a service in a process of their own, that begins and ends with it."""
 
     def __init__(
         self,
         build: Callable[[], CronGateway],
-        context: Literal["spawn", "forkserver"] = "spawn",
+        start_method: StartMethod = StartMethod.SPAWN,
     ) -> None:
         """`build` is a module-level function — the child imports it by name — that builds the
         `CronGateway`; nothing starts until `start`."""
         self.build = build
-        self._context = (
-            multiprocessing.get_context("forkserver")
-            if context == "forkserver"
-            else multiprocessing.get_context("spawn")
-        )
+        self._multiprocessing: Any = multiprocessing.get_context(StartMethod(start_method))
         self._word: Connection | None = None
-        self.process: SpawnProcess | ForkServerProcess | None = None
+        self.process: BaseProcess | None = None
 
     def is_alive(self) -> bool:
         """Whether the child was started and has not exited — what a liveness probe asks."""
@@ -98,8 +93,8 @@ class CronProcess:
                 "these crons are already running: call stop() before starting them again, or "
                 "every tick would run twice"
             )
-        told, self._word = self._context.Pipe(duplex=False)
-        process = self._context.Process(
+        told, self._word = self._multiprocessing.Pipe(duplex=False)
+        process = self._multiprocessing.Process(
             target=_serve, args=(self.build, told), name="crons", daemon=True
         )
         process.start()

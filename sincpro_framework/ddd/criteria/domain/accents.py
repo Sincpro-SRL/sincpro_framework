@@ -20,7 +20,7 @@ FOLDING_FUNCTION = "sincpro_fold"
 """The name SQLite's connections are given `fold` under, for the translator to call."""
 
 
-def _plain_letter(char: str) -> str | None:
+def _plain_letter(character: str) -> str | None:
     """The plain lowercase letter a character is written with, or `None` when it has none.
 
     in  "é"  →  "e"        decomposes to `e` and a combining acute
@@ -28,7 +28,7 @@ def _plain_letter(char: str) -> str | None:
     in  "ß"  →  None       no decomposition
     in  "æ"  →  None       a letter of its own, not a letter with a mark
     """
-    decomposed = unicodedata.normalize("NFD", char)
+    decomposed = unicodedata.normalize("NFD", character)
     base, marks = decomposed[0], decomposed[1:]
     if (
         marks
@@ -68,4 +68,4 @@ def fold(text: str) -> str:
     """
     if text.isascii():
         return text.lower()
-    return "".join(PLAIN.get(char, char) for char in text).lower()
+    return "".join(PLAIN.get(character, character) for character in text).lower()

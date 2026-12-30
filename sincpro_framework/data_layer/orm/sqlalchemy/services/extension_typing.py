@@ -203,7 +203,7 @@ def derived(root: Entities, within: Entities | None = None) -> ColumnElement[Any
 
 
 @compiles(ExtensionType)
-def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> str:
+def compile_extension_type(element: ExtensionType, compiler: Any, **options: Any) -> str:
     """The SQL an `ExtensionType` compiles to, from what is registered at compile time.
 
     1. A strict root: the identity of the class read, a literal — never an extension.
@@ -220,10 +220,10 @@ def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> 
     # with a row of its own is another kind of the same record, not a level below this one.
     root, within = element.root, element.within
     if root in STRICT:
-        return compiler.process(literal(qualified_name(within), String()), **kw)
+        return compiler.process(literal(qualified_name(within), String()), **options)
     stored = STORED_TYPE.get(root)
     if stored is None:
-        return compiler.process(element.of_its_row(derived(root, within)), **kw)
+        return compiler.process(element.of_its_row(derived(root, within)), **options)
     # The table stores the type: only an extension with no row of its own is worked out. A value
     # of a class no longer installed, or outside what is read from, falls back to the level.
     below = extensions.chain(root, within)
@@ -237,4 +237,4 @@ def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> 
         (stored.in_([qualified_name(within), *(one.identity for one in below)]), stored),
         else_=fallback_type(within),
     )
-    return compiler.process(element.of_its_row(resolved), **kw)
+    return compiler.process(element.of_its_row(resolved), **options)

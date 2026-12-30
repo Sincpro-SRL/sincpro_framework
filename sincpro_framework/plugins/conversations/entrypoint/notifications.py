@@ -131,7 +131,7 @@ class ConversationEvents(UsesRepository, Feature):
             def mentioned(self, event) -> list[str]:
                 return [ref.key for ref in event.mentions if ref.entity == "Member"]
         """
-        return [ref.key for ref in event.mentions if ref.entity == "User"]
+        return [mention.key for mention in event.mentions if mention.entity == "User"]
 
     def notifies(self, event: MessageEvent) -> bool:
         """Whether `event` tells anybody — a post, unless the project says otherwise."""

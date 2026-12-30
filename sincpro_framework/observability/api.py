@@ -48,6 +48,7 @@ from sincpro_framework.observability.domain import (
     FAULT,
     OK,
     OUTCOME,
+    ComponentState,
     ComponentStatus,
     ObservabilityIdentity,
     ObservabilityStatus,
@@ -142,7 +143,7 @@ class Observability:
             f"otel={self.status.otel.state}:{self.status.otel.reason}"
         )
         try:
-            if "failed" in (self.status.sentry.state, self.status.otel.state):
+            if ComponentState.FAILED in (self.status.sentry.state, self.status.otel.state):
                 logger.warning(message)
             else:
                 logger.info(message)
@@ -273,7 +274,7 @@ class Observability:
         dto_name: str,
         layer: str,
         span: Any = None,
-        kind: ErrorKind = "instance",
+        kind: ErrorKind = ErrorKind.INSTANCE,
     ) -> None:
         """Report a failure everywhere it belongs: on the span and in GlitchTip."""
         judged = self.judged(error)
@@ -562,7 +563,7 @@ class ProcessObservability:
 
     def record_error(self, error: Exception, layer: str = "process") -> None:
         """Report a transport failure under the process release. Never raises."""
-        record_error(error, "", layer, self.identity, kind="instance")
+        record_error(error, "", layer, self.identity)
 
 
 process: ProcessObservability = ProcessObservability()

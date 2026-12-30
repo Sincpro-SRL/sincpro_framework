@@ -16,11 +16,12 @@ release and the Tempo ``service.name`` from drifting apart.
 import importlib.metadata
 import inspect
 import os
+from enum import StrEnum
 from functools import cache
 from importlib.metadata import distribution, packages_distributions
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Iterator, Literal, Mapping
+from typing import Iterator, Mapping
 from urllib.parse import unquote
 
 from sincpro_framework.settings import framework_settings
@@ -44,7 +45,15 @@ FAULT = "sincpro.fault"
 was meant to get, `"false"` (`common.failures.is_fault`): what an alert reads, while `OUTCOME`
 still says what happened."""
 
-State = Literal["off", "on", "failed"]
+
+class ComponentState(StrEnum):
+    """Whether a signal of the framework goes out: asked for and running, not asked for, or asked for
+    and not possible."""
+
+    OFF = "off"
+    ON = "on"
+    FAILED = "failed"
+
 
 _distributions: Mapping[str, list[str]] | None = None
 
@@ -197,7 +206,7 @@ class ComponentStatus(DataTransferObject):
     """Whether one backend came up, and why not when it didn't."""
 
     active: bool = False
-    state: State = "off"
+    state: ComponentState = ComponentState.OFF
     reason: str = "not_built"
 
 
@@ -210,28 +219,28 @@ class ObservabilityStatus(DataTransferObject):
 
 def on(reason: str) -> ComponentStatus:
     """A backend that came up — `reason` says how (`installed`, `host`)."""
-    return ComponentStatus(active=True, state="on", reason=reason)
+    return ComponentStatus(active=True, state=ComponentState.ON, reason=reason)
 
 
 def off(reason: str) -> ComponentStatus:
     """A backend left down on purpose or for lack of something — `sdk_missing`,
     `no_endpoint` — not an error."""
-    return ComponentStatus(active=False, state="off", reason=reason)
+    return ComponentStatus(active=False, state=ComponentState.OFF, reason=reason)
 
 
 def failed(reason: str) -> ComponentStatus:
     """A backend that tried to come up and could not — `reason` says why."""
-    return ComponentStatus(active=False, state="failed", reason=reason)
+    return ComponentStatus(active=False, state=ComponentState.FAILED, reason=reason)
 
 
-def failure_of(exc: BaseException) -> ComponentStatus:
+def failure_of(error: BaseException) -> ComponentStatus:
     """A `failed` status out of the exception that broke a backend's setup: its message, or
     its type when the message is empty, cut to 200 characters for a log line.
 
         failure_of(ConnectionError("refused"))
             ->  ComponentStatus(active=False, state="failed", reason="refused")
     """
-    text = str(exc).strip() or exc.__class__.__name__
+    text = str(error).strip() or error.__class__.__name__
     if len(text) > 200:
         text = text[:197] + "..."
     return failed(text)
@@ -283,13 +292,13 @@ def _ships_the_imported(artifact: str, top: str) -> bool:
     located, the mapping is trusted as it was.
     """
     try:
-        spec = find_spec(top)
-        if spec is None:
+        found = find_spec(top)
+        if found is None:
             return True
-        if spec.submodule_search_locations:
-            imported = Path(next(iter(spec.submodule_search_locations)))
-        elif spec.origin:
-            imported = Path(spec.origin).parent
+        if found.submodule_search_locations:
+            imported = Path(next(iter(found.submodule_search_locations)))
+        elif found.origin:
+            imported = Path(found.origin).parent
         else:
             return True
         installed = Path(str(distribution(artifact).locate_file(top)))

@@ -240,16 +240,16 @@ class EvictionContract:
         Checked after every admission, not only at the end.
         """
         eviction, held = self.make_eviction(), set[str]()
-        for n in range(3 * (self.bound or 50)):
-            self._admitted(eviction, held, f"k{n}")
+        for number in range(3 * (self.bound or 50)):
+            self._admitted(eviction, held, f"k{number}")
             if self.bound is not None and len(held) > self.bound:
                 raise AssertionError(f"{len(held)} held past a bound of {self.bound}")
 
     def test_the_key_just_admitted_is_never_its_victim(self) -> None:
         """`admitted(key)` never names `key` itself among its victims."""
         eviction, held = self.make_eviction(), set[str]()
-        for n in range(3 * (self.bound or 50)):
-            if f"k{n}" in self._admitted(eviction, held, f"k{n}"):
+        for number in range(3 * (self.bound or 50)):
+            if f"k{number}" in self._admitted(eviction, held, f"k{number}"):
                 raise AssertionError("the key just admitted was named a victim")
 
     def test_victims_are_only_keys_it_was_given(self) -> None:
@@ -262,9 +262,9 @@ class EvictionContract:
         """
         eviction, held = self.make_eviction(), set[str]()
         given: set[str] = set()
-        for n in range(3 * (self.bound or 50)):
-            given.add(f"k{n}")
-            if not set(self._admitted(eviction, held, f"k{n}")) <= given:
+        for number in range(3 * (self.bound or 50)):
+            given.add(f"k{number}")
+            if not set(self._admitted(eviction, held, f"k{number}")) <= given:
                 raise AssertionError("a victim was a key never admitted")
 
     def test_a_forgotten_key_is_never_a_victim_afterwards(self) -> None:
@@ -280,8 +280,8 @@ class EvictionContract:
         self._admitted(eviction, held, "forgotten")
         eviction.forgotten("forgotten")
         held.discard("forgotten")
-        for n in range(3 * (self.bound or 50)):
-            if "forgotten" in self._admitted(eviction, held, f"k{n}"):
+        for number in range(3 * (self.bound or 50)):
+            if "forgotten" in self._admitted(eviction, held, f"k{number}"):
                 raise AssertionError("a forgotten key was named a victim")
 
     def test_touching_a_key_it_does_not_track_tracks_nothing(self) -> None:
@@ -295,8 +295,8 @@ class EvictionContract:
         """
         eviction, held = self.make_eviction(), set[str]()
         eviction.touched("never-admitted")
-        for n in range(3 * (self.bound or 50)):
-            if "never-admitted" in self._admitted(eviction, held, f"k{n}"):
+        for number in range(3 * (self.bound or 50)):
+            if "never-admitted" in self._admitted(eviction, held, f"k{number}"):
                 raise AssertionError("a key only touched was named a victim")
 
     def test_racing_callers_keep_the_bound_and_evict_each_key_once(self) -> None:
@@ -321,15 +321,17 @@ class EvictionContract:
         lock = threading.Lock()
 
         def race(racer: int) -> None:
-            for n in range(200):
-                key = f"r{racer}-{n}"
+            for number in range(200):
+                key = f"r{racer}-{number}"
                 named = eviction.admitted(key)
                 eviction.touched(key)
                 with lock:
                     admitted.append(key)
                     victims.extend(named)
 
-        threads = [threading.Thread(target=race, args=(n,)) for n in range(self.racers)]
+        threads = [
+            threading.Thread(target=race, args=(number,)) for number in range(self.racers)
+        ]
         for thread in threads:
             thread.start()
         for thread in threads:
