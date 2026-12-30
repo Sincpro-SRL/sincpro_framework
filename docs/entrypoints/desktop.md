@@ -549,5 +549,8 @@ libraries were made for: `build` reads every packed file and refuses one that as
 `minimum_system`. A build for older machines runs on a Python and on libraries made for them, as the installer
 of python.org.
 
+On macOS, a version that was just installed opens behind the windows of the other programs, when there are
+any: the person finds it in the Dock.
+
 [Live changes](changes.md) · [Workers](workers.md) · [Migrations](../core/persistence/migrations.md) ·
 [Entrypoints](README.md)

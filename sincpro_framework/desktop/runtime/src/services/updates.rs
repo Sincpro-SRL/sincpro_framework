@@ -15,7 +15,7 @@ use tauri_plugin_updater::Update;
 
 use crate::adapters::installer::{Copied, copied};
 use crate::adapters::packages::Packages;
-use crate::adapters::{next_program, published};
+use crate::adapters::published;
 use crate::domain::contract::{BackendState, Channel, DownloadMode};
 use crate::domain::error::RuntimeError;
 use crate::domain::installation::Installation;
@@ -295,10 +295,7 @@ fn replace(handle: &AppHandle, version: &Version) -> Result<(), RuntimeError> {
         return Ok(());
     }
     screens::show_own_page(handle);
-    let Err(error) = install(handle, version, true) else {
-        next_program::open(handle);
-        return Ok(());
-    };
+    let Err(error) = install(handle, version, true) else { handle.restart() };
 
     handle.state::<Log>().say(&format!("{version} was not installed: {error}"));
     updates.lock().installing = None;
