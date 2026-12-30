@@ -65,6 +65,7 @@ from sincpro_framework.entrypoints.entrypoint.decorators import (
     rest,
     rpc,
 )
+from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 from sincpro_framework.entrypoints.entrypoint.grpc import GrpcGateway, bus_call
 from sincpro_framework.entrypoints.entrypoint.mcp import Entrypoint, McpGateway
 from sincpro_framework.entrypoints.entrypoint.queue import QueueGateway, subscribe
@@ -82,6 +83,7 @@ __all__ = [
     "Entrypoint",
     "Exposure",
     "FastApiGateway",
+    "Gateway",
     "Group",
     "GrpcBinding",
     "GrpcGateway",

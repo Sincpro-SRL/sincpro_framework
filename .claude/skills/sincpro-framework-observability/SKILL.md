@@ -51,7 +51,7 @@ The maintained specification is `docs/application_components/observability.md`.
 | `InMemoryRecorder` | stdlib recorder for tests | adapter | `sincpro_framework.observability.metrics.adapters.in_memory` |
 | `PrometheusRecorder` | `prometheus_client`, `/metrics` | adapter (`[prometheus]`) | `sincpro_framework.observability.metrics.adapters.prometheus` |
 | `OtelRecorder` | OTel meter (host's or OTLP) | adapter (`[opentelemetry]`) | `sincpro_framework.observability.metrics.adapters.otel` |
-| `RecorderContract` | proves a recorder of yours | port (test contract) | `sincpro_framework.observability.metrics.testing` |
+| `RecorderContract` | proves a recorder of yours | test class to inherit | `sincpro_framework.test_environment.unit` |
 | GlitchTip/Sentry client, OTLP tracer provider | built per bus, internal | adapter (`[sentry]`, `[opentelemetry]`) | none — configured by env |
 | `APP_RELEASE`, `TENANT`, `SENTRY_PYTHON_DSN`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACES_SAMPLER_ARG`, `OTEL_METRICS_EXPORTER` (or `SINCPRO_METRICS_BACKEND`), `OTEL_TRACES_EXPORTER`, `OTEL_SDK_DISABLED`, `OTEL_RESOURCE_ATTRIBUTES`, `SINCPRO_FRAMEWORK_LOG_LEVEL` | the framework's own settings | setting | environment / settings YAML |
 

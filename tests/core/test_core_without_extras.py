@@ -369,7 +369,7 @@ from sincpro_framework.data_layer.caching.adapters.eviction import Lru
 from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.entrypoints import Exposure, grpc, internal, mcp, queue, rest, rpc
-from sincpro_framework.entrypoints.services.gateway import Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 from sincpro_framework import FailureKind
 from sincpro_framework.common.failures import refined_failure_kind
 

@@ -479,7 +479,7 @@ by every wire.
 [MCP wire](../../sincpro_framework/entrypoints/adapters/mcp/wire.py) ·
 [FastMCP binding](../../sincpro_framework/entrypoints/adapters/mcp/mcp.py) ·
 [Call identity](../../sincpro_framework/entrypoints/adapters/mcp/auth.py) ·
-[Gateway core](../../sincpro_framework/entrypoints/services/gateway.py) ·
+[Gateway core](../../sincpro_framework/entrypoints/entrypoint/gateway.py) ·
 [MCP tests](../../tests/entrypoints/adapters/mcp/) ·
 [Protocol eras test](../../tests/entrypoints/adapters/mcp/test_protocol_eras.py) ·
 [Declared exposure](README.md#exposure) · [Public contracts](contracts.md) ·

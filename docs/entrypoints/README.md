@@ -23,6 +23,7 @@ stays in the Feature.
 | Let a screen know that what it read is stale | [Live changes](changes.md) |
 | Move a bounded context to another host | [Remote bounded contexts](remote-contexts.md) |
 | Install the application on the customer's own machine, with or without internet | [Desktop](desktop.md) |
+| Publish use cases on a transport the framework does not have | [A transport of your own](custom-transport.md) |
 | Deploy, name the release, probe and lay out the host | [Deploy a service](deployment.md), [readiness](readiness.md) |
 
 <a id="exposure"></a>
@@ -100,6 +101,7 @@ freshness.
 | [Liveness and readiness](readiness.md) | The orchestrator decides between restarting and withdrawing traffic. |
 | [Deploy a service](deployment.md) | You place contexts, name the release, probe and lay out the host. |
 | [Desktop](desktop.md) | The application is installed on the customer's machine, and updated there. |
+| [A transport of your own](custom-transport.md) | A command line, a provider's webhooks or a machine's protocol runs the use cases. |
 
 [Core](../core/README.md) · [Application components](../application_components/README.md) ·
 [Documentation home](../README.md)

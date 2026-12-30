@@ -379,7 +379,7 @@ assert grouped["D"]["zone"] == {"zone": "Z9"} and grouped["D"]["delivery"] is No
 ### What each module proves in its own CI
 
 ```python
-from sincpro_framework.test_environment.unit.contracts.extension import ExtensionContract
+from sincpro_framework.test_environment.unit import ExtensionContract
 
 
 class TestDistribution(ExtensionContract):

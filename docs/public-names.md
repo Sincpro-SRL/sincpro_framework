@@ -824,6 +824,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Entrypoint` | MCP facade over one UseFramework instance: every JSON-safe use case a tool named by its DTO class, with no declaration needed. |
 | `Exposure` | `DECLARED` publishes only the use cases with a binding for the gateway's wire — nothing is public by forgetting; `CATALOG` publishes every use case of every bus, and logs each one it publishes, so an automatic surface is never a surprise. `DECLARED`, `CATALOG` |
 | `FastApiGateway` | The REST wire on FastAPI — the buses' surface as `APIRouter`s, or as a whole app. |
+| `Gateway` | What every entrypoint shares: the buses it serves, each as a filtered `Catalog`, and the resolution of which use cases its wire publishes. |
 | `Group` | The conventions of one bounded context on a wire — `None` leaves the wire's default: REST a prefix, tags and a version segment; JSON-RPC a namespace; gRPC a package. |
 | `GrpcBinding` | A method of a gRPC service — `service` splits a context's one service. |
 | `GrpcGateway` | gRPC facade over one or more UseFramework instances. |
@@ -1206,12 +1207,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `PrometheusRecorder` | Records into `prometheus_client` metrics on one registry, and answers the scrape (`exposition`, `asgi_app`, `serve`). |
-
-## `sincpro_framework.observability.metrics.testing`
-
-| Name | What it is |
-|---|---|
-| `RecorderContract` | The rules a `Recorder` follows — methods `check` runs in order; see the module. |
 
 ## `sincpro_framework.plugins.auth`
 
@@ -1793,8 +1788,10 @@ each component says how its names are used: [every page](README.md#every-page).
 | `ApiKeyStoreContract` | Inherit, answer `make_store` with a new, empty store, and run with pytest. |
 | `AuthProviderContract` | Inherit, answer the four methods, and run with pytest. |
 | `CodecContract` | Inherit, answer `make_codec` and `samples`, and run with pytest. |
+| `ComputedFieldsContract` | Inherit, name the `entity`, answer `make_store` with a store that holds some of its records, and run with pytest. |
 | `EvictionContract` | Inherit, set `bound` (`None` for an unbounded one), answer `make_eviction`, and run. |
 | `ExchangeRatesContract` | Inherit, answer `make_rates` with an adapter holding the rates given, and run with pytest. |
+| `ExtensionContract` | Inherit, name the `entity` and the `extension`, answer `make_store`, and run with pytest. |
 | `FakeResource` | A protected API: 200 for a token the server issued and did not revoke, else 401. |
 | `FakeTokenEndpoint` | An `HttpClient` that is an authorization server. |
 | `FreshnessContract` | Inherit, answer `make_freshness`, and run with pytest. |
@@ -1809,6 +1806,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `NoticeChannelContract` | Inherit, answer `make_channels`, and run with pytest. |
 | `ObjectStoreContract` | Inherit, answer `make_store` with a new, empty store, and run with pytest. |
 | `QueueContract` | Inherit, answer `delivered`, and run with pytest. |
+| `RecorderContract` | Inherit, answer `make_recorder` with a new recorder, read it back in `total` and `count`, and run with pytest. |
 | `RecordingProvider` | A provider that records what it was asked — and answers what `inner` answers, or, with no `inner`, what the identity's permissions say. |
 | `RecordingQueue` | A `Queue` that records every event put on it, in order, and hands it on to `then`. |
 | `RefreshTokensContract` | Inherit, answer `make_store` with a new, empty store, and run with pytest. |
@@ -1827,9 +1825,3 @@ each component says how its names are used: [every page](README.md#every-page).
 | `settings_scope_violations` | Readings, in ``package``, of a section of ``shape`` from a module of another context. |
 | `signed_token` | A compact JWS of `claims` as an issuer would sign it — by its `key` (its algorithm and key id), or HS256 by a `secret` shared under `kid` (`SharedSecrets({kid: secret})`). |
 | `unregistered_dependencies` | Each handler that declares a dependency nobody registered on ``framework`` → those names, sorted — empty when the wiring is whole. |
-
-## `sincpro_framework.test_environment.unit.contracts.extension`
-
-| Name | What it is |
-|---|---|
-| `ExtensionContract` | Inherit, name the `entity` and the `extension`, answer `make_store`, and run with pytest. |

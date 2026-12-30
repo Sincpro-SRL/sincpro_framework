@@ -3,6 +3,8 @@ name of it.
 
     `docs/observability/errors.md`, a page that moved          ->  fails, naming who sends to it
     `sincpro_framework.runtime.testing`, a package that moved  ->  fails, naming where it is written
+    `entrypoints/services/gateway.py`, a file that moved       ->  fails, naming where it is written
+    `common.reads`, a package by its short name                ->  fails, naming where it is written
 
 A person or an AI follows what it reads. Nothing is imported, so an extra that is not installed is read
 as any other.
@@ -19,9 +21,36 @@ ROOT = Path(__file__).resolve().parents[2]
 PAGE = re.compile(r"\bdocs/[\w./-]+\.md\b")
 DOTTED = re.compile(r"\bsincpro_framework(?:\.(?!__)\w+)+")
 PACKAGE_PATH = re.compile(r"`([a-z_]+(?:/[a-z_]+)*(?:/|\.py))`")
+SHORT_NAME = re.compile(r"`((?:[a-z_]\w*\.)+\w+)(?:\([^`]*\))?`")
 CAPABILITY_MAP = ROOT / ".claude/skills/sincpro-framework/references/capability-map.md"
 OF_ANOTHER_PROJECT = {"docs/browser-testing.md"}
 """A page of the web framework, named as its own."""
+NAMED_BY_THEIR_SHORT_NAME = {
+    "bus_pipeline",
+    "common",
+    "data_layer",
+    "ddd",
+    "entrypoints",
+    "event_driven",
+    "infrastructure",
+    "interactions",
+    "introspection",
+    "remote_execution",
+    "test_environment",
+}
+"""The packages whose name is no variable of an example: `context` and `settings` are."""
+OF_A_PROJECT = {
+    "common/adapters/",
+    "common/domain/",
+    "common/settings.py",
+    "entrypoints/events.py",
+    "entrypoints/http/app.py",
+    "infrastructure/access.py",
+    "infrastructure/dependencies.py",
+    "infrastructure/framework.py",
+    "infrastructure/hooks.py",
+}
+"""The places of a bounded context, which has folders of the same names."""
 NAMES_OF_SIGNALS = {
     "sincpro_framework.check_constraints",
     "sincpro_framework.http",
@@ -62,6 +91,39 @@ def test_every_module_and_name_that_is_named_is_there() -> None:
         for where, line in _written()
         for dotted in DOTTED.findall(line)
         if dotted not in NAMES_OF_SIGNALS and not is_there(dotted)
+    }
+    assert sorted(gone) == []
+
+
+def _packages_around(where: str) -> list[Path]:
+    """The package, and those that hold the file a line is in: a name may be said from any of them."""
+    inside = [one for one in Path(where).parents if one.parts[:1] == ("sincpro_framework",)]
+    return [Path("sincpro_framework"), *inside]
+
+
+def test_every_module_named_without_the_framework_is_there() -> None:
+    gone = {
+        f"{where} {name}"
+        for where, line in _written()
+        for name in SHORT_NAME.findall(line)
+        if name.split(".")[0] in NAMED_BY_THEIR_SHORT_NAME
+        and not re.search(r"\.v\d+\.", name)
+        and not any(
+            is_there(f"{'.'.join(one.parts)}.{name}") for one in _packages_around(where)
+        )
+    }
+    assert sorted(gone) == []
+
+
+def test_every_file_of_the_package_that_is_named_is_there() -> None:
+    folders = {one.name for one in (ROOT / "sincpro_framework").iterdir() if one.is_dir()}
+    gone = {
+        f"{where} {path}"
+        for where, line in _written()
+        for path in PACKAGE_PATH.findall(line)
+        if path.split("/")[0] in folders
+        and path not in OF_A_PROJECT
+        and not any((ROOT / one / path).exists() for one in _packages_around(where))
     }
     assert sorted(gone) == []
 

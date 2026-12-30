@@ -55,7 +55,7 @@ means the enum.
 
 **Inside the framework.** `entrypoints/entrypoint/decorators.py` holds the decorators and
 `entrypoints/domain/bindings.py` what they declare, importing only the application layer.
-`entrypoints/services/gateway.py` is the one base every wire extends.
+`entrypoints/entrypoint/gateway.py` is the one base every wire extends.
 It reads catalogs, applies precedence, validates (fails closed) and hands the surface to the
 wire's port. Each wire (`entrypoints/adapters/{fastapi,rpc,grpc,mcp,queue}/`) is an optional extra
 that translates the surface into its library's objects. The core never imports a web library.

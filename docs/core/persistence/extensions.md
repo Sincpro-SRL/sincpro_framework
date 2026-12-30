@@ -401,7 +401,7 @@ whole. A criteria written by hand on `entity_type` compares the name it is given
 ### What the module proves in its own CI
 
 ```python
-from sincpro_framework.test_environment.unit.contracts.extension import ExtensionContract
+from sincpro_framework.test_environment.unit import ExtensionContract
 
 
 class TestDeliveryExtension(ExtensionContract):

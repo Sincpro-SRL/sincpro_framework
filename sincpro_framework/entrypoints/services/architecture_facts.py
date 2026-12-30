@@ -33,7 +33,7 @@ from sincpro_framework.ddd.repositories.capabilities import (
     WritesInBulk,
 )
 from sincpro_framework.ddd.repositories.repository import IRepository
-from sincpro_framework.entrypoints.services.gateway import Gateway
+from sincpro_framework.entrypoints.domain.surface import PublishesBuses
 from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.class_source import (
     Method,
@@ -1054,20 +1054,20 @@ def is_generated(use_case: Mapping[str, Any]) -> bool:
     return bool(use_case.get("operation", {}).get("generated"))
 
 
-def composition_of(targets: Any) -> tuple[list[UseFramework], list[Gateway]]:
+def composition_of(targets: Any) -> tuple[list[UseFramework], list[PublishesBuses]]:
     """The buses and gateways `targets` names — a bus, a gateway, a registry (`.all()`), or
     any collection mixing them —, every bus a gateway was given included, each once, in order.
 
         composition_of([api, billing])   ->  ([billing, payments], [api])
     """
     buses: dict[int, UseFramework] = {}
-    gateways: dict[int, Gateway] = {}
+    gateways: dict[int, PublishesBuses] = {}
     waiting: list[Any] = [targets]
     while waiting:
         one = waiting.pop(0)
         if isinstance(one, UseFramework):
             buses.setdefault(id(one), one)
-        elif isinstance(one, Gateway):
+        elif isinstance(one, PublishesBuses):
             gateways.setdefault(id(one), one)
             waiting[:0] = list(one.buses())
         elif callable(getattr(one, "all", None)):
@@ -1081,7 +1081,7 @@ def composition_of(targets: Any) -> tuple[list[UseFramework], list[Gateway]]:
     return list(buses.values()), list(gateways.values())
 
 
-def _exposure(gateways: Iterable[Gateway]) -> dict[str, list[dict[str, Any]]]:
+def _exposure(gateways: Iterable[PublishesBuses]) -> dict[str, list[dict[str, Any]]]:
     """By Command identity, how a client outside reaches each use case: the gateway, and what
     its wire says (`addresses`: REST's method and path, another wire's name). A gateway that
     names no wire publishes no declared surface, and says nothing here."""
@@ -1179,7 +1179,7 @@ def _read_composition(buses: tuple[UseFramework, ...]) -> _Composition:
 
 
 def contexts_of(
-    buses: tuple[UseFramework, ...], gateways: Sequence[Gateway]
+    buses: tuple[UseFramework, ...], gateways: Sequence[PublishesBuses]
 ) -> dict[str, dict[str, Any]]:
     """What each bounded context of `buses` is made of, by its name, in the order given.
 

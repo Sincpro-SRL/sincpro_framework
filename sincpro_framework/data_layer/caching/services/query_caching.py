@@ -17,7 +17,7 @@ Context — what each answer carries, and why:
   the rules were computed for (`caller_key`): two callers never share an answer either could
   not read. A context key named sensitive and partitioned by neither is refused.
 - **Its dependencies** are what it read: the repository notes every aggregate a unit of
-  reading touched (`common.reads`), so nobody declares them. Each is a tag with a
+  reading touched (`data_layer.reads`), so nobody declares them. Each is a tag with a
   version in the store; invalidating a tag is one `increment`, and an answer whose tags moved
   is not served. An answer that read nothing, with no declared dependencies, is never cached —
   there would be nothing to let it go by.

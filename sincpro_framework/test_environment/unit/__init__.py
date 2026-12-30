@@ -33,7 +33,9 @@ from .analysis.settings_scope import SettingsScopeViolation, settings_scope_viol
 from .contracts.api_key_store import ApiKeyStoreContract
 from .contracts.auth_provider import AuthProviderContract
 from .contracts.caching_strategies import CodecContract, EvictionContract, FreshnessContract
+from .contracts.computed_fields import ComputedFieldsContract
 from .contracts.exchange_rates import ExchangeRatesContract
+from .contracts.extension import ExtensionContract
 from .contracts.grant_store import GrantStoreContract
 from .contracts.hosted_context import HostedContextContract
 from .contracts.idempotency_records import IdempotencyRecordsContract
@@ -41,6 +43,7 @@ from .contracts.key_value_store import KeyValueStoreContract
 from .contracts.notice_channel import NoticeChannelContract
 from .contracts.object_store import ObjectStoreContract
 from .contracts.queue import QueueContract
+from .contracts.recorder import RecorderContract
 from .contracts.refresh_tokens import RefreshTokensContract
 from .contracts.revocations import RevocationsContract
 from .contracts.session_attributes import SessionAttributesContract
@@ -63,8 +66,10 @@ __all__ = [
     "AuthProviderContract",
     "RefreshTokensContract",
     "CodecContract",
+    "ComputedFieldsContract",
     "EvictionContract",
     "ExchangeRatesContract",
+    "ExtensionContract",
     "GrantStoreContract",
     "HostedContextContract",
     "MembershipsContract",
@@ -79,6 +84,7 @@ __all__ = [
     "ManualClock",
     "ObjectStoreContract",
     "QueueContract",
+    "RecorderContract",
     "RecordingProvider",
     "RecordingQueue",
     "RevocationsContract",

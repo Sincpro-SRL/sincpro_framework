@@ -85,7 +85,7 @@ class ContextScopes:
                 store_context_in(InMemoryKeyValue())     only this block's
             use_context().root.get(ContextStore)    ->  what it was before
 
-        What a test suite isolates each test with (`runtime.testing.fresh_context`)."""
+        What a test suite isolates each test with (`test_environment.unit.fresh_context`)."""
         values, parent = ROOT.values, ROOT.parent
         ROOT.values = Values(values.current)
         ROOT.parent = None

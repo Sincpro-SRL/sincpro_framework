@@ -25,7 +25,7 @@ from sincpro_framework.observability.metrics.domain.instruments import (
     InstrumentKind,
 )
 from sincpro_framework.observability.metrics.services import recording
-from sincpro_framework.observability.metrics.testing import RecorderContract
+from sincpro_framework.test_environment.unit import RecorderContract
 
 from .test_use_case_metrics import (
     CommandIssueInvoice,
@@ -37,39 +37,44 @@ from .test_use_case_metrics import (
 # --- one contract, every backend ----------------------------------------------------------------
 
 
-def test_the_in_memory_recorder_keeps_the_contract():
-    recorder = InMemoryRecorder()
+class TestInMemoryRecorder(RecorderContract):
+    def make_recorder(self) -> InMemoryRecorder:
+        return InMemoryRecorder()
 
-    def total(name: str, labels: Mapping[str, str]) -> float:
+    def total(
+        self, recorder: InMemoryRecorder, name: str, labels: Mapping[str, str]
+    ) -> float:
         return recorder.totals(name).get(tuple(sorted(labels.items())), 0)
 
-    def count(name: str, labels: Mapping[str, str]) -> float:
+    def count(
+        self, recorder: InMemoryRecorder, name: str, labels: Mapping[str, str]
+    ) -> float:
         return sum(
             len(values) for found, values in recorder.observations(name) if found == labels
         )
 
-    RecorderContract(recorder, total, count).check()
 
+class TestPrometheusRecorder(RecorderContract):
+    def make_recorder(self) -> PrometheusRecorder:
+        self.registry = CollectorRegistry()
+        return PrometheusRecorder(self.registry)
 
-def _prometheus(registry: CollectorRegistry):
-    def sample(name: str, suffix: str, labels: Mapping[str, str]) -> float:
+    def _sample(self, name: str, suffix: str, labels: Mapping[str, str]) -> float:
         translated = {key.replace(".", "_"): value for key, value in labels.items()}
-        value = registry.get_sample_value(name.replace(".", "_") + suffix, translated)
+        value = self.registry.get_sample_value(name.replace(".", "_") + suffix, translated)
         return value or 0
 
-    def total(name: str, labels: Mapping[str, str]) -> float:
-        return sample(name, "_total", labels) or sample(name, "", labels)
+    def total(
+        self, recorder: PrometheusRecorder, name: str, labels: Mapping[str, str]
+    ) -> float:
+        return self._sample(name, "_total", labels) or self._sample(name, "", labels)
 
-    def count(name: str, labels: Mapping[str, str]) -> float:
-        return sample(name, "_seconds_count", labels) or sample(name, "_count", labels)
-
-    return total, count
-
-
-def test_the_prometheus_recorder_keeps_the_contract():
-    registry = CollectorRegistry()
-
-    RecorderContract(PrometheusRecorder(registry), *_prometheus(registry)).check()
+    def count(
+        self, recorder: PrometheusRecorder, name: str, labels: Mapping[str, str]
+    ) -> float:
+        return self._sample(name, "_seconds_count", labels) or self._sample(
+            name, "_count", labels
+        )
 
 
 @pytest.fixture
@@ -96,16 +101,19 @@ def _otel_points(reader, name: str, labels: Mapping[str, str]) -> list:
     return found
 
 
-def test_the_otel_recorder_keeps_the_contract(otel_reader):
-    reader, recorder = otel_reader
+class TestOtelRecorder(RecorderContract):
+    def make_recorder(self) -> OtelRecorder:
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
-    def total(name: str, labels: Mapping[str, str]) -> float:
-        return sum(point.value for point in _otel_points(reader, name, labels))
+        self.reader = InMemoryMetricReader()
+        return OtelRecorder(meter_provider=MeterProvider(metric_readers=[self.reader]))
 
-    def count(name: str, labels: Mapping[str, str]) -> float:
-        return sum(point.count for point in _otel_points(reader, name, labels))
+    def total(self, recorder: OtelRecorder, name: str, labels: Mapping[str, str]) -> float:
+        return sum(point.value for point in _otel_points(self.reader, name, labels))
 
-    RecorderContract(recorder, total, count).check()
+    def count(self, recorder: OtelRecorder, name: str, labels: Mapping[str, str]) -> float:
+        return sum(point.count for point in _otel_points(self.reader, name, labels))
 
 
 # --- Prometheus: the reference stack ------------------------------------------------------------

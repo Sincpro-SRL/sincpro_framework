@@ -227,19 +227,21 @@ assert "sincpro_use_case_duration_seconds_bucket{" in page
 
 ```python
 from sincpro_framework.observability.metrics import Recorder
-from sincpro_framework.observability.metrics.testing import RecorderContract
-
-kept = InMemoryRecorder()  # stands in for yours
+from sincpro_framework.test_environment.unit import RecorderContract
 
 
-def total(name, labels):
-    return kept.totals(name).get(tuple(sorted(labels.items())), 0)
+class TestMyRecorder(RecorderContract):
+    def make_recorder(self) -> Recorder:
+        return InMemoryRecorder()  # yours
+
+    def total(self, recorder, name, labels) -> float:
+        return recorder.totals(name).get(tuple(sorted(labels.items())), 0)
+
+    def count(self, recorder, name, labels) -> float:
+        return sum(
+            len(values) for found, values in recorder.observations(name) if found == labels
+        )
 
 
-def count(name, labels):
-    return sum(len(values) for found, values in kept.observations(name) if found == labels)
-
-
-assert isinstance(kept, Recorder)
-RecorderContract(kept, total, count).check()
+TestMyRecorder().test_a_counter_adds_up_per_set_of_labels()  # pytest collects each one
 ```

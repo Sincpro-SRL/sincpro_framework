@@ -75,7 +75,7 @@ protocol and its standard-library adapters (`SyncQueue`, `BackgroundQueue`), and
 that travels with a message on a broker (`Envelope.headers_for`, `Envelope.of`). Optional extras, never core dependencies:
 `event_driven/adapters/faststream/` sends; `entrypoints/adapters/queue/` subscribes (`[faststream]`
 plus the broker driver, e.g. `faststream[kafka]`), the event
-tables in `data_layer/orm/` (`[sqlalchemy]`), and a Redis inbox through `data_layer.store.RedisKeyValue` (`[redis]`).
+tables in `data_layer/orm/` (`[sqlalchemy]`), and a Redis inbox through `data_layer.store.adapters.redis.RedisKeyValue` (`[redis]`).
 
 **Inside a consumer service** (one `UseFramework` per bounded context, created in
 `infrastructure/framework.py` before `services/` is imported):

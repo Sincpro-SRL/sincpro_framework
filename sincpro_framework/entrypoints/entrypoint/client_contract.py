@@ -44,7 +44,7 @@ from sincpro_framework.common.serialization import document_text, document_versi
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.domain.noticed import Noticed
 from sincpro_framework.entrypoints.domain.surface import ManifestEntry
-from sincpro_framework.entrypoints.services.gateway import Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 from sincpro_framework.introspection import metamodel_of
 from sincpro_framework.use_bus import UseFramework
 

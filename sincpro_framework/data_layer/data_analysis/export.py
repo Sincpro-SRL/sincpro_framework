@@ -186,19 +186,17 @@ def scales_of(target: type) -> dict[str, int]:
     """The decimal places each exact number of `target` is stored with, as its store declares
     them — `Numeric(12, 2)` on a mapped table —; nothing for a store that declares none."""
     try:
-        from sqlalchemy import Numeric
-        from sqlalchemy import inspect as inspected
-        from sqlalchemy.exc import NoInspectionAvailable
-    except ImportError:  # pragma: no cover - SQLAlchemy is a core dependency
+        import sqlalchemy.exc
+    except ImportError:  # pragma: no cover - depends on the installed extra
         return {}
     try:
-        mapper = inspected(target)
-    except NoInspectionAvailable:
+        mapper = sqlalchemy.inspect(target)
+    except sqlalchemy.exc.NoInspectionAvailable:
         return {}
     return {
         column.key: column.type.scale
         for column in mapper.columns
-        if isinstance(column.type, Numeric) and isinstance(column.type.scale, int)
+        if isinstance(column.type, sqlalchemy.Numeric) and isinstance(column.type.scale, int)
     }
 
 

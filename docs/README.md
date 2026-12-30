@@ -296,6 +296,7 @@ implementations selected at composition time.
 | [Liveness and readiness](entrypoints/readiness.md) | Should the orchestrator restart the process or withdraw traffic? |
 | [Deploy a service](entrypoints/deployment.md) | Where does each context run, how is the release named, and how is the surface laid out? |
 | [Desktop](entrypoints/desktop.md) | How is the application installed, opened, updated and repaired on the customer's machine? |
+| [A transport of your own](entrypoints/custom-transport.md) | How does a transport the framework does not have publish the use cases? |
 
 ## Conventions
 

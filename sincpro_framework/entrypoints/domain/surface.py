@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Protocol, runtime_checkable
 
 from sincpro_framework.entrypoints.domain.bindings import Binding
 from sincpro_framework.entrypoints.domain.layers import CallFn, Layer, RunFn
@@ -103,6 +103,20 @@ class Resolved[B: Binding]:
     operation: Operation
     group: Group
     binding: B
+
+
+@runtime_checkable
+class PublishesBuses(Protocol):
+    """What a gateway says of itself to whoever maps an application: the buses it was given, and how a
+    client reaches each use case it publishes."""
+
+    def buses(self) -> list[UseFramework]:
+        """Every bus it publishes, once each."""
+        ...
+
+    def addresses(self) -> dict[str, dict[str, Any]]:
+        """How its wire reaches each use case, by the identity of the Command."""
+        ...
 
 
 class ManifestEntry(ImmutableDataTransferObject):

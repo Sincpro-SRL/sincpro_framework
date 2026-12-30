@@ -27,7 +27,7 @@ from sincpro_framework.entrypoints.desktop.delivery.domain.project import Projec
 from sincpro_framework.entrypoints.desktop.delivery.services.development import (
     installation_of,
 )
-from sincpro_framework.entrypoints.services.gateway import Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 
 
 def _place(folder: Path) -> Path | None:
