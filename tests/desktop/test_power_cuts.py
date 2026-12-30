@@ -1,8 +1,7 @@
 """The power goes at any point of a start, and the next one opens with every sale: each point where
-a start touches the disk is cut, one by one."""
+a start touches the disk is cut, one by one. On Windows, some of them."""
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -11,10 +10,6 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 SCENARIOS = ("first", "update", "back")
-
-pytestmark = pytest.mark.skipif(
-    not hasattr(os, "fork"), reason="each cut is a fork, and Windows has none"
-)
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +29,7 @@ def cuts(releases, tmp_path_factory):
     }
     answers = {}
     for scenario, process in running.items():
-        output, errors = process.communicate(timeout=120)
+        output, errors = process.communicate(timeout=600)
         assert process.returncode == 0, errors
         answers[scenario] = json.loads(output.splitlines()[-1])
     return answers
@@ -42,5 +37,6 @@ def cuts(releases, tmp_path_factory):
 
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_a_start_cut_at_any_point_loses_nothing(cuts, scenario):
-    assert cuts[scenario]["points"] > 25, "it was cut in every place it had to be"
+    assert cuts[scenario]["points"] > 25, "it touches the disk in every place it had to"
+    assert cuts[scenario]["cut"] >= 20
     assert cuts[scenario]["wrong"] == []

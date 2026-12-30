@@ -1,23 +1,27 @@
 """A start ended at each point where it touches the disk, and the one that comes after it.
 
     python -m tests.desktop.cut_at_every_point <releases> <folder> <scenario>
-        ->  {"points": 96, "wrong": []}
+        ->  {"points": 96, "cut": 96, "wrong": []}
 
 A point is a file opened to write, renamed or removed, a database opened, and a statement that
-writes. The process is killed there, as when the power goes: nothing of it runs afterwards. Each one
-is a fork of this process, which has already imported everything: hundreds of starts take seconds.
+writes. The process is killed there, as when the power goes: nothing of it runs afterwards.
+
+Each start is a fork of this process, which has already imported everything: hundreds of them take
+seconds. Windows has no fork and each one is a new Python, so there the points that are cut are some
+of them, spread over the whole start.
 """
 
 import json
 import os
 import shutil
-import signal
 import sqlite3
 import sys
-import traceback
 from collections.abc import Callable
+from multiprocessing import get_context
+from multiprocessing.connection import Connection
 from pathlib import Path
 from sqlite3 import dbapi2
+from typing import Any
 
 from sincpro_framework.desktop.domain import exceptions
 from sincpro_framework.desktop.services.data_preparation import DataPreparation
@@ -25,6 +29,10 @@ from tests.desktop.shop import ShopRelease, sales_of, sell
 
 ON_THE_DISK = {"os.rename", "os.remove", "os.mkdir", "sqlite3.connect"}
 READS = ("SELECT", "PRAGMA", "BEGIN")
+KILLED = 9
+"""How a process ends with no time to do anything: the signal, and the code Windows gives to it."""
+HAS_FORK = hasattr(os, "fork")
+CUTS_WITHOUT_FORK = 20
 
 
 class Points:
@@ -36,10 +44,11 @@ class Points:
     def passes(self) -> None:
         self.passed += 1
         if self.passed == self.end_at:
-            os.kill(os.getpid(), signal.SIGKILL)
+            os.kill(os.getpid(), KILLED)
 
     def heard(self, event: str, arguments: tuple) -> None:
-        writes = event == "open" and arguments[2] is not None and arguments[2] & os.O_ACCMODE
+        to_write = os.O_WRONLY | os.O_RDWR
+        writes = event == "open" and arguments[2] is not None and arguments[2] & to_write
         if event in ON_THE_DISK or writes:
             self.passes()
 
@@ -60,21 +69,24 @@ class Points:
         sqlite3.connect = dbapi2.connect = connected
 
 
-def in_a_process(work: Callable[[], object]) -> tuple[int, str]:
-    """`work` in a fork of this process: how it ended, and what it answered."""
-    reading, writing = os.pipe()
-    child = os.fork()
-    if child == 0:
+def _answer(answers: Connection, work: Callable[..., Any], arguments: tuple) -> None:
+    answers.send(work(*arguments))
+
+
+def in_a_process(work: Callable[..., Any], *arguments: Any) -> tuple[bool, Any]:
+    """`work` in a process of its own: whether it was killed, and what it answered if it was not."""
+    fork_or_spawn = get_context("fork") if HAS_FORK else get_context("spawn")
+    answers, writing = fork_or_spawn.Pipe(duplex=False)
+    child = fork_or_spawn.Process(target=_answer, args=(writing, work, arguments))
+    child.start()
+    writing.close()
+    with answers:
         try:
-            os.write(writing, json.dumps(work()).encode())
-            os._exit(0)
-        except BaseException:
-            traceback.print_exc()
-            os._exit(1)
-    os.close(writing)
-    with os.fdopen(reading) as answers:
-        answer = answers.read()
-    return os.waitpid(child, 0)[1], answer
+            answer = answers.recv()
+        except EOFError:  # it ended before it answered
+            answer = None
+    child.join()
+    return abs(child.exitcode or 0) == KILLED, answer
 
 
 def start(
@@ -125,10 +137,10 @@ def prepare_base(releases: Path, base: Path, scenario: str) -> None:
     """The installation the scenario starts from, each start in a process of its own."""
     if scenario == "first":
         return
-    in_a_process(lambda: start(releases, base, "3.5.0", False))
-    in_a_process(lambda: sell(base))
+    in_a_process(start, releases, base, "3.5.0", False)
+    in_a_process(sell, base)
     if scenario == "back":
-        in_a_process(lambda: start(releases, base, "4.0.0", False))
+        in_a_process(start, releases, base, "4.0.0", False)
 
 
 def main(releases: Path, folder: Path, scenario: str) -> dict:
@@ -145,16 +157,17 @@ def main(releases: Path, folder: Path, scenario: str) -> dict:
     prepare_base(releases, base, scenario)
     version, use_copy = ("3.5.0", True) if scenario == "back" else ("4.0.0", False)
 
-    def cut_at(point: int | None) -> tuple[int, dict]:
-        data = folder / f"cut_{point}"
+    def opened(end_at: int | None) -> tuple[bool, Any, dict]:
+        """A start, whole or cut, and what the next one finds."""
+        data = folder / f"cut_{end_at}"
         shutil.copytree(base, data)
-        killed, answer = in_a_process(lambda: start(releases, data, version, use_copy, point))
-        points = json.loads(answer)[0] if answer else 0
-        _, answer = in_a_process(lambda: what_is_there(releases, data, version))
-        shutil.rmtree(data)
-        return points if point is None else killed, json.loads(answer)
+        killed, answer = in_a_process(start, releases, data, version, use_copy, end_at)
+        _, there = in_a_process(what_is_there, releases, data, version)
+        # Something of Windows may still be reading what the killed one wrote.
+        shutil.rmtree(data, ignore_errors=True)
+        return killed, answer, there
 
-    points, whole = cut_at(None)
+    _, (points, _), whole = opened(end_at=None)
     right = [whole]
     if scenario == "back":
         # Cut before the copy took its place, the newer data is what there is.
@@ -165,12 +178,13 @@ def main(releases: Path, folder: Path, scenario: str) -> dict:
                 "columns": ["customer", "place", "currency"],
             }
         )
+    cuts = range(1, points + 1, 1 if HAS_FORK else max(1, points // CUTS_WITHOUT_FORK))
     wrong = []
-    for point in range(1, points + 1):
-        killed, there = cut_at(point)
-        if killed != signal.SIGKILL or there not in right:
+    for point in cuts:
+        killed, _, there = opened(end_at=point)
+        if not killed or there not in right:
             wrong.append([point, killed, there])
-    return {"points": points, "whole": whole, "wrong": wrong}
+    return {"points": points, "cut": len(cuts), "whole": whole, "wrong": wrong}
 
 
 if __name__ == "__main__":
