@@ -1,1 +1,2 @@
-"""The door of settings: `build_config_obj`, and the framework's own settings it hands values to."""
+"""What a project calls: `build_config_obj` and `describe_settings`, and the framework's own settings, which the
+first hands values to."""

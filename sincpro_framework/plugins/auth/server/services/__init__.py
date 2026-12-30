@@ -1,2 +1,1 @@
-"""Providers composed of other providers: resolved identities, decisions taken by a
-policy engine."""
+"""The grants and the endpoints of the authorization server, one file each."""

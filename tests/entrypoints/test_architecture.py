@@ -38,15 +38,13 @@ from sincpro_framework.entrypoints import (
     FastApiGateway,
     architecture_of,
     architecture_review,
+    effective_patterns,
     export_architecture,
     focused,
     rest,
 )
 from sincpro_framework.entrypoints.__main__ import main
-from sincpro_framework.entrypoints.services.architecture_measures import (
-    _cycles,
-    effective_patterns,
-)
+from sincpro_framework.entrypoints.services.architecture_measures import _cycles
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction, InteractionCommand
 from sincpro_framework.introspection import entity_tags
