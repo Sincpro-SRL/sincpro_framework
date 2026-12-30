@@ -68,7 +68,8 @@ map_aggregates(registry, {ExternalKey: external_key_table("sales_external_keys",
 
 A key names the record, whichever class it is imported as: `Import[MoveDelivery]` finds the move
 `Import[Move]` brought — by `@key`, `id` or natural key — and takes it up (`Extends`), and the core's
-file finds the move a module imported. Bring the moves first, then what each module adds to them.
+file finds the move a module imported. Bring the moves first, then what each module adds to them,
+both with the same `origin`.
 
 One table per bounded context, saved in the import's unit of work. Two contexts sharing a mapper
 registry map a subclass and set `external_keys = SalesExternalKey` on the Feature. **Never derive

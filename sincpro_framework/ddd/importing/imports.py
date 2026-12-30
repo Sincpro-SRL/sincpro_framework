@@ -628,7 +628,9 @@ class EntityImports[T](EntityReads[T]):
                 )
                 others = [one for one in others if held[(kind, identity, one.entity_id)]]
             for named in (*its_own, *others):
-                found[(kind, by, named.key)].append(named.entity_id)
+                holders = found[(kind, by, named.key)]
+                if named.entity_id not in holders:
+                    holders.append(named.entity_id)
             return found
         reader = adapter_of(model_of(kind).annotations[by])
         by_identity = by == identity_name(kind)
@@ -691,13 +693,48 @@ class EntityImports[T](EntityReads[T]):
             asked = (*asked, kind)
         return stored
 
+    def _left_out(
+        self, entity: type, stored: dict[str, Any], names: dict[str, set[str]]
+    ) -> set[str]:
+        """The identities of the stored records the file gives a field of a module, blank or not,
+        that this caller does not read as the class they are.
+
+        Context: a blank route asks for no delivery, so its row reads the core's move; on a move
+        that is a delivery it clears the route, and the rule of the module says whether it may.
+        """
+        owners = {
+            name: owner.entity
+            for name in set().union(*names.values())
+            if (owner := extensions.owner_of(entity, name)) is not None
+        }
+        by_class: dict[type, list[str]] = {}
+        for identity, record in stored.items():
+            if any(
+                isinstance(record, owners[one]) for one in names[identity] & owners.keys()
+            ):
+                by_class.setdefault(type(record), []).append(identity)
+        left_out: set[str] = set()
+        for kind, identities in by_class.items():
+            criteria = Criteria(
+                selection=Condition(
+                    field=identity_name(kind), operator=Operator.IN, value=identities
+                ),
+                pagination=Pagination(limit=len(identities)),
+                count=CountMode.NONE,
+            )
+            read = self.reads_from().fetch_all(kind, criteria)
+            left_out |= set(identities) - {str(identity_of(one)) for one in read}
+        return left_out
+
     def read_stored(self, dto: Any, batch: list[ImportRecord]) -> None:
         """The stored records the batch updates, read as the file needs them (`import_reading`) in
-        one search per class they are saved as; one that is not read fails, naming the key that
-        found it."""
+        one search per class they are saved as; one that is not read, or that is left out as the
+        class it is (`_left_out`), fails, naming the key that found it."""
         entity, _ = declared_by(type(dto))
         saved_as: dict[int, type] = {}
+        names: dict[str, set[str]] = {}
         for one in batch:
+            names.setdefault(one.identity, set()).update(one.values)
             with failing(one):
                 saved_as[id(one.same_record[-1])] = one.saved_as(entity)
         by_class: dict[type, list[ImportRecord]] = {}
@@ -707,8 +744,13 @@ class EntityImports[T](EntityReads[T]):
                 by_class.setdefault(saved_as[id(one)], []).append(one)
         for needed, records in by_class.items():
             stored = self._read_as(needed, records)
+            left_out = self._left_out(
+                entity,
+                {key: one for key, one in stored.items() if type(one) is not needed},
+                names,
+            )
             for one in records:
-                one.stored = stored.get(one.identity)
+                one.stored = None if one.identity in left_out else stored.get(one.identity)
                 if one.stored is None:
                     by, key = one.keys[0]
                     one.failure = exceptions.InvalidValue(
@@ -908,6 +950,9 @@ class EntityImports[T](EntityReads[T]):
         A record that is not of the class the values need — a move of the core, given a route — is
         judged on a copy that is (`promoted`), and changes for it: `write` takes the stored one up.
         A field of a module that is blank says nothing of a record that is not of that module.
+
+        One that repeats a record above it is built on a copy where the store has no savepoint to
+        undo it with: refused, it leaves the one above as it was.
         """
         missing = next(
             (
@@ -937,8 +982,9 @@ class EntityImports[T](EntityReads[T]):
             setattr(record, identity_name(entity), one.identity)
         elif extended:
             record = promoted(copied(record), needed)
-        for same in one.same_record:
-            same.record = record
+        elif one.repeats is not None and not hasattr(self.reads_from(), "savepoint"):
+            record = copied(record)
+        one.record = record
         fields = model_of(type(record)).annotations
         values = applied(
             {
@@ -963,7 +1009,7 @@ class EntityImports[T](EntityReads[T]):
            2.2 What their keys name now read for all of them at once (`refresh_references`): the
                amount of a line is computed with the product the file names.
            2.3 The computed fields of each brought up to date and every `@check` judged
-               (`recompute_whole`).
+               (`recompute_whole`); one that passes is the record of those it repeats too.
         Final: a stored record the file changes nothing of is `UNCHANGED`; one refused, by its
         values or by a rule, has its failure (`failing`).
         """
@@ -991,6 +1037,8 @@ class EntityImports[T](EntityReads[T]):
             for one in built:
                 with failing(one):
                     recompute_whole(one.record)
+                    for same in one.same_record:
+                        same.record = one.record
             for one in unchanged:
                 if one.failure is None and one.outcome == ImportOutcome.UPDATED:
                     one.outcome = ImportOutcome.UNCHANGED

@@ -39,6 +39,7 @@ from sincpro_framework.ddd import (
     Import,
     ImportFormat,
     ImportMode,
+    Operator,
     ResponseImport,
     Specification,
     check,
@@ -185,6 +186,10 @@ class CommandImportDeliveries(Import[MoveDelivery, ResponseImport]):
     format: ImportFormat = ImportFormat.CSV
 
 
+class CommandImportFiscals(Import[MoveFiscal, ResponseImport]):
+    format: ImportFormat = ImportFormat.CSV
+
+
 class CommandImportIncidents(Import[Incident, ResponseImport]):
     format: ImportFormat = ImportFormat.CSV
 
@@ -201,7 +206,14 @@ def stock(store: MemoryRepository | Repository) -> UseFramework:
     bus = UseFramework("stock", log_after_execution=False)
     bus.add_dependency("repository", store)
 
-    @bus.feature([CommandImportMoves, CommandImportDeliveries, CommandImportIncidents])
+    @bus.feature(
+        [
+            CommandImportMoves,
+            CommandImportDeliveries,
+            CommandImportFiscals,
+            CommandImportIncidents,
+        ]
+    )
     class StockImports(EntityImports[Move]):
         external_keys = StockExternalKey
 
@@ -265,6 +277,24 @@ def test_a_key_stored_under_the_class_of_a_module_finds_the_move_too(stock, stor
 
     [move] = store.fetch_all(Move)
     assert (move.id, move.note, move.route) == (delivery.id, "fragile", "R7")
+
+
+def test_a_key_stored_under_two_classes_of_one_move_names_that_move(stock, store):
+    move = MoveFiscal(number="F-1", code="A1")
+    store.save(move)
+    store.save(
+        [
+            StockExternalKey(
+                origin="import", entity_type=name, entity_id=str(move.id), key="move_1"
+            )
+            for name in ("Move", "MoveDelivery")
+        ]
+    )
+
+    done = stock(CommandImportFiscals(content=b"@key,code\nmove_1,A2\n"), ResponseImport)
+
+    assert (done.created, done.updated) == (0, 1)
+    assert [one.code for one in store.fetch_all(MoveFiscal)] == ["A2"]
 
 
 def test_a_move_two_modules_extend_is_one_move_after_the_file_of_each(stock, store):
@@ -383,6 +413,35 @@ def test_a_store_in_memory_reads_what_a_module_adds_as_a_database_does():
     assert done.ignored == ["stops"]
 
 
+def test_a_header_names_the_value_of_a_module_and_not_the_list_of_another():
+    @dataclass
+    class Parcel(Entity):
+        number: str = ""
+
+    @dataclass
+    class ParcelDelivery(Parcel):
+        route: str = field(default="", metadata={"label": {"default": "Way"}})
+
+    @dataclass
+    class ParcelTour(Parcel):
+        stops: list[Stop] = field(
+            default_factory=list, metadata={"label": {"default": "Way"}}
+        )
+
+    class CommandImportParcels(Import[Parcel, ResponseImport]):
+        format: ImportFormat = ImportFormat.CSV
+
+    store = MemoryRepository().extended(Parcel, ParcelDelivery, ParcelTour)
+    stock = UseFramework("stock", log_after_execution=False)
+    stock.add_dependency("repository", store)
+    stock.feature(CommandImportParcels)(EntityImports[Parcel])
+
+    done = stock(CommandImportParcels(content=b"number,Way\nP-1,R7\n"), ResponseImport)
+
+    assert done.ignored == []
+    assert [one.route for one in store.fetch_all(ParcelDelivery)] == ["R7"]
+
+
 def test_a_header_the_move_and_a_module_share_is_the_move_s(stock, store):
     stock(CommandImportMoves(content=b"Number,Route\nF-1,R7\n"), ResponseImport)
 
@@ -444,6 +503,32 @@ def test_a_move_two_rows_name_is_the_record_both_need(stock, store, batch_size):
 
 
 # ── nothing half done ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["a stored move", "a new move"])
+@pytest.mark.parametrize(
+    ("above", "saved"),
+    [("fragile,,", (Move, "fragile")), ("fragile,R1,2", (MoveDelivery, "fragile"))],
+    ids=["a move", "a delivery"],
+)
+def test_a_refused_row_leaves_the_row_above_that_it_repeats_as_it_was(
+    stock, store, stored, above, saved
+):
+    if stored:
+        store.save(saved[0](number="F-1", note="old"))
+
+    done = stock(
+        CommandImportMoves(
+            content=f"number,note,route,boxes\nF-1,{above}\nF-1,heavy,R7,0\n".encode(),
+            skip_invalid=True,
+        ),
+        ResponseImport,
+    )
+
+    assert [one.pointer for one in done.skipped] == ["#/content/3/boxes"]
+    [move] = store.fetch_all(Move)
+    assert (type(move), move.note) == saved
+    assert getattr(move, "route", "R1") == "R1"
 
 
 def test_a_dry_run_counts_the_moves_it_would_take_up_and_takes_up_none(stock, store):
@@ -538,6 +623,37 @@ def test_a_rule_of_the_module_says_which_deliveries_a_file_writes(
         "F-1": ("", "R1"),
         "F-2": ("", "R7"),
     }
+
+
+@pytest.mark.parametrize(
+    "rows",
+    ["F-1,heavy,\n", "F-1,heavy,\nF-1,heavier,\n"],
+    ids=["one row", "two rows"],
+)
+def test_a_blank_cell_clears_no_route_of_a_delivery_a_rule_leaves_out(stock, store, rows):
+    store.save(
+        [MoveDelivery(number="F-1", route="R1"), MoveDelivery(number="F-2", route="R2")]
+    )
+    auth = AccessControl()
+    auth.record_rule(
+        MoveDelivery,
+        Condition(field="route", operator=Operator.NE, value="R1"),
+        name="every route but one",
+    )
+    auth.on(stock)
+
+    done = stock(
+        CommandImportMoves(
+            content=f"number,note,route\n{rows}F-2,heavy,\nF-3,heavy,\n".encode(),
+            skip_invalid=True,
+        ),
+        ResponseImport,
+    )
+
+    assert done.skipped[0].pointer == "#/content/2/number"
+    assert {
+        one.number: (one.note, getattr(one, "route", None)) for one in store.fetch_all(Move)
+    } == {"F-1": ("", "R1"), "F-2": ("heavy", ""), "F-3": ("heavy", None)}
 
 
 # ── who names a move ───────────────────────────────────────────────────────────

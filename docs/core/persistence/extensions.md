@@ -269,7 +269,8 @@ of work with the save.
 
 A migration brings the moves first, then what each module adds to them. Both files name a move by
 the same key — the other system's (`@key`), its `id` or its natural key — and it stays one move: the
-second file takes it up.
+second file takes it up. An `@key` belongs to the `origin` of its import: two files that name a move
+by it say the same one, as these do with the default.
 
 ```python
 from sincpro_framework import UseFramework
