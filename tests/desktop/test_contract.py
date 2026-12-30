@@ -33,10 +33,13 @@ def test_every_line_is_written_as_the_runtime_reads_it(example):
 
 
 def test_the_first_line_is_the_one_the_runtime_writes():
-    launch = Launch.model_validate(EXAMPLES["launch"])
-
-    assert launch.contract == CONTRACT
-    assert json.loads(launch.model_dump_json()) == EXAMPLES["launch"]
+    assert Launch.model_validate(EXAMPLES["launch"]) == Launch(
+        contract=CONTRACT,
+        key="3f0c2a4e",
+        program_folder=Path("/opt/example"),
+        data_folder=Path("/home/ana/.local/share/com.example.pos"),
+        use_copy=True,
+    )
 
 
 def test_there_is_an_example_of_every_failure_so_none_is_unknown_to_the_window():

@@ -52,7 +52,7 @@ def test_the_packages_of_every_system_are_offered_and_the_channel_goes_last(proj
 
     files = release(project, Channel.BETA, notes="Faster receipts")
 
-    assert [str(file.relative_to(project.packages)) for file in files] == [
+    assert [file.relative_to(project.packages).as_posix() for file in files] == [
         "3.5.0/example-shop-3.5.0-darwin-aarch64.app.tar.gz",
         "3.5.0/example-shop-3.5.0-windows-x86_64-setup.exe",
         "3.5.0/release.json",

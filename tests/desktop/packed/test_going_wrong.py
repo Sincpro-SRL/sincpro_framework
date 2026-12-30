@@ -71,6 +71,24 @@ def test_a_backend_that_ends_is_started_again_and_the_screens_go_on(shop, instal
     until(lambda: installed.text("count") == "3", "the sales are there")
 
 
+def test_the_shop_sells_without_the_scale_while_it_is_started_again(shop, install):
+    installed = install("3.5.0")
+    installed.open()
+    installed.click("weigh")
+    until(lambda: installed.text("grams") == "250 g", "the scale weighs")
+
+    installed.end_at_once("scale")
+    installed.sell()
+    installed.driver.execute_script("document.getElementById('grams').textContent = ''")
+
+    def weighs() -> bool:
+        installed.click("weigh")
+        return installed.text("grams") == "250 g"
+
+    until(weighs, "the scale weighs again")
+    assert "the backend ended by itself" not in installed.log()
+
+
 def test_a_setting_that_cannot_be_used_is_told_with_its_line(shop, install):
     installed = install("3.5.0")
     installed.data_folder.mkdir(parents=True)

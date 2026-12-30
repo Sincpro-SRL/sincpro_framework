@@ -41,7 +41,7 @@ def _path_problems(project: Project) -> Iterator[str]:
     }
     for key, path in written.items():
         if not project.path(path).exists():
-            yield f"{key}: there is nothing in {path}"
+            yield f"{key}: there is nothing in {path.as_posix()}"
     for file in manifest.backend_files:
         if not project.path(file).is_relative_to(backend):
             yield (
@@ -50,9 +50,8 @@ def _path_problems(project: Project) -> Iterator[str]:
             )
     for declared in manifest.programs:
         if not program_file(project, declared).is_file():
-            yield (
-                f"programs: {declared.name} is not built: there is no file in {declared.path}"
-            )
+            place = declared.path.as_posix()
+            yield f"programs: {declared.name} is not built: there is no file in {place}"
 
 
 def _tool_problems() -> Iterator[str]:

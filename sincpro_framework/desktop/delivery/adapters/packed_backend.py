@@ -40,7 +40,6 @@ LEFT_OUT = (
     "sincpro_framework.observability.metrics.testing",
     "sincpro_framework.runtime.testing",
     "sincpro_framework.test_environment",
-    "sincpro_framework.testing",
     "PyInstaller",
     "_pytest",
     "conftest",

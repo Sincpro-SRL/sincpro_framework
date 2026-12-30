@@ -120,12 +120,12 @@ travel to a customer.
 
 | What happened | What the person sees | What is done |
 |---|---|---|
-| A migration fails | The error with its number, and *Go back to 3.5.0* | The copy is already back. The runtime installs the previous package, with no internet |
+| A migration fails | The error with its number, and *Back to version 3.5.0* | The copy is already back. The runtime installs the previous package, with no internet |
 | The power goes half-way | It opens a little later | The copy is put back, and the update runs again |
 | The new program does not start | The same page, which is the runtime's own | The previous package is installed. The data was not touched |
 | The backend ends while they work | The screens stay; for some seconds they do not answer | It is started again, on the same address. The fourth time in a minute, the runtime's page asks |
-| Somebody broke `desktop.yml` | The file, the line, and what cannot be used | Nothing is overwritten; *Open again* reads it again |
-| An older program finds newer data | Which version it needs, and *Open the copy of that day* | The newer database is set aside, never deleted |
+| Somebody broke `desktop.yml` | The file, the line, and what cannot be used | Nothing is overwritten; *Try again* reads it again |
+| An older program finds newer data | Which version it needs, and *Open the copy of version 3.5.0* | The newer database is set aside, never deleted |
 | The disk is full | That there is no room to update | Nothing was touched |
 | It was noticed days later | | A corrected version is released: going back would lose the work |
 
@@ -393,7 +393,8 @@ An outside address opens in the person's browser. A file the screens export goes
 
 The program is installed for one user and asks for no administrator. Its data is apart, so updating and
 uninstalling leave it: `%LOCALAPPDATA%\com.example.shop` on Windows, `~/Library/Application
-Support/com.example.shop` on macOS and `~/.local/share/com.example.shop` on Linux.
+Support/com.example.shop` on macOS and `~/.local/share/com.example.shop` on Linux. The uninstaller of Windows
+deletes it only when the person ticks its box, and says yes again when it is asked.
 
 ```text
 desktop.yml            the customer's settings

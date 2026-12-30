@@ -38,15 +38,17 @@ def test_every_file_the_framework_reads_is_packed():
 def test_what_builds_and_tests_is_still_called_as_it_is_left_out():
     """A module that is renamed would travel again."""
     ours = [name for name in LEFT_OUT if name.startswith("sincpro_framework")]
+    found = {name: importlib.util.find_spec(name) for name in ours}
 
-    assert [name for name in ours if importlib.util.find_spec(name) is None] == []
+    # a folder with no code that an older version left is found too, with no origin
+    assert [name for name, spec in found.items() if not (spec and spec.origin)] == []
 
 
 @pytest.mark.parametrize(
     ("module", "is_left"),
     [
         ("sincpro_framework.desktop.delivery.plugin", True),
-        ("sincpro_framework.testing", True),
+        ("sincpro_framework.test_environment", True),
         ("sincpro_framework.desktop.entrypoint.packed", False),
         ("pytest", True),
         ("_pytest.fixtures", True),

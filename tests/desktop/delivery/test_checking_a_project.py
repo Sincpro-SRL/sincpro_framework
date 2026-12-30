@@ -59,7 +59,7 @@ def test_a_project_that_loads_answers_what_its_pack_needs(shop):
 
     assert found.problems == ()
     [migrations] = found.migrations
-    assert (migrations.folder, str(migrations.place)) == (
+    assert (migrations.folder, migrations.place.as_posix()) == (
         (shop / "backend/shop/migrations").resolve(),
         "shop/migrations",
     )

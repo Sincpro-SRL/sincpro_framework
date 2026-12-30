@@ -1,23 +1,49 @@
-; The installer copies the new files over the old ones and deletes nothing: the modules of an older
-; Python, or a screen that is gone, would stay beside the new ones. Where this program is already
-; installed these three folders are ours whole, so they are emptied first. In any other place, a
-; folder with one of those names is of the person. The data is somewhere else.
+; What is asked and done around the installer Tauri makes for Windows.
+
+; The program is `backend`, `web` and `programs`, and it is deleted whole: before the next version is
+; copied, and when it is uninstalled. Without this the installer writes over what was there, and the
+; uninstaller deletes the files it knows, so the modules of an older Python would stay beside the new
+; ones. The data is in another folder.
+
+!macro DeleteTheProgram
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; The backend ends after its window, and Windows deletes no file of a program that runs.
+  StrCpy $R9 0
+  ${Do}
+    RMDir /r "$INSTDIR\backend"
+    ${IfNot} ${FileExists} "$INSTDIR\backend\*.*"
+      ${Break}
+    ${EndIf}
+    Sleep 500
+    IntOp $R9 $R9 + 1
+  ${LoopUntil} $R9 >= 30
+  RMDir /r "$INSTDIR\web"
+  RMDir /r "$INSTDIR\programs"
+!macroend
+
+; Only where this program is installed. A person may choose any folder for it, and one with those names
+; may be theirs.
 
 !macro NSIS_HOOK_PREINSTALL
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
   ${OrIf} ${FileExists} "$INSTDIR\uninstall.exe"
-    ; The backend ends after its window, and Windows deletes no file of a program that runs.
-    StrCpy $R9 0
-    ${Do}
-      RMDir /r "$INSTDIR\backend"
-      ${IfNot} ${FileExists} "$INSTDIR\backend\*.*"
-        ${Break}
-      ${EndIf}
-      Sleep 500
-      IntOp $R9 $R9 + 1
-    ${LoopUntil} $R9 >= 30
-    RMDir /r "$INSTDIR\web"
-    RMDir /r "$INSTDIR\programs"
+    !insertmacro DeleteTheProgram
   ${EndIf}
+!macroend
+
+; The uninstaller has a box that deletes what the person saved, one click away from years of work, and
+; the copies are there too. So it is asked again, and who only presses Enter loses nothing.
+
+!macro NSIS_HOOK_PREUNINSTALL
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    StrCpy $R9 "Everything you saved with ${PRODUCTNAME}, and every copy of it, will be deleted forever. Delete it?"
+    ${If} $LANGUAGE = ${LANG_SPANISH}
+      StrCpy $R9 "Todo lo que guardaste con ${PRODUCTNAME}, y todas sus copias, se va a borrar para siempre. ${U+00BF}Borrarlo?"
+    ${EndIf}
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$R9" /SD IDYES IDYES deletes_the_data
+      StrCpy $DeleteAppDataCheckboxState 0
+    deletes_the_data:
+  ${EndIf}
+  !insertmacro DeleteTheProgram
 !macroend
