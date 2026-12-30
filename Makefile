@@ -261,7 +261,7 @@ lint-desktop:
 test-desktop:
 	cargo test --locked --lib --manifest-path $(DESKTOP_RUNTIME)
 	poetry run pytest tests/desktop -m "not packed" --numprocesses=$(WORKERS) --dist=loadfile -rs
-	$(DESKTOP_SCREEN) poetry run pytest tests/desktop -m packed --override-ini=faulthandler_timeout=1200 --durations=10 -rs
+	$(DESKTOP_SCREEN) poetry run pytest tests/desktop -m packed --verbose --override-ini=faulthandler_timeout=1200 --durations=10 -rs
 
 test-realworld:
 	poetry run pytest tests/realworld -m "realworld and not stress" -p no:cacheprovider

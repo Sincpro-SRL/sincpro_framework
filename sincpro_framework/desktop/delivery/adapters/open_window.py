@@ -39,8 +39,8 @@ SECONDS_TO_ANSWER = 5
 never be answered, and it is asked again."""
 
 
-def _logs(data_folder: Path) -> str:
-    """Everything the window and the backend wrote, for who reads why a test failed."""
+def logs_of(data_folder: Path) -> str:
+    """The last of what the window and the backend wrote, for who reads why a test failed."""
     return "\n".join(
         f"--- {log.name}\n{log.read_text(encoding='utf-8', errors='replace')[-4000:]}"
         for log in sorted((data_folder / "logs").glob("*.log"))
@@ -125,7 +125,7 @@ def _wait_for_its_end(process: subprocess.Popen[bytes], data_folder: Path) -> No
         if time.monotonic() > limit:
             _end_at_once(process)
             raise exceptions.DeliveryRefused(
-                f"the program did not end in {SECONDS_TO_CLOSE:.0f} seconds\n{_logs(data_folder)}"
+                f"the program did not end in {SECONDS_TO_CLOSE:.0f} seconds\n{logs_of(data_folder)}"
             )
         time.sleep(0.05)
 
@@ -146,12 +146,12 @@ def _wait(
             )
         if code is not None:
             raise exceptions.DeliveryRefused(
-                f"the program ended with {code} before {what}\n{_logs(data_folder)}"
+                f"the program ended with {code} before {what}\n{logs_of(data_folder)}"
             )
         if time.monotonic() > limit:
             _end_at_once(process)
             raise exceptions.DeliveryRefused(
-                f"{SECONDS_TO_OPEN:.0f} seconds passed before {what}\n{_logs(data_folder)}"
+                f"{SECONDS_TO_OPEN:.0f} seconds passed before {what}\n{logs_of(data_folder)}"
             )
         time.sleep(0.05)
 
@@ -273,5 +273,5 @@ class OpenWindow:
         failure = self._failure()
         if failure is not None and not allows_failure:
             self.close()
-            raise exceptions.DeliveryRefused(f"{failure}\n{_logs(self.data_folder)}")
+            raise exceptions.DeliveryRefused(f"{failure}\n{logs_of(self.data_folder)}")
         return self.driver

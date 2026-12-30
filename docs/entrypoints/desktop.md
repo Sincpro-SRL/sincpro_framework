@@ -357,7 +357,8 @@ def test_a_sale_is_there_the_next_day(desktop):
 ```
 
 `python -m sincpro_framework.desktop test` runs them, and what follows `--` is for pytest. A plain `pytest`
-skips them. When one fails, the picture of the window, its data and its logs are in the folder it names.
+skips them. One that fails says what the program wrote in its logs, and names the folder where they are
+with its data and the picture of the window.
 
 They open the same `backend/` and the same `web/` the customer gets. The window is compiled twice: the one
 that is delivered has no way to be driven, because any program of the machine could use it. So `test`

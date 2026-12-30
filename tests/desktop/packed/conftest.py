@@ -14,15 +14,18 @@ import os
 import shutil
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from collections.abc import Callable, Generator, Iterator
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
+from socketserver import ThreadingTCPServer
 from threading import Thread
+from typing import Any
 
 import pytest
 
 from sincpro_framework.desktop.adapters.local_server import free_port
 from sincpro_framework.desktop.delivery.adapters.installed_copy import installed_copy
+from sincpro_framework.desktop.delivery.adapters.open_window import logs_of
 from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
 from sincpro_framework.desktop.delivery.adapters.project_files import read_project
 from sincpro_framework.desktop.delivery.adapters.window import SIGNING_KEY
@@ -44,13 +47,36 @@ def pytest_collection_modifyitems(items) -> None:
             item.add_marker(pytest.mark.packed)
 
 
+REASONS = pytest.StashKey[list[str]]()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, Any, Any]:
+    """Say why a test failed as soon as it ends, with the logs of its program, and not after the last
+    one: on Windows that is an hour later."""
+    report = yield
+    reasons = item.stash.setdefault(REASONS, [])
+    if report.failed:
+        reasons.append(report.longreprtext)
+    if report.when == "teardown" and reasons:
+        item.config.get_terminal_writer().line("\n".join(["", *reasons, report.capstdout]))
+    return report
+
+
+class PackagesServer(ThreadingTCPServer):
+    """What answers at the address of the updates. An `HTTPServer` asks the network for the name of the
+    machine before it listens, and on the macOS of a CI nobody answers for a while."""
+
+    allow_reuse_address = daemon_threads = True
+
+
 class Shop:
     """The project of the shop, with its three versions built, and the server that offers them."""
 
     def __init__(self, project: Project) -> None:
         self.project = project
         self.packages: PackageFiles = PackageFiles(project.packages)
-        self._server: ThreadingHTTPServer | None = None
+        self._server: PackagesServer | None = None
 
     def offer(self, version: str, channel: Channel = Channel.STABLE) -> None:
         """Release a version as `release` does. It refuses what has a WebDriver server, so here it
@@ -75,7 +101,7 @@ class Shop:
             def log_message(self, format: str, *arguments: object) -> None: ...
 
         served = functools.partial(Files, directory=str(self.project.packages))
-        self._server = ThreadingHTTPServer(("127.0.0.1", port), served)
+        self._server = PackagesServer(("127.0.0.1", port), served)
         Thread(target=self._server.serve_forever, daemon=True).start()
 
     def go_offline(self) -> None:
@@ -144,6 +170,7 @@ def install(shop: Shop, tmp_path: Path) -> Iterator[Callable[[str], InstalledSho
         return found
 
     yield installed
+    print(logs_of(data))
     for copy, found in installations:
         found.end_everything()
         copy.__exit__(None, None, None)

@@ -20,7 +20,7 @@ sys.exit(main(Path(sys.argv.pop(1)), sys.argv[1:]))
 """What `build` writes as the first file of the packed program."""
 
 SCALE = f"""#!{sys.executable}
-import http.server, json, sys, threading
+import http.server, json, socketserver, sys, threading
 launch = json.loads(sys.stdin.readline())
 class Weight(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -29,12 +29,14 @@ class Weight(http.server.BaseHTTPRequestHandler):
         if self.path == "/break" and allowed: import os; os._exit(3)
         self.wfile.write(b'{{"grams": 250}}' if allowed else b"{{}}")
     def log_message(self, *arguments): print("weighed")
-server = http.server.HTTPServer(("127.0.0.1", launch["port"]), Weight)
+socketserver.TCPServer.allow_reuse_address = True
+server = socketserver.TCPServer(("127.0.0.1", launch["port"]), Weight)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 sys.stdin.read()
 """
 """A program in another language, as far as the backend can tell: it is told its port and its key in
-one line, and ends when its input closes."""
+one line, and ends when its input closes. An `HTTPServer` asks the network for the name of the machine
+before it listens, and on the macOS of a CI that takes longer than a test waits."""
 
 
 PATIENCE = 30

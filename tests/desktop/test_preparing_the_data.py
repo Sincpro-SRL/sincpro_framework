@@ -10,6 +10,7 @@ import pytest
 
 from sincpro_framework.desktop.domain import exceptions
 from sincpro_framework.desktop.domain.contract import FailureCode, Preparing
+from sincpro_framework.desktop.domain.folders import DesktopFolders
 from sincpro_framework.desktop.services.data_preparation import DataPreparation
 from tests.desktop.shop import SALES, ShopRelease, content, sales_of, sell
 
@@ -263,8 +264,6 @@ def test_what_the_last_start_left_is_remembered(installation):
 
 
 def test_a_product_with_no_database_has_nothing_to_prepare(tmp_path):
-    from sincpro_framework.desktop.domain.folders import DesktopFolders
-
     folders = DesktopFolders(data=tmp_path)
     said: list[Preparing] = []
 

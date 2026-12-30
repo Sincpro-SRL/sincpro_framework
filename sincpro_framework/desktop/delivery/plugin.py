@@ -11,7 +11,8 @@
         assert desktop.open().find_element(By.ID, "count").text == "1"
 
 `python -m sincpro_framework.desktop test` gives them the packed program; a plain `pytest` skips
-them. When one fails, the picture of the window and the logs are in the folder it names.
+them. One that fails says what the program wrote in its logs, and names the folder where they are
+with its data and the picture of the window.
 """
 
 import os
@@ -45,12 +46,13 @@ def desktop(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
     given = os.environ.get(TESTED_PROGRAM)
     if given is None:
         pytest.skip("it needs the packed program: python -m sincpro_framework.desktop test")
-    from sincpro_framework.desktop.delivery.adapters.open_window import OpenWindow
+    from sincpro_framework.desktop.delivery.adapters.open_window import OpenWindow, logs_of
 
     window = OpenWindow(TestedProgram.model_validate_json(given), tmp_path / "data")
     yield window
     if request.node.stash.get(FAILED, False):
-        request.node.add_report_section("teardown", "desktop", f"see {tmp_path}")
+        said = f"see {tmp_path}\n{logs_of(window.data_folder)}"
+        request.node.add_report_section("teardown", "desktop", said)
         with suppress(Exception):  # it is closed, or it ended by itself: there is no picture
             window.driver.save_screenshot(str(tmp_path / "window.png"))
     window.close()
