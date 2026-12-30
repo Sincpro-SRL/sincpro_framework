@@ -146,7 +146,8 @@ class DatabaseCopies:
            done, the copies are worth more.
         2. A database that was not there when the copies were made is left empty: the next attempt
            starts as that one did.
-        Final: every other one is its copy again.
+        3. Every other one is its copy again.
+        Final: one whose copy somebody deleted stays as it is, for there is nothing better.
         """
         try:
             self._copy_all(lambda database: f"{database}_of_{of}_unfinished{DATABASE}")
@@ -156,6 +157,9 @@ class DatabaseCopies:
             if database not in copies:
                 self._empty(database)
         for database, copy in copies.items():
+            if not (self.folders.copies / copy).exists():
+                logger.warning(f"{copy} is not there: {database} stays as it is")
+                continue
             with (
                 closing(sqlite3.connect(self.folders.copies / copy)) as origin,
                 closing(sqlite3.connect(self.folders.data / database)) as destination,

@@ -40,27 +40,28 @@ def desktop_folders() -> DesktopFolders:
 
         desktop_folders().database("main.sqlite3")   ->  "sqlite:////home/ana/…/main.sqlite3"
 
-    1. The folder this start was given, or somebody wrote in the environment.
-    2. Else the one of the program `desktop.build.yml` names, on this machine; refused when
-       nobody says which program this is.
+    1. The folder this start was given, which is ready.
+    2. Outside of a start, the one somebody wrote in the environment, or else the one of the
+       program `desktop.build.yml` names, on this machine; refused when nobody says which program
+       this is.
     Final: the folder is there, and `desktop.yml` in it, as the project may read it now.
     """
-    folder, found = written_data_folder(), _manifest()
-    if folder is None:
-        if found is None:
-            raise exceptions.UnknownInstallation(
-                f"nobody said which program this is: set {DATA_FOLDER} to a folder, work inside a "
-                f"project with a {MANIFEST}, or open it with "
-                "`python -m sincpro_framework.desktop run`"
-            )
-        folder = system_data_folder(found[1]["identifier"])
-    folders = DesktopFolders(data=folder)
+    given = written_data_folder()
+    if given is not None and DesktopFolders(data=given).settings.exists():
+        return DesktopFolders(data=given)
+    found = _manifest()
+    if given is None and found is None:
+        raise exceptions.UnknownInstallation(
+            f"nobody said which program this is: set {DATA_FOLDER} to a folder, work inside a "
+            f"project with a {MANIFEST}, or open it with "
+            "`python -m sincpro_framework.desktop run`"
+        )
+    project, manifest = found or (Path(), {})
+    folders = DesktopFolders(data=given or system_data_folder(manifest["identifier"]))
     if not folders.settings.exists():
-        folder.mkdir(parents=True, exist_ok=True)
-        template = found[1].get("settings") if found else None
-        SettingsFile(
-            folders.settings, found[0] / template if found and template else None
-        ).complete()
+        folders.data.mkdir(parents=True, exist_ok=True)
+        template = manifest.get("settings")
+        SettingsFile(folders.settings, project / template if template else None).complete()
     return folders
 
 

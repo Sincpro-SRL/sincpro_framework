@@ -119,7 +119,7 @@ mod tests {
     fn a_package_is_there_when_it_is_whole_and_old_ones_are_deleted() {
         let folder = std::env::temp_dir().join(format!("packages{}", uuid::Uuid::new_v4()));
         let packages = Packages::new(folder.clone());
-        assert!(packages.versions().is_empty());
+        assert_eq!(packages.versions(), [] as [Version; 0]);
 
         for minor in [5, 6, 8] {
             let version = Version::new(3, minor, 0);
@@ -161,7 +161,7 @@ mod tests {
     fn a_version_a_person_went_back_from_is_remembered() {
         let folder = std::env::temp_dir().join(format!("packages{}", uuid::Uuid::new_v4()));
         let packages = Packages::new(folder.clone());
-        assert!(packages.went_back_from().is_empty());
+        assert_eq!(packages.went_back_from(), [] as [Version; 0]);
         packages.go_back_from(&Version::new(4, 0, 0)).unwrap();
         packages.go_back_from(&Version::new(4, 1, 0)).unwrap();
         assert_eq!(packages.went_back_from(), [Version::new(4, 0, 0), Version::new(4, 1, 0)]);

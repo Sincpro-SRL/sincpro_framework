@@ -83,7 +83,8 @@ mod tests {
         let running = Version::new(3, 5, 0);
         assert_eq!(next_of(&running, &versions(&["3.5.0"])), None);
         assert_eq!(previous_of(&running, &[]), None);
-        assert!(no_longer_needed(&running, &versions(&["3.5.0", "4.0.0"])).is_empty());
+        let needed = versions(&["3.5.0", "4.0.0"]);
+        assert_eq!(no_longer_needed(&running, &needed), [] as [Version; 0]);
     }
 
     #[test]

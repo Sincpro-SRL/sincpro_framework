@@ -11,10 +11,6 @@ from collections.abc import Iterator
 from pathlib import Path
 
 
-def _numbers(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split("."))
-
-
 def _macos_versions(program: Path) -> Iterator[tuple[Path, tuple[int, ...]]]:
     """Each file with code of `program`, with the macOS it asks for."""
     from macholib.mach_o import (  # pyright: ignore[reportMissingImports]
@@ -43,7 +39,7 @@ def files_for_a_newer_system(program: Path, minimum: str) -> list[str]:
     asks for. Empty on the other systems: their files do not say it."""
     if sys.platform != "darwin" or not program.exists():
         return []
-    oldest = _numbers(minimum)
+    oldest = tuple(int(part) for part in minimum.split("."))
     return [
         f"{file.relative_to(program)} asks for macOS {'.'.join(str(part) for part in needed)}"
         for file, needed in _macos_versions(program)

@@ -45,6 +45,18 @@ def test_the_version_is_the_one_of_the_python_project_as_installers_write_it(
     assert read_project(shop).version == expected
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("Facturación Fácil", "facturacion-facil"), ("Caja 24", "caja-24"), ("会計", "shop")],
+)
+def test_the_files_have_a_name_every_system_accepts(shop, name, expected):
+    replace(shop / "desktop.build.yml", "name: Example Shop", f"name: {name}")
+
+    project = read_project(shop)
+
+    assert (project.manifest.name, project.file_name) == (name, expected)
+
+
 def test_a_project_without_a_version_or_a_manifest_says_where_it_looked(shop):
     (shop / "pyproject.toml").unlink()
     with pytest.raises(exceptions.InvalidProject, match="pyproject.toml: the program has"):

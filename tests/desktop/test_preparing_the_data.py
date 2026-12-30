@@ -123,6 +123,25 @@ def test_an_older_program_does_not_open_newer_data_and_says_which_one_does(insta
     assert content(installation.data / "main.sqlite3") == newer
 
 
+def test_a_cut_whose_copies_somebody_deleted_empties_nothing(installation):
+    """What is there is all there is: it goes on from where it was."""
+    installation.open("3.5.0")
+    sell(installation.data)
+    installation.open("3.6.0")
+    unfinished = {
+        "version": "4.0.0",
+        "of": "3.6.0",
+        "copies": {"main.sqlite3": "main_of_3.6.0_before_4.0.0.sqlite3"},
+    }
+    (installation.data / "updating.json").write_text(json.dumps(unfinished))
+
+    said = installation.open("4.0.0")
+
+    assert [one.step for one in said] == ["release 3.8.0", "release 4.0.0"]
+    assert sales_of(installation.data) == (SALES, ["customer", "place", "currency"])
+    assert not (installation.data / "updating.json").exists()
+
+
 def test_the_copy_of_that_day_opens_and_the_newer_data_is_set_aside(installation):
     installation.open("3.6.0")
     sell(installation.data)

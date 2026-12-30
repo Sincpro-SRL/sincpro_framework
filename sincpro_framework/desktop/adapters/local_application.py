@@ -35,10 +35,6 @@ except ImportError as error:
 API, START = "/api", "/start/"
 
 
-def _is_the_key(given: str, key: str) -> bool:
-    return secrets.compare_digest(given.encode(), key.encode())
-
-
 def _cookie_of(key: str | None) -> str:
     """The name of the cookie that carries `key`.
 
@@ -89,7 +85,7 @@ class LocalApplication:
     async def _guarded_api(self, scope: Scope, receive: Receive, send: Send) -> None:
         """The project's application, for who brings the key; it reads its own addresses."""
         brought = HTTPConnection(scope).cookies.get(self.cookie, "")
-        if self.key is None or _is_the_key(brought, self.key):
+        if self.key is None or secrets.compare_digest(brought.encode(), self.key.encode()):
             await self.api({**scope, "root_path": API}, receive, send)
             return
         refusal = JSONResponse(
@@ -106,7 +102,7 @@ class LocalApplication:
 
     def _first_answer(self, given: str) -> Response:
         """The first address the window opens: the cookie, and the way to the screens."""
-        if self.key is None or not _is_the_key(given, self.key):
+        if self.key is None or not secrets.compare_digest(given.encode(), self.key.encode()):
             return PlainTextResponse("This address was of another start.", 403)
         answer = RedirectResponse(self.first_page, 303)
         answer.set_cookie(self.cookie, self.key, path="/", httponly=True, samesite="strict")

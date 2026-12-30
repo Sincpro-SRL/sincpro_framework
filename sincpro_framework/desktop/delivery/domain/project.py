@@ -1,6 +1,7 @@
 """The project a program is built from, and where each thing of its build is."""
 
 import re
+import unicodedata
 from pathlib import Path
 
 from sincpro_framework.desktop.delivery.domain.manifest import Manifest
@@ -43,8 +44,15 @@ class Project(ImmutableDataTransferObject):
 
     @property
     def file_name(self) -> str:
-        """The name of the product as a file has it: `Example Shop`  ->  `example-shop`."""
-        return re.sub(r"[^a-z0-9]+", "-", self.manifest.name.lower()).strip("-")
+        """The name of the product as a file of any system has it, or the last word of its
+        identifier when it has no such letters.
+
+            Facturación Fácil   ->  facturacion-facil
+            会計                ->  shop, of com.example.shop
+        """
+        letters = unicodedata.normalize("NFKD", self.manifest.name).encode("ascii", "ignore")
+        plain = re.sub(r"[^a-z0-9]+", "-", letters.decode().lower()).strip("-")
+        return plain or self.manifest.identifier.rpartition(".")[2]
 
     @property
     def backend_name(self) -> str:

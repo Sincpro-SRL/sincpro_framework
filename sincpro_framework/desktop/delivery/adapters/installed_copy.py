@@ -11,21 +11,18 @@ from sincpro_framework.desktop.delivery.domain.built_package import BuiltPackage
 from sincpro_framework.desktop.delivery.domain.project import Project
 
 
-def _run(command: list[str], folder: Path) -> None:
-    subprocess.run(command, cwd=folder, check=True, capture_output=True)
-
-
 @contextmanager
 def _of_a_disk_image(image: Path, folder: Path, name: str) -> Generator[Path]:
     """macOS: the application is dragged out of the image."""
     mounted = folder / "image"
-    options = ["-nobrowse", "-readonly", "-mountpoint", str(mounted)]
-    _run(["hdiutil", "attach", *options, str(image)], folder)
+    attached = ["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mounted, image]
+    subprocess.run(attached, check=True, capture_output=True)
     try:
         application = next(mounted.glob("*.app"))
         shutil.copytree(application, folder / application.name, symlinks=True)
     finally:
-        _run(["hdiutil", "detach", "-force", str(mounted)], folder)
+        detached = ["hdiutil", "detach", "-force", mounted]
+        subprocess.run(detached, check=True, capture_output=True)
     yield folder / application.name / "Contents" / "MacOS" / name
 
 

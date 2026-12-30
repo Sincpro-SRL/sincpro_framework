@@ -16,14 +16,14 @@ pub fn write_whole(path: &Path, content: &[u8]) -> io::Result<()> {
     fs::rename(part, path)
 }
 
-/// Where a file called `name` can be written in `folder` over nothing: `sales (2).xlsx`, when there
-/// is a `sales.xlsx`.
+/// Where a file called `name` can be written in `folder` over nothing: `sales (1).xlsx`, when there
+/// is a `sales.xlsx`, as every browser does.
 pub fn free_path(folder: &Path, name: &str) -> PathBuf {
     let wanted = Path::new(name);
     let stem = wanted.file_stem().unwrap_or_default().to_string_lossy();
     let ending = wanted.extension().map(|ending| format!(".{}", ending.to_string_lossy()));
     let ending = ending.unwrap_or_default();
-    let numbered = (2..).map(|number| folder.join(format!("{stem} ({number}){ending}")));
+    let numbered = (1..).map(|number| folder.join(format!("{stem} ({number}){ending}")));
     let mut candidates = std::iter::once(folder.join(name)).chain(numbered);
     candidates.find(|path| !path.exists()).unwrap_or_else(|| folder.join(name))
 }
@@ -44,9 +44,9 @@ mod tests {
         assert_eq!(fs::read_to_string(folder.join("sales.xlsx")).unwrap(), "second");
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
 
+        assert_eq!(free_path(&folder, "sales.xlsx"), folder.join("sales (1).xlsx"));
+        write_whole(&folder.join("sales (1).xlsx"), b"third").unwrap();
         assert_eq!(free_path(&folder, "sales.xlsx"), folder.join("sales (2).xlsx"));
-        write_whole(&folder.join("sales (2).xlsx"), b"third").unwrap();
-        assert_eq!(free_path(&folder, "sales.xlsx"), folder.join("sales (3).xlsx"));
         assert_eq!(free_path(&folder, "receipt"), folder.join("receipt"));
         fs::remove_dir_all(folder).unwrap();
     }

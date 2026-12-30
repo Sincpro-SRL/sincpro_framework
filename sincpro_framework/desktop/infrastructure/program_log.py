@@ -27,7 +27,7 @@ class LogLine(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         said = record.getMessage()
-        if said.startswith("{"):
+        if said.startswith('{"'):
             return said
         line = {
             "app_name": record.name,

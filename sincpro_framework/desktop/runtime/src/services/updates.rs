@@ -79,8 +79,13 @@ impl Updates {
     }
 }
 
-fn change_offer(handle: &AppHandle, change: impl FnOnce(&mut Offer)) {
-    if let Some(offer) = handle.state::<Updates>().lock().offer.as_mut() {
+/// Change what is known of `version`, unless another one is offered since.
+fn change_offer(handle: &AppHandle, version: &str, change: impl FnOnce(&mut Offer)) {
+    let updates = handle.state::<Updates>();
+    let mut in_play = updates.lock();
+    if let Some(offer) =
+        in_play.offer.as_mut().filter(|offer| offer.release.version == version)
+    {
         change(offer);
     }
 }
@@ -201,19 +206,21 @@ pub async fn download(handle: &AppHandle) -> Result<(), RuntimeError> {
     };
 
     let log = handle.state::<Log>();
-    let received = |hundredths| change_offer(handle, |offer| offer.received = hundredths);
+    let version = &update.version;
+    let received =
+        |hundredths| change_offer(handle, version, |offer| offer.received = hundredths);
     let stored = store(handle, &update, received).await;
     match &stored {
         Ok(()) => {
             if let Err(error) = store_this_version(handle).await {
                 log.say(&format!("there will be no version to go back to: {error}"));
             }
-            change_offer(handle, |offer| offer.stage = Stage::Downloaded);
-            log.say(&format!("{} was downloaded and verified", update.version));
+            change_offer(handle, version, |offer| offer.stage = Stage::Downloaded);
+            log.say(&format!("{version} was downloaded and verified"));
         }
         Err(error) => {
-            log.say(&format!("{} was not downloaded: {error}", update.version));
-            change_offer(handle, |offer| {
+            log.say(&format!("{version} was not downloaded: {error}"));
+            change_offer(handle, version, |offer| {
                 (offer.stage, offer.problem) = (Stage::Offered, Some(error.code()));
             });
         }
@@ -234,8 +241,8 @@ fn downloaded(handle: &AppHandle) -> Result<Version, RuntimeError> {
 /// # Errors
 /// When none is downloaded.
 pub fn install_on_close(handle: &AppHandle) -> Result<(), RuntimeError> {
-    downloaded(handle)?;
-    change_offer(handle, |offer| offer.stage = Stage::WaitsForClose);
+    let version = downloaded(handle)?.to_string();
+    change_offer(handle, &version, |offer| offer.stage = Stage::WaitsForClose);
     Ok(())
 }
 
@@ -267,7 +274,7 @@ fn replace(handle: &AppHandle, version: &Version) -> Result<(), RuntimeError> {
 
     handle.state::<Log>().say(&format!("{version} was not installed: {error}"));
     updates.lock().installing = None;
-    change_offer(handle, |offer| offer.problem = Some(error.code()));
+    change_offer(handle, &version.to_string(), |offer| offer.problem = Some(error.code()));
     backend::start(handle, false);
     Err(error)
 }
