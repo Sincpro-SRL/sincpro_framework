@@ -1395,6 +1395,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `GrantAction` | What an administrator is about to do — what a rule of `@grants.allow` reads. `ASSIGN`, `UNASSIGN`, `SET_LEVEL`, `ENTITLE`, `WITHDRAW`, `DEFINE`, `REMOVE` |
 | `GrantCatalog` | The roles a service declares, their closure, their levels and what they grant. |
 | `GrantChange` | What an administrator is about to change, and who. |
+| `GrantResolver` | An `IdentityResolver` over a catalog — a `GrantCatalog`, or `TenantCatalogs` with the roles defined at runtime — and, given one, a `GrantSource`. |
 | `GrantSource` | The port: what a subject holds in a tenant. |
 | `GrantStore` | A `GrantSource` the service writes — assignments and entitlements, stored as given. |
 | `Grants` | Roles held per tenant, resolved per call, administered at runtime. |

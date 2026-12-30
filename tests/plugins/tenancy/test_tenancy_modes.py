@@ -583,7 +583,7 @@ def test_roles_held_on_a_company_add_up_on_its_branches():
 
 def test_a_member_s_role_in_a_tenant_is_its_role_there_and_a_branch_inherits_it():
     from sincpro_framework.plugins.auth import Identity
-    from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
+    from sincpro_framework.plugins.auth.grants import GrantResolver
     from sincpro_framework.plugins.tenancy.adapters.grants import MembershipRoles
     from tests.plugins.auth.test_grants import P as GrantP
     from tests.plugins.auth.test_grants import catalog as grants

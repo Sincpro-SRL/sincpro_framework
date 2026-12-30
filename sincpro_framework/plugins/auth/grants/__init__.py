@@ -15,13 +15,15 @@ defined at runtime, and what a caller holds resolved on every call — `Grants`,
 | `Grants` — `assign`, `unassign`, `set_level`, `entitle`, `withdraw` | the users screen |
 | `Grants` — `define`, `remove`, `catalog`, `defined`, `problems` | groups created from the UI |
 | `Grants.resolve`, `GrantResolver` (`RoleMapping`, `ScopeLimit`) | `all_group_ids`, resolved per call |
-| `Assignment`, `SubjectGrants`, `GrantStore` (`KeyValueGrants`, `InMemoryGrants`; `DatabaseGrants` in `data_layer.orm`) | `group_ids` — what was assigned, never the closure |
-| `RoleDefinition`, `RoleDefinitions` (`KeyValueRoleDefinitions`, `InMemoryRoleDefinitions`) | a `res.groups` row |
+| `Assignment`, `SubjectGrants`, `GrantStore` | `group_ids` — what was assigned, never the closure |
+| `RoleDefinition`, `RoleDefinitions` | a `res.groups` row |
 | `GrantChange`, `GrantAction` — what `Grants.allow` rules check | record rules on `res.users` |
 | `Entitlement` | what a tenant bought |
 
-`GrantResolver` alone resolves roles another system records (`GrantSource`), with nothing to
-administer. `RolePermissions` is the short form: a table of roles to permissions, no catalog.
+`GrantResolver` alone resolves the roles another system records (a `GrantSource`), with nothing to
+administer. `RolePermissions` is the short form: a table of roles to permissions, no catalog. Where the assignments
+and the roles defined at runtime are held is an adapter, imported from its file in
+`auth.grants.adapters`: `stores`, `definitions`, `database_grants`.
 """
 
 from sincpro_framework.plugins.auth.grants.domain.assignments import (
@@ -56,6 +58,7 @@ from sincpro_framework.plugins.auth.grants.domain.events import (
 from sincpro_framework.plugins.auth.grants.domain.role_mapping import RoleMapping
 from sincpro_framework.plugins.auth.grants.domain.role_permissions import RolePermissions
 from sincpro_framework.plugins.auth.grants.domain.scope_limit import ScopeLimit
+from sincpro_framework.plugins.auth.grants.entrypoint.grant_resolver import GrantResolver
 from sincpro_framework.plugins.auth.grants.entrypoint.grants import Grants
 
 __all__ = [
@@ -68,6 +71,7 @@ __all__ = [
     "GrantCatalog",
     "GrantChange",
     "GrantSource",
+    "GrantResolver",
     "GrantStore",
     "Grants",
     "LevelChanged",

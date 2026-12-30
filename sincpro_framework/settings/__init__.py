@@ -14,8 +14,9 @@
 
 `domain/` holds what a shape is (`SincproConfig`, `Secret`, `FrameworkSettings`) and what a
 description is; `adapters/` where the document comes from (the YAML file, the environment by
-path, AWS); `services/` how a shape is resolved (sections, nested shapes, the cascade), built and
-described; `entrypoint/` `build_config_obj` and `framework_settings`, the framework's own. See `docs/core/settings.md`.
+path, AWS); `services/` how a shape is resolved (sections, nested shapes, the cascade) and built;
+`entrypoint/` `build_config_obj`, `describe_settings` and `framework_settings`, the framework's own. See
+`docs/core/settings.md`.
 """
 
 from sincpro_framework.settings.domain.config import (

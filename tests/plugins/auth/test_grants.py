@@ -37,6 +37,7 @@ from sincpro_framework.plugins.auth.grants import (
     Category,
     Entitlement,
     GrantCatalog,
+    GrantResolver,
     GrantStore,
     Privilege,
     Role,
@@ -49,7 +50,6 @@ from sincpro_framework.plugins.auth.grants.adapters.stores import (
     KeyValueGrants,
 )
 from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
-from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
 from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.test_environment.unit import GrantStoreContract, ManualClock
 

@@ -328,7 +328,9 @@ The contract also exercises a deliberately unfiltered read to prove it detects t
 
 ## Reference
 
-Everything is in `sincpro_framework.plugins.tenancy`; each class of it is in
+`Tenancy`, the ports and the use cases are in `sincpro_framework.plugins.tenancy`. What the framework
+ships behind the ports is in `plugins.tenancy.adapters`, each in its file: `memory`, `database_stores`,
+`identification`, `identity`, `grants`, `cached`, `active_tenants` and `support`. Every name is in
 [public names](../../public-names.md).
 
 ### What `Tenancy(...)` takes

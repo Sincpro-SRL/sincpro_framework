@@ -29,8 +29,7 @@ from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import Signin
 from sincpro_framework.plugins.auth.common.infrastructure.security_context import (
     acting_tenant,
 )
-from sincpro_framework.plugins.auth.grants import GrantCatalog, Role
-from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
+from sincpro_framework.plugins.auth.grants import GrantCatalog, GrantResolver, Role
 from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.plugins.tenancy import (
     ActiveTenants,

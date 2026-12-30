@@ -1,15 +1,12 @@
 """Caching as infrastructure: the strategies a stored value is judged by, and what the framework
 builds on them — on any `KeyValueStore` of `sincpro_framework.data_layer.store`.
 
-    store = InMemoryKeyValue()            # sincpro_framework.data_layer.store — or RedisKeyValue,
-                                          # MemcachedKeyValue, DynamoKeyValue, yours
+    billing.cache.ttl(timedelta(minutes=5)).get_or_compute(key, compute, JsonCodec(Answer))
+    billing.cache.queries(QueryBalance, QueryCachePolicy(...))    # a Query, by what it read
 
-    Cache(store).get_or_compute(
-        key, compute, CachePolicy(freshness=TimeToLive(...)), JsonCodec(Answer)
-    )
-
-    Idempotency(store).run(key, write, IdempotencyPolicy(expires_after=...), JsonCodec(Answer))
-    QueryCaching(store).on(bus, Query, QueryCachePolicy(...))     # a Query of the ORM, by what it read
+    @billing.feature(CommandCharge)
+    @billing.idempotency                                          # a write that runs once per request
+    class Charge(Feature): ...
 
     domain/          the vocabulary — the strategies (`Freshness`, `Validation`, `FailurePolicy`,
                      `Eviction`), the policies, the refusals
@@ -19,12 +16,12 @@ builds on them — on any `KeyValueStore` of `sincpro_framework.data_layer.store
     entrypoint/      the facades a bus hands out (`bus.cache`, `bus.idempotency`, a
                      `ConfiguredCache`) and the bus mixin; they delegate to the services
 
-A project builds its own cache as a dependency (`Cache(store)`), or takes the bus's (`bus.cache`):
-in memory by default, judged by the default strategies, declared with decorators. Every store
-operation is on `KeyValueStore` alone; the store engines and `StoreBypass`, the breaker of a store
-that does not answer, are the store's (`sincpro_framework.data_layer.store`). The contract
-suites a strategy of a project's passes live in `sincpro_framework.test_environment.unit`. Nothing here
-but `QueryCaching` knows about repositories.
+A project takes the cache of its bus (`bus.cache`) or of the whole service (`cache`): in memory by
+default, on the store the context is stored in, judged by the default strategies, declared with
+decorators. Every store operation is on `KeyValueStore` alone; the store engines and `StoreBypass`, the
+breaker of a store that does not answer, are the store's (`sincpro_framework.data_layer.store`). The
+contract suites a strategy of a project's passes live in `sincpro_framework.test_environment.unit`.
+Nothing here but `QueryCaching` knows about repositories.
 """
 
 from sincpro_framework.data_layer.caching.domain.codec import Codec

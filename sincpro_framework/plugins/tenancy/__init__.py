@@ -14,26 +14,32 @@ The pieces, each usable alone:
 |---|---|
 | `TenantContext` | the tenants an execution works in — active (`tenant_id`), selected (`tenant_ids`) |
 | `TenantDiscriminator`, `Shared` | the field that partitions an aggregate; whether an empty one is everyone's — written by every tenant or read-only; whether a company's records are read in its branches; whether a stored record may change tenant |
-| `TenantFilter`, `Discriminators` | tenancy as a data filter applied to an execution: reads narrowed, new records stamped, writes outside not found |
 | `WhenMissing` | what an isolated use case does with no tenant: `RAISE`, `SKIP`, `SHARED` |
 | `WhenUndeclared` | what a bus does with a use case that declares nothing: `ISOLATE`, `WARN`, `IGNORE` |
-| `TenantIdentifier`, `ByHeader`, `ByHost`, `BySubdomain`, `ByDeployment` | where the tenant comes from when the context names none — a port and the shipped ways |
+| `TenantIdentifier` | where the tenant comes from when the context names none — a port |
 | `Memberships`, `Membership` | the tenants a subject may select — a port |
-| `IdentityMemberships` | the tenants the verified token carries: a token of no tenant names none |
-| `MembershipRoles` | auth's roles read from the memberships: a member's role in a tenant is its role there |
 | `TenantCatalog`, `Tenant`, `TenantStatus` | the tenants a service knows: lifecycle, hierarchy, placement, settings — a port |
-| `CachedMemberships`, `CachedTenantCatalog` | either port read through a `Cache` for a `ttl`: what changes through it is forgotten at once |
-| `PerTenant` | a resource per tenant — its database, its Odoo, its client — for the silo and bridge models |
 | `Tenancy` | the doors to each use case: a decorator for a use case, a `with` for a block, `self.tenancy` |
 | `TenancyDescription` | what `tenancy.describe()` answers — each bus, use case and partitioned aggregate; `tenancy.find_problems()` beside it |
-| `IsolatedRepository` | one repository whose every call runs isolated |
 | `TenantOwnedMixin` | a recipe: an aggregate that declares `tenant_id` |
 | `TenantUseCases` and its DTOs | the built-in use cases: the caller's tenant context, the catalog, the memberships |
 | `TenantAdded`, `TenantStatusChanged`, `TenantEnteredAcross` | what tenancy tells `Tenancy(publisher=...)`: a tenant's lifecycle, support let in by `cross_tenant` or a support access |
-| `SupportAccess`, `SupportAccesses` | someone of the platform let into a customer's tenant for a reason, until it ends — and where they are held; `SupportAccessOpened`, `SupportAccessClosed` told |
+| `SupportAccess` | someone of the platform let into a customer's tenant for a reason, until it ends; `SupportAccessOpened`, `SupportAccessClosed` told |
 | `TenantSessions` | where a member who leaves a tenant is signed out of it, and its session is moved to another — auth's `TokenIssuer` |
-| `ActiveTenants`, `KeyValueActiveTenants` | the tenant a person chose, remembered for sessions somebody else issues — a port and the shipped way |
+| `ActiveTenants` | the tenant a person chose, remembered for sessions somebody else issues — a port |
 | `IdentityTenant` | whether the tenant of a credential is the only one its calls work in, or where they start |
+
+What the framework ships behind those ports is an adapter, imported from its file in
+`tenancy.adapters`:
+
+| File | What it holds |
+|---|---|
+| `identification` | `ByHeader`, `ByHost`, `BySubdomain`, `ByDeployment`: where the tenant comes from |
+| `identity` | `IdentityMemberships`: the tenants the verified token carries; a token of no tenant names none |
+| `grants` | `MembershipRoles`: a member's role in a tenant is its role there, for auth |
+| `memory`, `database_stores` | the memberships and the catalog in memory, and in a database |
+| `cached` | either of them read through a cache for a `ttl`: what changes through it is forgotten at once |
+| `active_tenants`, `support` | the tenant a person chose, and the support accesses, on a key-value store |
 
 A project with a multi-tenancy of its own uses none of it: the execution context carries
 `tenant_id` and `tenant_ids` all the same, and data filters take any rule.

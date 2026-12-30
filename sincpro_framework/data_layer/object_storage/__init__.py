@@ -3,6 +3,7 @@ of uses, to read or to write. No URL, no entrypoint, no owner: a key is the call
 entrypoint's, and `ObjectStorage` is injected as any adapter.
 
     from sincpro_framework.data_layer.object_storage import Access, ObjectStorage
+    from sincpro_framework.data_layer.object_storage.adapters.s3_compatible import S3CompatibleObjectStore
 
     billing.add_dependency("storage", ObjectStorage(S3CompatibleObjectStore("documents", boto3_client), secret))
 
@@ -23,7 +24,8 @@ entrypoint's, and `ObjectStorage` is injected as any adapter.
                  FileType, sniff, FileRefusal;
                  ObjectNotFound, ObjectAlreadyExists, PublicationRefused, ImageRefused, FetchRefused,
                  FetchFailed, FetchRefusal, FileRefused
-    adapters/    InMemoryObjectStore, LocalObjectStore, S3CompatibleObjectStore, PillowImages (the `images` extra)
+    adapters/    one engine each, imported from its file: `in_memory`, `local`, `s3_compatible`; and
+                 `pillow_images` (the `images` extra)
     entrypoint/  ObjectStorage, the facade a project injects
 """
 

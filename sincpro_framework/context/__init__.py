@@ -30,7 +30,7 @@ copy-on-write, so threads never tear them.
 
 Where the context is saved is the context's to say, on any `KeyValueStore` of
 `sincpro_framework.data_layer.store` — the store itself knows nothing of the context. The context
-stores and `store_context_in` are exported from here only.
+stores are adapters: `context.adapters.stores` holds `InMemoryContexts` and `KeyValueContexts`.
 
 Another package of the framework takes from here the facades of `entrypoint/` —
 `context_executions`, `context_scopes`, `context_propagation` — and the types it names

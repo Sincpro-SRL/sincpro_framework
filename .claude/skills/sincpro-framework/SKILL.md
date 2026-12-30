@@ -89,6 +89,11 @@ What it is not:
 | `infrastructure/` | Wiring: `framework.py`, `dependencies.py`, tables, logger | everything inside the context |
 | `entrypoints/` | Gateways and, at most, hand-written routes that translate and call the bus | the buses and their DTOs; nothing imports `entrypoints/` |
 
+The framework's own modules are built the same way, and each exports only its domain and its
+entrypoints. An adapter of the framework is imported from its file, in `infrastructure/`, by whoever
+chooses it (`from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue`); a service of
+the framework is never imported.
+
 Dependencies point inward: `entrypoints → bus → services → domain`, with `adapters` implementing
 what `domain` declares and `infrastructure` choosing which adapter each context gets. Contexts form
 an acyclic graph; `common/` is the foundation and imports no sibling context.

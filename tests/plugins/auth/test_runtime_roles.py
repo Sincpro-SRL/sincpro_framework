@@ -31,6 +31,7 @@ from sincpro_framework.plugins.auth.administration.infrastructure.tenant_cache i
 from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
 from sincpro_framework.plugins.auth.grants import (
     GrantCatalog,
+    GrantResolver,
     Privilege,
     Role,
     RoleChanged,
@@ -50,7 +51,6 @@ from sincpro_framework.plugins.auth.grants.domain.assignment_authority import (
 from sincpro_framework.plugins.auth.grants.domain.catalog_builder import CatalogBuilder
 from sincpro_framework.plugins.auth.grants.domain.definitions import DefinedRoles
 from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
-from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
 from sincpro_framework.plugins.auth.grants.services.role_administration import (
     RoleAdministration,
 )

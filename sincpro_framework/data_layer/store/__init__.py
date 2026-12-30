@@ -20,12 +20,12 @@ bounded context uses is the context's to say (`sincpro_framework.context.store_c
                      data_layer.orm.PostgresNoticeChannel)
     infrastructure/  what the engines that reach a client share, and `Listeners` — the one
                      thread per store that hears what an engine announces
-    services/        Leases — a name held by one owner at a time, on any KeyValueStore —,
+    entrypoint/      Leases — a name held by one owner at a time, on any KeyValueStore —,
                      ChangeNotices — where each topic stands, and the changes a client waits
                      for — and StoreBypass, the breaker of a store that does not answer
 
-Every engine imports its library only when it is used, so this package imports with no extra
-installed: `[redis]`, `[memcached]` and `[aws]` are asked for by the project that uses them.
+An engine is imported from its file (`store.adapters.redis`) by the project that chooses it, so this
+package needs no extra: `[redis]`, `[memcached]` and `[aws]` are the engine's.
 """
 
 from sincpro_framework.data_layer.store.domain.exceptions import (

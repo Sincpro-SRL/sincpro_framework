@@ -27,9 +27,8 @@ from sincpro_framework.plugins.auth.access_control.adapters.access_policies impo
     InMemoryAccessPolicies,
 )
 from sincpro_framework.plugins.auth.common.domain.claim_mapping import ClaimMapping
-from sincpro_framework.plugins.auth.grants import Assignment
+from sincpro_framework.plugins.auth.grants import Assignment, GrantResolver
 from sincpro_framework.plugins.auth.grants.adapters.stores import InMemoryGrants
-from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
 from sincpro_framework.plugins.tenancy import Tenancy, TenantNotAllowed, TenantRequired
 from sincpro_framework.plugins.tenancy.adapters.identity import IdentityMemberships
 from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryMemberships

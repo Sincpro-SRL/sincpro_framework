@@ -128,6 +128,23 @@ and the first one that is answered with a yes is the place of a new piece.
 something runs. `tests/core/test_package_direction.py` holds the list of the root and the files that
 know a plugin, and that second list only shrinks.
 
+<a id="what-a-module-exports"></a>
+
+### What a module exports
+
+A module built in layers exports its **domain** and its **entrypoints**: the ports and the values a
+project writes with, and what it calls. Its services, its adapters and its infrastructure are how it
+does its work, and are on no door.
+
+```python
+from sincpro_framework.data_layer.store import KeyValueStore, Leases
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+```
+
+An adapter is a choice, made once where a service is composed, so it is imported from its own file:
+the line says which one was chosen and which extra it needs. [Public names](public-names.md) has every
+name with the place it is imported from, and `tests/core/test_module_doors.py` keeps the doors so.
+
 ### The architectural stance
 
 | Decision | What it means in a service | Industry anchor |

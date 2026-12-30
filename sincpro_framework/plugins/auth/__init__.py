@@ -3,7 +3,7 @@
     class BillingPermission(Permission):
         ISSUE_INVOICE = "billing.invoice.issue"
 
-    auth = AccessControl[BillingPermission](providers=[...])     # from auth.server, or yours
+    auth = AccessControl[BillingPermission](providers=[...])     # auth.server.adapters', or yours
     auth.on(billing)
 
     @billing.feature(CommandIssueInvoice)
@@ -12,9 +12,11 @@
 
 Here: what a use case declares and asks (`AccessControl`, `requires`, `role`, `rule`,
 `every_call`, `self.auth`), who calls (`Identity`, `Credentials`, `security`), the ports a project
-implements (`AuthProvider`, `IdentityResolver`, `HttpClient`, `ClientAuthentication`), every auth
-error, `IdentityMiddleware` for an ASGI app of the project's, and what the doors share —
-revocations, OIDC discovery, JOSE keys, HMAC signature styles.
+implements (`AuthProvider`, `IdentityResolver`, `HttpClient`, `ClientAuthentication`), which token is
+believed (`TrustedIssuer`, `ClaimMapping`, the HMAC signature styles), every auth error and
+`IdentityMiddleware` for an ASGI app of the project's. The adapters the four modules share are in
+`auth.common.adapters`, each in its file: `revocations`, `server_metadata` (OIDC discovery),
+`jose_keys`, `public_keys`, `shared_secrets`.
 
 The auth modules are documented under `docs/application_components/identity/`:
 
@@ -27,9 +29,9 @@ The auth modules are documented under `docs/application_components/identity/`:
     sincpro_framework.plugins.auth.accounts   accounts the service manages itself: passwords, lockout,
                                       HTTP Basic, one-time links, TOTP, the token issuer
 
-Context: this package never imports a door, and no door loads PyJWT until a name of the `[jwt]`
-extra is asked for (`PublicKey`, `PrivateKey` here). JSON-RPC, REST, FastAPI, gRPC, MCP, queues and
-`remote_execution` authenticate by themselves when the bus is guarded.
+Context: this package never imports one of the four, and none of them needs an extra to be imported:
+what needs `[jwt]` is an adapter. JSON-RPC, REST, FastAPI, gRPC, MCP, queues and `remote_execution`
+authenticate by themselves when the bus is guarded.
 """
 
 from sincpro_framework.plugins.auth.access_control.domain.access_policies import (

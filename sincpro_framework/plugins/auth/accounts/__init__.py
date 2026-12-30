@@ -5,14 +5,18 @@ its accounts as entities of its own, and these pieces hash, lock, link and issue
 
 | Job | Pieces |
 |---|---|
-| passwords | `PasswordHasher` (scrypt, argon2id with `[argon2]`, legacy migration), `ScryptCost` |
+| passwords | `PasswordHasher` of `adapters.password_hasher` (scrypt, argon2id with `[argon2]`, the hashes of another system) |
 | guessing | `LoginAttempts` — a username locked after too many failures |
 | HTTP Basic | `BasicProvider` over a `CredentialVerifier` — the project's accounts, or `HashedCredentials` |
 | a link sent by email | `OneTimeTokens`, `OneTimeTokenRecord` |
 | a second factor | `Totp` (RFC 6238), `TotpAlgorithm` |
-| tokens of its own | `TokenIssuer`, `IssuedTokens`, `SigningKeys`; refresh tokens in `RefreshTokens` (`KeyValueRefreshTokens`, `InMemoryRefreshTokens`; `DatabaseRefreshTokens` in `data_layer.orm`); what one used again gets, `WhenReused`; how long a session lives, `SessionLifetime`; what it holds on the server, `SessionAttributes` (`KeyValueSessionAttributes`, `InMemorySessionAttributes`) |
+| tokens of its own | `TokenIssuer`, `IssuedTokens`; what one used again gets, `WhenReused`; how long a session lives, `SessionLifetime` |
+| the ports of it | `RefreshTokens` and `SessionAttributes` |
 
-`auth.server.JwtProvider.for_token_issuer(issuer)` verifies what a `TokenIssuer` issued, by its `trusted_issuer()`.
+The adapters are in `auth.accounts.adapters`, each in its file: `password_hasher`, `signing_keys`,
+`refresh_tokens` and `database_refresh_tokens`, `session_attributes`.
+
+`JwtProvider.for_token_issuer(issuer)` verifies what a `TokenIssuer` issued, by its `trusted_issuer()`.
 """
 
 from sincpro_framework.plugins.auth.accounts.domain.credential_verifier import (

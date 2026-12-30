@@ -2,30 +2,33 @@
 they lapse and shared by every replica.
 
     from sincpro_framework.plugins.auth.client import OutgoingRequest, call_with_credentials
+    from sincpro_framework.plugins.auth.client.adapters.client_credentials import ClientCredentials
 
     bank = ClientCredentials(client_id="billing", client_secret=secret, issuer="https://auth.bank.bo")
     call_with_credentials(bank, OutgoingRequest(url="https://api.bank.bo/qr"), send)
 
-| Presents | Source |
-|---|---|
-| a fixed token, an API key, HTTP Basic | `StaticToken`, `ApiKeyHeader`, `BasicCredentials` |
-| its own client credentials (RFC 6749 §4.4, RFC 8707) | `ClientCredentials`, cached in a `TokenCache` |
-| a credential of each tenant, never another's | `TenantTokenSources` |
-| the caller's token, exchanged for the next service (RFC 8693) | `TokenExchange`, `OutboundCredentialsProvider` |
-| a user's grant stored and refreshed | `RefreshTokenSource`, `OAuthGrantStore` (`InMemoryOAuthGrants`, `KeyValueOAuthGrants`) |
-| a device's authorization (RFC 8628) | `DeviceAuthorization`, `DeviceAuthorizationPrompt` |
-| a signed request, a DPoP proof | `RequestSigner`, `DpopProver` |
-| a project's own grant, cached | a subclass of `CachedTokenSource` |
+Every source is a `TokenSource`, and an adapter: it is imported from its file in
+`auth.client.adapters`.
 
-Every source is a `TokenSource`. How this service authenticates to a token endpoint —
+| Presents | Source | File |
+|---|---|---|
+| a fixed token, an API key, HTTP Basic | `StaticToken`, `ApiKeyHeader`, `BasicCredentials` | `static_credentials` |
+| its own client credentials (RFC 6749 §4.4, RFC 8707) | `ClientCredentials`, cached in a `TokenCache` | `client_credentials`, `token_cache` |
+| a credential of each tenant, never another's | `TenantTokenSources` | `tenant_token_sources` |
+| the caller's token, exchanged for the next service (RFC 8693) | `TokenExchange`, `OutboundCredentialsProvider` | `token_exchange`, `outbound_provider` |
+| a user's grant stored and refreshed | `RefreshTokenSource` over an `OAuthGrantStore` | `refresh_token_source`, `oauth_grant_store` |
+| a device's authorization (RFC 8628) | `DeviceAuthorization` | `device_authorization` |
+| a signed request, a DPoP proof | `RequestSigner`, `DpopProver` | `request_signer`, `dpop_prover` |
+| a project's own grant, cached | a subclass of `CachedTokenSource` | `cached_token_source` |
+
+How this service authenticates to a token endpoint —
 `ClientSecretBasic`, `ClientSecretPost`, `ClientSecretJwt`, `PrivateKeyJwt`, `PublicClient` — is
-the root's `ClientAuthentication` port; an `auth.server.IntrospectionProvider` takes them too, the
-server asking the authorization server as its client. `call_with_credentials`
+the root's `ClientAuthentication` port (`client_authentication`, `private_key_jwt`); an
+`IntrospectionProvider` takes them too, the server asking the authorization server as its client. `call_with_credentials`
 retries once on a 401 with a fresh credential; `requests_auth` and `httpx_auth` are the same for
 those libraries.
 
-Context: `PrivateKeyJwt`, `DpopProver` and `AesGcmEncryptor` need the `[jwt]` extra and are imported
-when first asked for.
+Context: `private_key_jwt`, `dpop_prover` and `aes_gcm_encryptor` need the `[jwt]` extra.
 """
 
 from sincpro_framework.plugins.auth.client.domain.outbound import (

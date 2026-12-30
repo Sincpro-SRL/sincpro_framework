@@ -21,9 +21,10 @@ source=...)` where it is published, `Envelope.of(headers)` where it is consumed.
 
     domain/          the ports and what they report: Queue, Subscribes, Broker, Envelope,
                      Forwarded, ForwardingHook
-    adapters/        the queues; `adapters.faststream` and `adapters.aws` behind their extras
-    services/        the work: EventPublication, Forwarding, EventDispatch
-    entrypoint/      what a project holds: Publisher, Subscriber
+    adapters/        the queues, each imported from its file: `sync_queue`, `background_queue`;
+                     `faststream` and `aws` behind their extras
+    services/        the work: EventPublication, EventDispatch
+    entrypoint/      what a project holds: Publisher, Forwarding, Subscriber
 """
 
 from sincpro_framework.event_driven.domain.broker import Broker, Delivery
