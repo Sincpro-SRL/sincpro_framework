@@ -105,22 +105,22 @@ anybody (`open`); `@auth.authenticated` anybody *known*. `security.as_system(rea
   mechanism), `entrypoint/` (facades) — only the layers it has; the root is only the public door:
 
   ```
-  auth/common/          the shared kernel — domain/ (Identity, AuthProvider, permissions, errors,
+  plugins/auth/common/          the shared kernel — domain/ (Identity, AuthProvider, permissions, errors,
                         revocations, keys, HTTP port), adapters/ (revocation stores, UrllibHttp,
                         JOSE keys, discovery), infrastructure/ (jws, digests, the identity ContextVar)
-  auth/administration/  what an administrator changes at runtime — who may (AdministrationPolicy), the
+  plugins/auth/administration/  what an administrator changes at runtime — who may (AdministrationPolicy), the
                         versioned store per tenant (VersionedStore), leases, the tenant cache
-  auth/access_control/  the guard on the bus — entrypoint/ (AccessControl, security, asgi,
+  plugins/auth/access_control/  the guard on the bus — entrypoint/ (AccessControl, security, asgi,
                         RuntimePolicies), services/ (authentication, decisions, guard)
-  auth/server/          verify what arrives — domain/ (ClaimMapping, PolicyEngine), services/
+  plugins/auth/server/          verify what arrives — domain/ (ClaimMapping, PolicyEngine), services/
                         (ResolvingProvider, PolicyEngineProvider), adapters/ (JwtProvider, introspection, DPoP proofs,
                         api_keys, service_tokens, webhook_signatures, certificates, policy engines)
-  auth/client/          present what goes out — domain/ (TokenSource), adapters/ (every source),
+  plugins/auth/client/          present what goes out — domain/ (TokenSource), adapters/ (every source),
                         infrastructure/ (token endpoint, token cache), entrypoint/ (call_with_credentials)
-  auth/grants/          roles — domain/ (catalog, CatalogBuilder, assignments, ChangeRules,
+  plugins/auth/grants/          roles — domain/ (catalog, CatalogBuilder, assignments, ChangeRules,
                         AssignmentAuthority, RolePermissions), services/ (administration,
                         GrantResolver, TenantCatalogs), adapters/ (stores), entrypoint/ (Grants)
-  auth/accounts/        the service's own accounts — services/ (TokenIssuer, LoginAttempts,
+  plugins/auth/accounts/        the service's own accounts — services/ (TokenIssuer, LoginAttempts,
                         OneTimeTokens, Totp, BasicProvider), adapters/ (PasswordHasher, SigningKeys,
                         refresh token stores)
   ```
@@ -130,7 +130,7 @@ anybody (`open`); `@auth.authenticated` anybody *known*. `security.as_system(rea
 - HS256 and HMAC, scrypt, TOTP and the HTTP client (`UrllibHttp`) are the standard library;
   asymmetric JOSE (RS/PS/ES/EdDSA, JWKS, DPoP, mTLS, AES-GCM) is the `[jwt]` extra (PyJWT +
   cryptography), argon2 the `[argon2]` one. PyJWT only signs and verifies: claims are always
-  checked by `auth/common/infrastructure/jws.py`. `import sincpro_framework.plugins.auth` never loads an extra.
+  checked by `plugins/auth/common/infrastructure/jws.py`. `import sincpro_framework.plugins.auth` never loads an extra.
 
 **Inside a consumer service** (one `UseFramework` per bounded context, created in
 `infrastructure/framework.py` before `services/` is imported; `auth.on(bus)` before any gateway):

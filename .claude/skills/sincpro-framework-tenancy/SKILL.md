@@ -21,7 +21,7 @@ tenancy.on(billing)            # ISOLATE by default; when_undeclared=WARN / IGNO
 
 The database knows nothing of tenants. **The use case decides** — declared with a decorator, or
 **by hand through `self.tenancy`**, the injected dependency: both reach the same use case of
-`tenancy/services`, and an ERP decides much of it by hand. What a use case that declares nothing
+`plugins/tenancy/services`, and an ERP decides much of it by hand. What a use case that declares nothing
 gets is the bus's `when_undeclared`: `ISOLATE` (the default — refused only when it touches
 something partitioned with no tenant), `WARN` (runs, an undecided partitioned read is logged
 once — adopting tenancy in a service that has none), `IGNORE`.
