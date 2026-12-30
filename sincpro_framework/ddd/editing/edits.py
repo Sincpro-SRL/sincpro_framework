@@ -266,7 +266,10 @@ class EntityEdits[T](EntityReads[T]):
     def change(self, record: Any, dto: Any, /) -> None:
         """What the edit does to the record: the form's values put on it, each read as its field's
         type, a many-to-many named by ids as the records they name (`referenced`). A command of
-        the project's changes it with the domain's methods instead."""
+        the project's changes it with the domain's methods instead.
+
+        Context: who may read or write the record is not decided here — a discard answers it and
+        never passes through. That is a rule of the record (`AccessControl.record_rule`)."""
         apply_values(record, self.referenced(type(record), dto.values))
 
     def drafted_values(self, entity: type, draft: Draft | None) -> dict[str, Any]:
