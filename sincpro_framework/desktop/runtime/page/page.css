@@ -40,8 +40,33 @@ summary {
 }
 
 progress {
+  appearance: none;
   width: 100%;
-  accent-color: var(--accent);
+  height: 0.5rem;
+  border-radius: 0.25rem;
+  overflow: hidden;
+  background: var(--line);
+}
+
+progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+/* While nobody knows how long it takes it moves by steps. The one of the browser never stops moving,
+   and without a graphics card it takes a whole processor from the backend that is starting. */
+progress:indeterminate {
+  background: linear-gradient(var(--accent) 0 0) 0 / 25% 100% no-repeat var(--line);
+  animation: advance 2s steps(9) infinite;
+}
+
+@keyframes advance {
+  to {
+    background-position-x: 112.5%;
+  }
 }
 
 #actions {

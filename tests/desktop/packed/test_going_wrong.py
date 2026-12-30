@@ -213,6 +213,20 @@ def test_a_report_has_the_logs_and_never_the_data(shop, install):
     assert (facts["version"], facts["backend"]["state"]) == ("3.5.0", "ready")
 
 
+def test_what_fails_all_day_does_not_hide_what_fails_once(shop, install):
+    """A till is one page from the morning to the night, and with no internet it may ask each minute."""
+    installed = install("3.5.0")
+    driver = installed.open()
+    driver.execute_script(
+        "for (let minute = 0; minute < 600; minute++)"
+        " console.error('nobody answers', Object.create(null))"
+    )
+    driver.execute_script("setTimeout(() => { throw new TypeError('the sale is lost') })")
+
+    until(lambda: "the sale is lost" in installed.log(), "what fails at night is written")
+    assert installed.log().count("nobody answers") == 1
+
+
 def test_what_the_screens_export_is_in_the_downloads_of_the_person(shop, install):
     installed = install("3.5.0")
     installed.open()

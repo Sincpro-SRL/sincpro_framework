@@ -539,9 +539,9 @@ the project with a screen, as any other.
 To open with the machine, the program goes among the startup items of the system, as any other.
 
 Every error has a number, the `trace_id`: it is on the screen and in every line of the log about it. Nobody
-sees the console of a customer, so what fails in the screens is in the log too: an error nobody caught, a
-file that did not load. *Save a report* puts the logs, the version and the system in one file the person can
-send. It carries neither the data nor the settings.
+sees the console of a customer, so what fails in the screens is in the log too, each thing once an hour: an
+error nobody caught, a file that did not load. *Save a report* puts the logs, the version and the system in
+one file the person can send. It carries neither the data nor the settings.
 
 **The API answers only to the window.** It listens on `127.0.0.1` and asks for the key of this start, which
 the runtime gives the backend on its standard input and the page has in a cookie no script reads. The
@@ -759,6 +759,8 @@ One machine, one database: several tills over the same data need a server. Two a
 installations, each with its data.
 
 `build` signs with no certificate of Microsoft or Apple.
+
+On a Linux with Wayland the system decides where a window goes: only its size is remembered.
 
 The oldest system a program opens on is also the one its Python and its libraries were made for: `build` reads
 every packed file and refuses one that asks for more than `minimum_system`. A build for older machines runs on
