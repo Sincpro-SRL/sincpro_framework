@@ -216,3 +216,46 @@ def test_work_handed_on_inside_a_block_never_joins_it_once_it_ended(tmp_path):
         pool.submit(opening).result().result()
     assert store.get(Things, first.thing_id) is not None
     assert store.get(Things, late.thing_id) is not None
+
+
+# after the block -----------------------------------------------------------------------------
+def test_what_a_finished_unit_of_work_handed_out_writes_in_one_of_its_own(tmp_path):
+    """The repository `context()` handed its block, kept and used after it: nobody commits that
+    session any more, so a write in it would be lost and nobody would say so. It goes on as the
+    repository it came from, alone or in a block of its own."""
+    store = _on_a_file(tmp_path)
+    alone, in_a_block = a_thing(ROW_COUNT + 31), a_thing(ROW_COUNT + 32)
+    with store.context() as unit:
+        assert unit.get(Things, alone.thing_id) is None
+
+    unit.save(alone)
+    with unit.context() as another:
+        another.save(in_a_block)
+
+    assert store.get(Things, alone.thing_id) is not None
+    assert store.get(Things, in_a_block.thing_id) is not None
+
+
+def test_a_narrowed_view_of_a_finished_unit_of_work_is_still_narrowed_and_writes(tmp_path):
+    store = _on_a_file(tmp_path)
+    small, large = a_thing(ROW_COUNT + 41), a_thing(ROW_COUNT + 42)
+    small.size, large.size = 1, 900
+    with store.context() as unit:
+        only_small = unit.narrowed(Criteria(selection=Condition(field="size", value=1)))
+
+    only_small.save(small)
+    with pytest.raises(exceptions.ProgrammingError, match="lies outside"):
+        only_small.save(large)
+
+    assert store.pluck(Thing, "thing_id") == [small.thing_id]
+
+
+def test_what_belongs_to_a_unit_of_work_is_refused_once_it_ended(tmp_path):
+    """A callback registered on a commit that already happened would never run."""
+    with _on_a_file(tmp_path).context() as unit:
+        pass
+
+    with pytest.raises(exceptions.ProgrammingError, match="belongs to a unit of work"):
+        unit.after_commit(lambda: None)
+    with pytest.raises(exceptions.ProgrammingError, match="only inside context"):
+        unit.session
