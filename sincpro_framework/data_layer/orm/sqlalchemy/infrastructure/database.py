@@ -149,13 +149,27 @@ class _SqliteInstant(sqlite.DATETIME):
     carries another zone is written as UTC reads it, the same instant every other engine stores.
 
         2026-01-09T20:00-04:00    ->  "2026-01-10 00:00:00.000000", in a row and in a filter
+                                  ->  2026-01-10T00:00Z, read from a `DateTime(timezone=True)`
+                                  ->  2026-01-10T00:00, read from a `DateTime`
 
     Context: SQLAlchemy writes the clock it was given and leaves the offset out — 20:00, four
-    hours before."""
+    hours before —, and reads it with none: a screen takes that for the hour of its own clock.
+    """
 
     def bind_processor(self, dialect: Dialect) -> Any:
         written: Any = super().bind_processor(dialect)
         return lambda value: written(local_time(value, UTC))
+
+    def result_processor(self, dialect: Dialect, coltype: Any) -> Any:
+        read: Any = super().result_processor(dialect, coltype)
+        if not self.timezone:
+            return read
+
+        def with_its_zone(value: Any) -> Any:
+            moment = read(value)
+            return None if moment is None else moment.replace(tzinfo=UTC)
+
+        return with_its_zone
 
 
 ENGINES: "weakref.WeakSet[Engine]" = weakref.WeakSet()
@@ -220,7 +234,7 @@ class Database:
            and observed (statements logged, traced) under that name.
         2. On SQLite, every new connection given the text and time functions it lacks — and its
            foreign keys turned on with `enforce_foreign_keys` —, and an instant written as UTC
-           reads it.
+           reads it, and read with its zone.
         3. The session factory: nothing expires on commit, autoflush on, in-place changes
            watched — first, so the next hooks see them as changes.
         4. Before each flush, in this order: the stamping, the change tracking, the preview

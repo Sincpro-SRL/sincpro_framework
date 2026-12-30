@@ -1,6 +1,6 @@
 """The pytest plugin of a desktop product: its real window, driven with Selenium.
 
-    # tests/desktop/conftest.py
+    # tests/conftest.py
     pytest_plugins = ["sincpro_framework.desktop.delivery.plugin"]
 
     # tests/desktop/test_sales.py

@@ -89,7 +89,7 @@ with `SINCPRO_DESKTOP_DATA_FOLDER` pointing at a folder of the test. Only what t
 data stays after closing, it prints, it updates — opens it:
 
 ```python
-# tests/desktop/conftest.py
+# tests/conftest.py
 pytest_plugins = ["sincpro_framework.desktop.delivery.plugin"]
 
 # tests/desktop/test_sales.py

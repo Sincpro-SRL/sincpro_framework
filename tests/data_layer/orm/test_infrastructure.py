@@ -5,12 +5,14 @@ will not answer — so nothing else in the suite reaches them. A path nobody has
 path nobody knows works.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import dialect as SQLiteDialect
 
 from sincpro_framework import exceptions
+from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import (
     JsonText,
     TranslatedText,
@@ -26,7 +28,8 @@ from sincpro_framework.ddd.criteria import (
 )
 from sincpro_framework.ddd.entity.entity_collection import Count, EntityCollection
 
-from .models import Thing, Things
+from .engines import fresh
+from .models import Note, Thing, Things, mapper_registry
 
 
 def test_a_session_rolls_back_what_a_failure_left_behind(store):
@@ -44,6 +47,24 @@ def test_a_session_rolls_back_what_a_failure_left_behind(store):
             raise RuntimeError("something went wrong halfway")
 
     assert store.browse(Things, ["th_rollback"]).ids == []
+
+
+def test_a_moment_comes_back_as_an_instant_from_every_engine(engine_url):
+    """SQLite stores no zone: read without one, a till in La Paz shows a sale of 20:00 at 00:00."""
+    sold_at = datetime(2026, 1, 9, 20, 0, tzinfo=timezone(timedelta(hours=-4)))
+    records = Repository(fresh(engine_url, mapper_registry.metadata))
+    note = Note(title="a sale", created_at=sold_at)
+    records.save(note)
+
+    [stored] = records.browse(Note, [note.id])
+
+    assert stored.created_at == sold_at
+    assert stored.updated_at is not None and stored.updated_at.tzinfo is not None
+    with records.database.engine.connect() as connection:
+        [read] = connection.scalars(
+            select(mapper_registry.metadata.tables["note"].c.created_at)
+        )
+    assert read.astimezone(UTC).isoformat() == "2026-01-10T00:00:00+00:00"
 
 
 def test_a_collection_that_does_not_say_what_it_holds_is_refused(store):

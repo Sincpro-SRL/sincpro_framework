@@ -343,7 +343,7 @@ A test of the window is an ordinary pytest test, in Python, with the driver of
 data folder of the test:
 
 ```text
-# tests/desktop/conftest.py
+# tests/conftest.py
 pytest_plugins = ["sincpro_framework.desktop.delivery.plugin"]
 
 # tests/desktop/test_sales.py
