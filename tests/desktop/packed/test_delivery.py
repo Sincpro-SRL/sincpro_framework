@@ -15,12 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework.desktop.adapters.local_server import free_port
+from sincpro_framework.desktop.core.adapters.local_server import free_port
 from sincpro_framework.desktop.delivery.adapters.installed_copy import installed_copy
 from sincpro_framework.desktop.delivery.adapters.open_window import (
     DRIVEN_ON,
     SCREENS_ARE_OPEN,
-    started,
 )
 from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
 from sincpro_framework.desktop.delivery.adapters.packed_backend import (
@@ -29,6 +28,7 @@ from sincpro_framework.desktop.delivery.adapters.packed_backend import (
 )
 from sincpro_framework.desktop.delivery.adapters.project_files import read_project
 from sincpro_framework.desktop.delivery.adapters.window import SIGNING_KEY
+from sincpro_framework.desktop.delivery.infrastructure.open_program import OpenProgram
 
 from .installed_shop import InstalledShop, until
 from .versions import copy_of_the_shop, new_key, replace
@@ -106,7 +106,8 @@ def test_a_customer_gets_nothing_that_tests_or_builds(project_folder, built):
     modules = packed_modules(executable)
 
     assert (
-        "shop.sales" in modules and "sincpro_framework.desktop.entrypoint.packed" in modules
+        "shop.sales" in modules
+        and "sincpro_framework.desktop.core.entrypoint.packed" in modules
     )
     assert "shop.test_sales" not in modules
     assert [name for name in modules if name.startswith(tuple(LEFT_OUT))] == []
@@ -130,7 +131,7 @@ def test_no_program_of_the_machine_can_drive_the_window_of_a_customer(
     folder, port = tmp_path.resolve(), free_port()
     with installed_copy(project, package, folder) as program:
         shop = InstalledShop(program, folder / "data")
-        started(program, shop.data_folder, {"TAURI_WEBDRIVER_PORT": str(port)})
+        OpenProgram(program, shop.data_folder, {"TAURI_WEBDRIVER_PORT": str(port)})
         (shop.data_folder / "logs/window.log").touch()
         try:
             until(lambda: SCREENS_ARE_OPEN in shop.log(), "it is open")

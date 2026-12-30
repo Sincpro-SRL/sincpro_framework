@@ -49,7 +49,7 @@ def test_what_builds_and_tests_is_still_called_as_it_is_left_out():
     [
         ("sincpro_framework.desktop.delivery.plugin", True),
         ("sincpro_framework.test_environment", True),
-        ("sincpro_framework.desktop.entrypoint.packed", False),
+        ("sincpro_framework.desktop.core.entrypoint.packed", False),
         ("pytest", True),
         ("_pytest.fixtures", True),
         ("shop.sales", False),

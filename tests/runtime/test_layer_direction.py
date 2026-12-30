@@ -34,7 +34,7 @@ LAYERED = [
     "data_layer/orm/sqlalchemy",
     "data_layer/store",
     "ddd/criteria",
-    "desktop",
+    "desktop/core",
     "desktop/delivery",
     "entrypoints",
     "event_driven",

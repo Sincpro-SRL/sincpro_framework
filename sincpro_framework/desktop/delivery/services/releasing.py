@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from sincpro_framework.desktop.core.domain.settings import Channel
 from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
 from sincpro_framework.desktop.delivery.domain import exceptions
 from sincpro_framework.desktop.delivery.domain.built_package import BuiltPackage
 from sincpro_framework.desktop.delivery.domain.project import Project
 from sincpro_framework.desktop.delivery.infrastructure.checksums import checksum
-from sincpro_framework.desktop.domain.settings import Channel
 
 
 def _problems(package: BuiltPackage, folder: Path, allows_untested: bool) -> Iterator[str]:

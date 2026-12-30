@@ -1636,15 +1636,24 @@ export SINCPRO_FRAMEWORK_CONFIG_FILE=/path/to/your/config.yml
 The `Makefile` is the single entry point — CI calls the same targets you run locally.
 
 ```bash
-make test                 # the suite over 4 processes (WORKERS=8 for more) + coverage in the terminal + coverage.xml
-make test-on-services     # the same on PostgreSQL, Redis and Memcached, started with Docker: what CI runs
-make test-realworld       # the ledger cases over a populated database (tests/realworld/)
-make test-stress          # the same at 25 000 entries, timed; SINCPRO_REALWORLD_ENTRIES and DATABASE_URL apply
+make test                 # the unit tests over 4 processes (WORKERS=8 for more) + coverage in the terminal + coverage.xml
 make test-coverage        # the above + HTML report in htmlcov/
 make test-coverage-open   # the above + opens htmlcov/index.html in the browser
 make test_one t=tests/aio/test_async_bus.py   # a single file/test, verbose, no coverage
 make clean-coverage       # remove .coverage, coverage.xml and htmlcov/
 ```
+
+**A push runs the unit tests alone**: Python, in memory or on a SQLite file. The others run when somebody asks for
+them, here or in the workflow *Integration tests* of GitHub — "Run workflow", on the branch that is chosen:
+
+| Category | What it is | Here |
+|---|---|---|
+| `integration` | PostgreSQL, Redis and Memcached, started with Docker; services as processes; the newest pydantic | `make test-integration` |
+| `load` | 25 000 records, timed; `SINCPRO_REALWORLD_ENTRIES` and `DATABASE_URL` apply | `make test-load` |
+| `desktop` | The program of a customer: built, installed, updated and broken for real | `make test-desktop` |
+
+Which test is of which one is written in one table, [`tests/categories.py`](tests/categories.py). A test that starts
+a server or a process goes there.
 
 `make test` fails when total coverage drops below `COVERAGE_MIN` (85% by default), so a
 regression breaks the build instead of passing silently. CI measures it once, on Python 3.14.

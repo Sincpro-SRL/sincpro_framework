@@ -8,9 +8,9 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use crate::adapters::dialogs;
 use crate::domain::contract::{BackendState, Failure, OpenedData};
 use crate::domain::error::RuntimeError;
+use crate::domain::offer::Offer;
 use crate::domain::product::Product;
-use crate::services::updates::Offer;
-use crate::services::{backend, updates};
+use crate::services::{backend, replacement, updates};
 
 /// Everything the page shows.
 #[derive(Serialize)]
@@ -33,9 +33,9 @@ pub fn desktop_page_state(handle: AppHandle) -> PageState {
         product: package.name.clone(),
         version: package.version.to_string(),
         backend: backend::state(&handle),
-        installing: updates::installing(&handle),
-        can_install_again: updates::can_install_again(&handle),
-        previous: updates::previous(&handle),
+        installing: replacement::installing(&handle),
+        can_install_again: replacement::can_install_again(&handle),
+        previous: replacement::previous(&handle),
         update: updates::offer(&handle),
         looks_for_updates: handle.state::<Product>().updates.is_some(),
     }
@@ -77,7 +77,7 @@ pub async fn desktop_choose_backup(window: WebviewWindow) {
 /// When its package is not here, or it could not be installed.
 #[tauri::command(async)]
 pub fn desktop_install_again(handle: AppHandle) -> Result<(), RuntimeError> {
-    updates::install_again(&handle)
+    replacement::install_again(&handle)
 }
 
 /// Install the previous version, and open it.
@@ -86,5 +86,5 @@ pub fn desktop_install_again(handle: AppHandle) -> Result<(), RuntimeError> {
 /// When there is none, or it could not be installed.
 #[tauri::command(async)]
 pub fn desktop_go_back(handle: AppHandle) -> Result<(), RuntimeError> {
-    updates::go_back(&handle)
+    replacement::go_back(&handle)
 }

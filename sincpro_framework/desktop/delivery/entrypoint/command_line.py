@@ -17,15 +17,17 @@ import argparse
 import sys
 from pathlib import Path
 
+from sincpro_framework.desktop.core.domain.settings import Channel
+from sincpro_framework.desktop.core.entrypoint.running import add_run_options, run
+from sincpro_framework.desktop.core.infrastructure.system_folders import (
+    development_data_folder,
+)
 from sincpro_framework.desktop.delivery.adapters.project_files import read_project
 from sincpro_framework.desktop.delivery.domain.project import Project
 from sincpro_framework.desktop.delivery.services.building import build
 from sincpro_framework.desktop.delivery.services.checking import check
 from sincpro_framework.desktop.delivery.services.development import installation_of
 from sincpro_framework.desktop.delivery.services.releasing import release
-from sincpro_framework.desktop.domain.settings import Channel
-from sincpro_framework.desktop.entrypoint.running import add_run_options, run
-from sincpro_framework.desktop.infrastructure.system_folders import development_data_folder
 from sincpro_framework.exceptions import FrameworkError
 
 

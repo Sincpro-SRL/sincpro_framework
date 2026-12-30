@@ -3293,6 +3293,7 @@ dependencies = [
  "time",
  "uuid",
  "webkit2gtk",
+ "webview2-com",
  "zip 4.6.1",
 ]
 

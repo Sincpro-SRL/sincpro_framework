@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from sincpro_framework.desktop.core.domain.settings import Channel
 from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
 from sincpro_framework.desktop.delivery.adapters.project_files import read_project
 from sincpro_framework.desktop.delivery.adapters.signatures import key_number
@@ -13,7 +14,6 @@ from sincpro_framework.desktop.delivery.domain.built_package import BuiltPackage
 from sincpro_framework.desktop.delivery.domain.project import Project
 from sincpro_framework.desktop.delivery.infrastructure.checksums import checksum
 from sincpro_framework.desktop.delivery.services.releasing import release
-from sincpro_framework.desktop.domain.settings import Channel
 
 from .conftest import replace
 

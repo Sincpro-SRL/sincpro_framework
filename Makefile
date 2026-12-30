@@ -38,9 +38,10 @@ prepare-environment:
 install: add-gemfury-repo
 	poetry install
 
-# What a machine of the CI checks: the framework on one Python, or `desktop`, its desktop entrypoint on
-# one of the systems it is made for.
-CHECKS ?= framework
+# What is checked. `unit` is Python alone, and the CI runs it on every push. The other three run when
+# somebody asks for them, here or in the workflow *Integration tests*: `integration`, `load` and `desktop`.
+# Which test is of which one is in `tests/categories.py`.
+CHECKS ?= unit
 
 ifeq ($(CHECKS),desktop)
 init: prepare-desktop-environment install
@@ -116,6 +117,9 @@ format: format-python format-yaml
 
 ifeq ($(CHECKS),desktop)
 verify-format: lint-desktop
+else ifneq ($(CHECKS),unit)
+verify-format:
+	@echo "✔ It was checked on the push."
 else
 verify-format: format lint
 	@if ! git diff --quiet; then \
@@ -159,7 +163,7 @@ publish: configure-gemfury
 	poetry publish -r fury --build
 	poetry publish -u __token__ -p $(POETRY_PYPI_TOKEN)
 
-STRESS_ENTRIES ?= 25000
+LOAD_ENTRIES ?= 25000
 
 criteria-parity:
 	@poetry run python tests/ddd/criteria/test_criteria_parity.py
@@ -190,29 +194,27 @@ criteria-contract:
 public-names:
 	@poetry run python -m tests.core.test_public_names
 
-# The suite, each file on one of WORKERS processes. In CI it runs on real servers, so what only
-# PostgreSQL or Memcached does is tested and not skipped.
+test: test-$(CHECKS)
+
+# The unit tests, each file on one of WORKERS processes.
 WORKERS ?= 4
 
 # CI measures coverage once, from Python 3.14 on: before it, measuring branches doubles the time of
 # the suite, and every Python runs the same tests.
 MEASURES_COVERAGE = True
-
-ifeq ($(CHECKS),desktop)
-test: test-desktop
-else ifdef CI
+ifdef CI
 MEASURES_COVERAGE = $(shell poetry run python -c 'import sys; print(sys.version_info >= (3, 14))')
-test: test-on-services test-latest-pydantic
-else
-test: test-suite
 endif
 
-test-suite:
-	poetry run pytest tests -m "not realworld and not packed" --numprocesses=$(WORKERS) --dist=loadfile $(if $(filter True,$(MEASURES_COVERAGE)),$(COVERAGE_ARGS)) --durations=20 -rs
+test-unit:
+	poetry run pytest tests -m "not integration and not load and not desktop" --numprocesses=$(WORKERS) --dist=loadfile $(if $(filter True,$(MEASURES_COVERAGE)),$(COVERAGE_ARGS)) --durations=20 -rs
 
-# The suite on what a service is deployed with: PostgreSQL, Redis, Memcached and the TypeScript
-# compiler. Docker chooses the ports and the names: two checkouts of one machine run it at once.
-test-on-services:
+test-integration: test-on-servers test-latest-pydantic
+
+# The unit tests once more and the ones of integration, on what a service is deployed with: PostgreSQL,
+# Redis, Memcached and the TypeScript compiler. Docker chooses the ports and the names: two checkouts of
+# one machine run it at once.
+test-on-servers:
 	@npm install --silent --no-save --no-package-lock --prefix .typescript typescript@5.9.3
 	@set -e; \
 	trap 'docker stop $$redis $$memcached $$postgres > /dev/null' EXIT; \
@@ -226,13 +228,12 @@ test-on-services:
 	SINCPRO_TEST_MEMCACHED=$$(docker port $$memcached 11211) \
 	SINCPRO_POSTGRES_URL=postgresql+psycopg://postgres:test@$$(docker port $$postgres 5432)/postgres \
 	SINCPRO_TYPESCRIPT_COMPILER=$(CURDIR)/.typescript/node_modules/.bin/tsc \
-	$(MAKE) --no-print-directory test-suite
+	poetry run pytest tests -m "not load and not desktop" --numprocesses=$(WORKERS) --dist=loadfile --durations=20 -rs
 
-# The suite once more on the newest pydantic 2, installed apart over the lock (`--upgrade` replaces
-# what an earlier run left there): a pydantic release that breaks the framework fails here before
-# the lock moves to it. pydantic 2.14 broke EntityCollection[X] for months while the lock still
-# said 2.13 and the CI never saw it (#452). A lock already on the newest one has nothing more to
-# run: the suite above was on it. Run in CI by `make test`; locally, on demand.
+# The unit tests on the newest pydantic 2, installed apart over the lock (`--upgrade` replaces what an
+# earlier run left there): a pydantic release that breaks the framework fails here before the lock moves
+# to it. pydantic 2.14 broke EntityCollection[X] for months while the lock still said 2.13 (#452). A lock
+# already on the newest one has nothing more to run.
 test-latest-pydantic:
 	@poetry run python -m pip install --quiet --disable-pip-version-check --target .latest-pydantic --upgrade "pydantic>=2,<3"
 	@locked=$$(poetry run python -c 'import pydantic; print(pydantic.VERSION)'); \
@@ -241,8 +242,11 @@ test-latest-pydantic:
 		echo "🧪 The lock is on the newest pydantic, $$latest"; \
 	else \
 		echo "🧪 Suite on pydantic $$latest"; \
-		PYTHONPATH=.latest-pydantic poetry run pytest tests -m "not realworld and not packed" --numprocesses=$(WORKERS) --dist=loadfile -q -p no:cacheprovider; \
+		PYTHONPATH=.latest-pydantic poetry run pytest tests -m "not integration and not load and not desktop" --numprocesses=$(WORKERS) --dist=loadfile -q -p no:cacheprovider; \
 	fi
+
+test-load:
+	SINCPRO_REALWORLD_ENTRIES=$(LOAD_ENTRIES) poetry run pytest tests -m load -p no:cacheprovider
 
 # The desktop entrypoint on the system this runs on: its Python, its runtime in Rust, and three versions
 # of an example shop built, installed, sold in, updated and broken for real. It opens windows, one at a
@@ -266,18 +270,10 @@ lint-desktop:
 test-desktop: export SINCPRO_DESKTOP_EVERY_CUT = 1
 test-desktop:
 	cargo test --locked --lib --manifest-path $(DESKTOP_RUNTIME)
-	poetry run pytest tests/desktop -m "not packed" --numprocesses=$(WORKERS) --dist=loadfile -rs
-	$(DESKTOP_SCREEN) poetry run pytest tests/desktop -m packed --verbose --override-ini=faulthandler_timeout=1200 --durations=10 -rs
+	poetry run pytest tests/desktop --ignore=tests/desktop/packed --numprocesses=$(WORKERS) --dist=loadfile -rs
+	$(DESKTOP_SCREEN) poetry run pytest tests/desktop/packed --verbose --override-ini=faulthandler_timeout=1200 --durations=10 -rs
 
-test-realworld:
-	poetry run pytest tests/realworld -m "realworld and not stress" -p no:cacheprovider
-
-test-stress:
-	SINCPRO_REALWORLD_ENTRIES=$(STRESS_ENTRIES) poetry run pytest tests/realworld -m stress -p no:cacheprovider
-
-test-all: test test-realworld
-
-test-coverage: test
+test-coverage: test-unit
 	poetry run coverage html
 	@echo "HTML coverage report: htmlcov/index.html"
 
@@ -297,5 +293,5 @@ test_one:
 clean-coverage:
 	rm -rf htmlcov coverage.xml .coverage .coverage.*
 
-.PHONY: install start clean criteria-parity criteria-contract public-names test test-suite test-on-services test-latest-pydantic prepare-desktop-environment lint-desktop test-desktop test-realworld test-stress test-all test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
+.PHONY: install start clean criteria-parity criteria-contract public-names test test-unit test-integration test-on-servers test-latest-pydantic test-load prepare-desktop-environment lint-desktop test-desktop test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
 	docs docs-init docs-view check-openwiki skills-install skills-update skills-validate

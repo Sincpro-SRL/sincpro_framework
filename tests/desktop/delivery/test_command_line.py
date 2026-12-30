@@ -7,14 +7,14 @@ import sys
 import httpx
 import pytest
 
-from sincpro_framework.desktop.delivery.entrypoint import command_line
-from sincpro_framework.desktop.delivery.entrypoint.command_line import main
-from sincpro_framework.desktop.delivery.services import testing
-from sincpro_framework.desktop.infrastructure.installation_variables import DATA_FOLDER
-from sincpro_framework.desktop.infrastructure.system_folders import (
+from sincpro_framework.desktop.core.infrastructure.installation_variables import DATA_FOLDER
+from sincpro_framework.desktop.core.infrastructure.system_folders import (
     development_data_folder,
     system_data_folder,
 )
+from sincpro_framework.desktop.delivery.entrypoint import command_line
+from sincpro_framework.desktop.delivery.entrypoint.command_line import main
+from sincpro_framework.desktop.delivery.services import testing
 
 from .conftest import replace
 

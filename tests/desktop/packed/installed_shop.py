@@ -16,8 +16,9 @@ from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 
-from sincpro_framework.desktop.delivery.adapters.open_window import OpenWindow, home_beside
+from sincpro_framework.desktop.delivery.adapters.open_window import OpenWindow
 from sincpro_framework.desktop.delivery.domain.tested_program import TestedProgram
+from sincpro_framework.desktop.delivery.infrastructure.open_program import home_beside
 
 OF_THE_SHOP = re.compile(r"(^|[/\\\\])(example-shop|example-shop-backend|scale)(\.exe)?$")
 """The executables of the example, by their name or with their folder. Only one of them is installed
@@ -124,9 +125,9 @@ class InstalledShop(OpenWindow):
     def opened_again(self, version: str) -> WebDriver:
         """The program replaced itself and opened again, in a process nobody here started — on
         Windows, its installer did —: wait for it and drive it."""
-        if self._process is not None:
-            self._process.wait(120)
-        self._process = self._driver = None
+        if self._program is not None:
+            self._program.process.wait(120)
+        self._program = self._driver = None
 
         def is_open() -> bool:
             _, installed, after = self.log().rpartition(f"{version} is installed")
@@ -152,7 +153,7 @@ class InstalledShop(OpenWindow):
             with suppress(OSError):  # it was ending already, after the one it belongs to
                 os.kill(number, AT_ONCE)
         until(lambda: not self.is_running, "nothing of the program runs")
-        self._process = self._driver = None
+        self._program = self._driver = None
 
     @property
     def is_running(self) -> bool:

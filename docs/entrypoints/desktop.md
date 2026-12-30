@@ -77,6 +77,14 @@ It never touches the database. Python never replaces the program.
 | Making the backups and restoring one | | ✔ |
 | The loops, and the programs in other languages | | ✔ |
 
+In `sincpro_framework/desktop/` they are three parts, each with the layers of the framework:
+
+| Part | What it is | Who has it |
+|---|---|---|
+| `core/` | Python: the backend, with its data, its backups and its API | The customer |
+| `runtime/` | Rust: the window, which opens, closes and updates the program | The customer |
+| `delivery/` | Python: what checks, builds, tests and releases the program | Our machines alone |
+
 **There is one start.** The first opening, an ordinary morning and the opening after an update are the
 same steps; on an ordinary morning there is nothing to migrate.
 

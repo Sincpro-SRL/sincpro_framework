@@ -47,6 +47,9 @@ webkit2gtk = "3" # the one of the window
 [target.'cfg(target_os = "macos")'.dependencies]
 sys-locale = "0.3"
 
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39" # the one of the window
+
 [profile.release]
 codegen-units = 16
 opt-level = 1 # it opens a window and waits: what takes time is not here
@@ -54,7 +57,7 @@ strip = true
 
 [lints.rust]
 missing_docs = "warn"
-unsafe_code = "forbid"
+unsafe_code = "deny" # but what is asked of WebView2, in `infrastructure/web_view.rs`
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

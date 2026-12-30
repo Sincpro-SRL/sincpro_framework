@@ -1,9 +1,7 @@
-"""The same questions at the stress volume, timed. `make test-stress` runs this alone with
+"""The same questions at volume, timed. `make test-load` runs this alone with
 `SINCPRO_REALWORLD_ENTRIES=25000`; the assertions are about correctness, the timings go to
 the summary at the end of the run so a regression is a number and not an impression.
 """
-
-import pytest
 
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.ddd.criteria import (
@@ -25,8 +23,6 @@ from .ledger import Account, Line, Lines
 from .population import POPULATION, Census
 from .test_async_api import post_all
 from .test_reporting import FOUR_LEVELS, leaves
-
-pytestmark = pytest.mark.stress
 
 POSTINGS = 100
 

@@ -46,7 +46,8 @@ def desktop(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
     given = os.environ.get(TESTED_PROGRAM)
     if given is None:
         pytest.skip("it needs the packed program: python -m sincpro_framework.desktop test")
-    from sincpro_framework.desktop.delivery.adapters.open_window import OpenWindow, logs_of
+    from sincpro_framework.desktop.delivery.adapters.open_window import OpenWindow
+    from sincpro_framework.desktop.delivery.infrastructure.open_program import logs_of
 
     window = OpenWindow(TestedProgram.model_validate_json(given), tmp_path / "data")
     yield window

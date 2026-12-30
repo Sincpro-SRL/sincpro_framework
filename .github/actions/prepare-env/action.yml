@@ -3,7 +3,7 @@ description: "Install OS packages and dependencies"
 
 inputs:
   environment:
-    description: "Python versions to setup, or `desktop` to check the desktop entrypoint on this system"
+    description: "Python version to check on; or `integration`, `load` or `desktop`, when somebody asks for those tests"
     required: true
 
 runs:
@@ -12,7 +12,12 @@ runs:
     - name: Setup Python
       uses: actions/setup-python@v4
       with:
-        python-version: ${{ inputs.environment == 'desktop' && '3.14' || inputs.environment }}
+        python-version: ${{ startsWith(inputs.environment, '3.') && inputs.environment || '3.14' }}
+
+    - name: Say which tests were asked for
+      if: "!startsWith(inputs.environment, '3.')"
+      run: echo "CHECKS=${{ inputs.environment }}" >> "$GITHUB_ENV"
+      shell: bash
 
     - name: Setup Node.js
       if: inputs.environment == 'desktop'
@@ -21,11 +26,9 @@ runs:
         node-version: "22"
 
     # One folder for everything Cargo compiles: the runtime alone, and the windows of the example.
-    - name: Check the desktop entrypoint
+    - name: Say where Cargo compiles
       if: inputs.environment == 'desktop'
-      run: |
-        echo "CHECKS=desktop" >> "$GITHUB_ENV"
-        echo "CARGO_TARGET_DIR=${{ github.workspace }}/sincpro_framework/desktop/runtime/target" >> "$GITHUB_ENV"
+      run: echo "CARGO_TARGET_DIR=${{ github.workspace }}/sincpro_framework/desktop/runtime/target" >> "$GITHUB_ENV"
       shell: bash
 
     - name: Setup Rust toolchain

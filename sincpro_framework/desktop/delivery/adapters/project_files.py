@@ -5,11 +5,11 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from sincpro_framework.desktop.core.domain.installation import MANIFEST
+from sincpro_framework.desktop.core.domain.version import ProgramVersion
 from sincpro_framework.desktop.delivery.domain import exceptions
 from sincpro_framework.desktop.delivery.domain.manifest import Manifest
 from sincpro_framework.desktop.delivery.domain.project import Project
-from sincpro_framework.desktop.domain.installation import MANIFEST
-from sincpro_framework.desktop.domain.version import ProgramVersion
 from sincpro_framework.settings import build_config_obj
 
 

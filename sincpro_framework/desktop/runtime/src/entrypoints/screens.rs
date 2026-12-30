@@ -10,10 +10,10 @@ use crate::adapters::dialogs;
 use crate::domain::contract::{BackendState, Channel};
 use crate::domain::error::RuntimeError;
 use crate::domain::installation::Installation;
+use crate::domain::offer::Offer;
 use crate::domain::releases::Release;
 use crate::infrastructure::log::Log;
-use crate::services::updates::Offer;
-use crate::services::{backend, report, updates};
+use crate::services::{backend, replacement, report, updates};
 
 /// The object the pages of the backend find in their window.
 pub const SCREENS_API: &str = include_str!("screens.js");
@@ -64,7 +64,7 @@ pub async fn desktop_download(handle: AppHandle) -> Result<(), RuntimeError> {
 /// When none is downloaded.
 #[tauri::command]
 pub fn desktop_install_on_close(handle: AppHandle) -> Result<(), RuntimeError> {
-    updates::install_on_close(&handle)
+    replacement::install_on_close(&handle)
 }
 
 /// Close, install the downloaded version, and open it.
@@ -73,7 +73,7 @@ pub fn desktop_install_on_close(handle: AppHandle) -> Result<(), RuntimeError> {
 /// When none is downloaded, or it could not be installed.
 #[tauri::command(async)]
 pub fn desktop_install_now(handle: AppHandle) -> Result<(), RuntimeError> {
-    updates::install_now(&handle)
+    replacement::install_now(&handle)
 }
 
 /// Save the logs, the version and the system in the person's downloads; answers where.

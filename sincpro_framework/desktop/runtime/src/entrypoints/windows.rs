@@ -11,6 +11,8 @@ use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBui
 use crate::domain::installation::Installation;
 use crate::entrypoints::screens::SCREENS_API;
 use crate::infrastructure::log::Log;
+#[cfg(any(windows, target_os = "linux"))]
+use crate::infrastructure::web_view;
 use crate::infrastructure::whole_files::free_path;
 use crate::services::screens::{self, WINDOW};
 use crate::services::windows;
@@ -45,19 +47,6 @@ fn tell_its_name(window: &WebviewWindow) {
     if let Err(error) = window.eval(name) {
         window.state::<Log>().say(&format!("a window will neither print nor close: {error}"));
     }
-}
-
-/// On Linux a page opens a window only when a person clicks, unless it is told otherwise. The one the
-/// customer sees opens by itself each morning.
-#[cfg(target_os = "linux")]
-fn let_its_page_open_others(window: &WebviewWindow) -> tauri::Result<()> {
-    use webkit2gtk::{SettingsExt, WebViewExt};
-
-    window.with_webview(|webview| {
-        if let Some(settings) = webview.inner().settings() {
-            settings.set_javascript_can_open_windows_automatically(true);
-        }
-    })
 }
 
 /// Where the person left it the last time.
@@ -97,6 +86,10 @@ fn open_another(
         Ok(window) => {
             tell_its_name(&window); // one that its opener writes never loads
             put_where_it_was(&window);
+            #[cfg(windows)]
+            if let Err(error) = web_view::close_with_its_page(&window) {
+                handle.state::<Log>().say(&format!("a window may stay empty: {error}"));
+            }
             NewWindowResponse::Create { window }
         }
         Err(error) => {
@@ -155,6 +148,6 @@ pub fn open_the_first(handle: &AppHandle, installation: &Installation) -> tauri:
         .build()?;
     put_where_it_was(&window);
     #[cfg(target_os = "linux")]
-    let_its_page_open_others(&window)?;
+    web_view::let_its_page_open_others(&window)?;
     Ok(())
 }

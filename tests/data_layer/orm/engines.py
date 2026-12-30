@@ -1,6 +1,6 @@
 """The engines a suite runs on: SQLite always, and a Postgres when one is given.
 
-    make test-on-services        # the whole suite, on servers Docker starts for it
+    make test-integration        # the whole suite, on servers Docker starts for it
     SINCPRO_POSTGRES_URL=postgresql+psycopg://postgres:test@localhost:55432/fw make test
 
 The suites that depend on what the engine does — isolation, locks, its error codes, a foreign

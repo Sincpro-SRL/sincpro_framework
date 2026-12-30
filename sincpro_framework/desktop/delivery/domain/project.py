@@ -4,8 +4,8 @@ import re
 import unicodedata
 from pathlib import Path
 
+from sincpro_framework.desktop.core.domain.installation import ProgramFacts
 from sincpro_framework.desktop.delivery.domain.manifest import Manifest
-from sincpro_framework.desktop.domain.installation import ProgramFacts
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
