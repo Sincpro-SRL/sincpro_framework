@@ -1,6 +1,6 @@
-"""What the installer of Windows does by itself, opened by hand over the program there is, and what its
-uninstaller leaves. On the other systems a person replaces or deletes the program's own file, and
-nothing of ours runs."""
+"""What only Windows has: an installer that a person opens by hand over the program there is, and an
+uninstaller — on the other systems they replace or delete the program's own file, and nothing of ours
+runs —; and what it does not bring."""
 
 import subprocess
 import sys
@@ -9,7 +9,7 @@ import pytest
 
 from .installed_shop import InstalledShop, until
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows has an installer")
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="it is of Windows")
 
 
 def uninstall(installed: InstalledShop, *options: str) -> None:
@@ -18,6 +18,27 @@ def uninstall(installed: InstalledShop, *options: str) -> None:
     folder = installed.tested.window.parent
     command = [f'"{folder / "uninstall.exe"}"', "/S", *options, f"_?={folder}"]
     subprocess.run(" ".join(command), check=True)
+
+
+def test_the_data_is_in_the_folder_of_a_person_with_an_accent(install):
+    """The other tests have it where Windows says, and on the machine of a CI that is in English."""
+    installed = install("3.5.0")
+    theirs = InstalledShop(
+        installed.tested.window, installed.program_folder.with_name("Años de José")
+    )
+    theirs.open()
+    theirs.sell(times=2)
+    theirs.close()
+
+    theirs.open()
+    until(lambda: theirs.text("count") == "2", "the sales are there")
+
+
+def test_the_program_brings_the_time_zones(install):
+    """Python asks the system for them, and Windows has its own with other names."""
+    zones = install("3.5.0").program_folder / "backend/_internal/tzdata/zoneinfo"
+
+    assert (zones / "America/La_Paz").is_file()
 
 
 def test_the_installer_of_a_memory_stick_updates_an_open_program(shop, install):

@@ -150,10 +150,12 @@ def shop(built_shop: Shop) -> Iterator[Shop]:
 def install(shop: Shop, tmp_path: Path) -> Iterator[Callable[[str], InstalledShop]]:
     """Install a version as a person does: `install("3.5.0")`, over the same data each time.
 
-    On Windows the data is where the program looks for it when nobody says another place: its
-    installer opens the new version as a person does, who sets no variables.
+    Their folder has an accent and a space, as their name. On Windows the data is where the program
+    looks for it when nobody says another place: its installer opens the new version as a person does,
+    who sets no variables.
     """
-    folder = tmp_path.resolve()
+    folder = tmp_path.resolve() / "José Peña"
+    folder.mkdir()
     data = folder / "data"
     if sys.platform == "win32":
         data = system_data_folder(f"{shop.project.manifest.identifier}.webdriver")
