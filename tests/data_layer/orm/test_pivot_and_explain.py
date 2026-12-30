@@ -19,7 +19,9 @@ from sincpro_framework.ddd.criteria import (
     Specification,
 )
 
+from .engines import fresh
 from .models import ROW_COUNT, Things
+from .test_both_stores_answer_the_same import Priority, Ticket, support
 
 
 def test_a_pivot_crosses_two_axes_and_folds_the_cells(store: Repository, things, queries_run):
@@ -77,6 +79,20 @@ def test_a_pivot_cuts_a_date_on_either_axis(store: Repository):
 
     assert matrix.columns and all(len(one) == 1 and one[0] for one in matrix.columns)
     assert matrix.columns == sorted(matrix.columns)
+
+
+def test_an_axis_of_choices_comes_as_they_are_declared(engine_url):
+    store = Repository(fresh(engine_url, support.metadata))
+    for at, priority in enumerate([None, *reversed(Priority)]):
+        store.save(Ticket(id=f"t{at}", priority=priority, visits=at))
+
+    matrix = store.pivot(
+        Ticket, rows=["priority"], columns=["priority"], n=("count", "visits")
+    )
+
+    declared = [["low"], ["high"], ["urgent"], [None]]
+    assert matrix.rows == declared
+    assert matrix.columns == declared
 
 
 def test_a_pivot_needs_both_axes_and_a_fold_it_knows(store: Repository):

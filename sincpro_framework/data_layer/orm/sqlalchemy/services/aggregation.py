@@ -509,6 +509,7 @@ def filled_levels(
                 grouping,
                 level,
                 lambda row, at=how_deep: (row[at - 1], dict(zip(numbers, row[at:]))),
+                field.choices,
             )
         )
     return completed
@@ -668,8 +669,8 @@ def pivot_cells(
     session: Session,
     joins: Joins,
     clause: Any,
-    row_columns: list[Any],
-    column_columns: list[Any],
+    row_columns: list[GroupingColumn],
+    column_columns: list[GroupingColumn],
     folded: list[Any],
     measures: dict[str, str],
 ) -> list[PivotCell]:
@@ -681,16 +682,18 @@ def pivot_cells(
         no rows, no columns
             ->  [PivotCell(row=[], column=[], count=6, measures={"debit": 550})]
 
-    The cells come ordered by the row axes, then the column axes, an axis with no value last.
-    `joins` adds what the axes' paths need to the statement over the model.
+    The cells come ordered by the row axes, then the column axes, each by its value as groups are
+    — a choice where it is declared —, an axis with no value last. `joins` adds what the axes'
+    paths need to the statement over the model.
     """
-    keys = [*row_columns, *column_columns]
+    columns = [*row_columns, *column_columns]
+    keys = [column.key for column in columns]
     statement = joins.joined(select(*keys, func.count(), *folded).select_from(joins.model))
     if clause is not None:
         statement = statement.where(clause)
     if keys:
         statement = statement.group_by(*keys).order_by(
-            *(key.asc().nulls_last() for key in keys)
+            *(one.asc().nulls_last() for column in columns for one in column.by_value)
         )
     return [
         PivotCell(

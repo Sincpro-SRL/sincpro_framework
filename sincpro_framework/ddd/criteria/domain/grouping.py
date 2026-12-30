@@ -298,9 +298,11 @@ class Grouping(Strict):
     """How the groups of each level come back: by a level's field, by a name in `measures` or
     by `count`. A level's field orders that level's groups and leaves the levels above it as
     they were. The groups' own value always breaks what is left tied — ascending — so a page of
-    groups is the same page every time it is asked. A group with no number — a sum over rows that
-    hold none — comes first ascending and last descending. It orders the GROUPS; `Criteria.order`
-    orders the rows, and with a page asked for it decides which rows each group shows first."""
+    groups is the same page every time it is asked. A field with choices places its groups in the
+    order it declares them, not by the letters of what is stored. A group with no number — a sum
+    over rows that hold none — comes first ascending and last descending. It orders the GROUPS;
+    `Criteria.order` orders the rows, and with a page asked for it decides which rows each group
+    shows first."""
 
     pagination: Pagination | None = None
     """How many groups of the FIRST level come back, and from where. `None`, the default, is

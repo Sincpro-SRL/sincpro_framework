@@ -162,6 +162,33 @@ def store(request):
 # ------------------------------------------------------------------ the differences, by name
 
 
+def test_the_values_of_a_choice_come_as_they_are_declared(store):
+    """Low, high, urgent: how much each one matters, and not their letters."""
+    kept = [None, Priority.HIGH, Priority.URGENT, Priority.LOW]
+    holding(store, [{"id": f"t{at}", "priority": one} for at, one in enumerate(kept)])
+
+    groups = store.group_by_levels(Ticket, Criteria(grouping=BY_PRIORITY))
+
+    declared = ["low", "high", "urgent", None]
+    assert [one.value for one in groups] == declared
+    assert store.distinct(Ticket, "priority") == declared
+    assert [one["priority"] for one in store.group_by(Ticket, ["priority"])] == declared
+
+
+def test_the_choices_nobody_has_take_their_place_among_the_others(store):
+    holding(store, [{"id": "t0", "priority": Priority.URGENT}, {"id": "t1"}])
+    every_one = Grouping(group_by=(GroupingLevel(field="priority", fill=True),))
+
+    groups = store.group_by_levels(Ticket, Criteria(grouping=every_one))
+
+    assert [(one.value, one.count) for one in groups] == [
+        ("low", 0),
+        ("high", 0),
+        ("urgent", 1),
+        (None, 1),
+    ]
+
+
 def test_a_page_ordered_by_a_boolean_goes_on_to_the_next(store):
     holding(
         store, [{"id": f"t{at}", "settled": [True, False, None][at % 3]} for at in range(9)]

@@ -255,19 +255,21 @@ def in_order[Group](
     grouping: Grouping,
     level: GroupingLevel,
     read: Callable[[Group], tuple[Any, Mapping[str, Any]]],
+    choices: Sequence[Any] = (),
 ) -> list[Group]:
     """The groups of one level in the grouping's order. `read` answers a group's own value and its
-    numbers: `count`, and each measure by name.
+    numbers: `count`, and each measure by name. `choices` are the ones its field declares.
 
         nothing asked               ->  by its own value: 2026-01, 2026-02, 2026-03
+        nothing asked, choices      ->  open, paid, cancelled, as declared
         order "-total"              ->  99, 10, and a group with no total last
         order "total"               ->  a group with no total, 10, 99
         order "-total", one filled  ->  99, 10, no total, the filled one
         order "-month", one filled  ->  2026-03, 2026-02 (filled), 2026-01
 
-    1. By its own value — numbers as numbers, text as text, nothing last; values that cannot be
-       compared with each other fall back to their text. It is the order when none is asked, and
-       what breaks a tie when one is.
+    1. By its own value — a choice where it is declared, any other after them; numbers as
+       numbers, text as text, nothing last; values that cannot be compared with each other fall
+       back to their text. It is the order when none is asked, and what breaks a tie when one is.
     2. One stable sort per key of the grouping's order, from the last to the first, so the first
        one wins: `count` or a measure, no number placed as a row's NULL is (first ascending, last
        descending); or its own value, by the place step 1 gave it. A key that names another level
@@ -276,10 +278,18 @@ def in_order[Group](
     ones that have rows: they have no number to be placed by.
     """
     entries = [(group, *read(group)) for group in groups]
+    declared = {choice: position for position, choice in enumerate(choices)}
+
+    def among_choices(value: Any) -> tuple[bool, int]:
+        """Nothing goes last, and a choice where it is declared."""
+        return value is None, declared.get(value, len(declared)) if declared else 0
+
     try:
-        entries.sort(key=lambda one: (one[1] is None, 0 if one[1] is None else one[1]))
+        entries.sort(
+            key=lambda one: (*among_choices(one[1]), 0 if one[1] is None else one[1])
+        )
     except TypeError:
-        entries.sort(key=lambda one: (one[1] is None, str(one[1])))
+        entries.sort(key=lambda one: (*among_choices(one[1]), str(one[1])))
     place = {id(entry): position for position, entry in enumerate(entries)}
     folded = {GROUP_COUNT, *grouping.measures}
     applied = [

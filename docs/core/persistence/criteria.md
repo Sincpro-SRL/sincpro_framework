@@ -225,6 +225,11 @@ of time) or a `part` (every March, whatever the year) is cut on the same clock. 
 everywhere: no clock moves it, nor a text that starts with one (`2026-12-01`). A field that holds no date
 cannot be cut, and is refused; so is a text, when one of the records asked for holds no date in it.
 
+**The groups of a choice come as its enum declares them** — `open`, `paid`, `cancelled` —, and not by
+the letters of what is stored: whoever reads them follows a process, not the alphabet. A stored value
+that is no choice any more goes after them and the empty group last. The same holds for `distinct` and
+the axes of a `pivot`; `order` still places rows by the stored value.
+
 **A group opens on the records it counts.** Each carries its own `criteria`, the question's narrowed to
 its value or its range of time — to the days it is written with, for a text that writes a date: a screen
 sends it back as it came to list them. A `part` is the exception — "every March" is no range — and says so

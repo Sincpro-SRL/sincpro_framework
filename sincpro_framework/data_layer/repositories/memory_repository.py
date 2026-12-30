@@ -965,7 +965,8 @@ class MemoryRepository(
         self, target: type, field: str, criteria: Criteria | None = None
     ) -> list[Any]:
         """The values that field takes across the matches, each once, in the order the groups of
-        that field come in: numbers as numbers, text as text, `None` last.
+        that field come in: a choice where it is declared, numbers as numbers, text as text,
+        `None` last.
 
             repository.distinct(Account, "kind")  ->  ["asset", "liability", None]
             repository.distinct(Line, "days")     ->  [2, 9, 10]
@@ -977,7 +978,10 @@ class MemoryRepository(
             found = [one for at, one in enumerate(values) if one not in values[:at]]
         level = GroupingLevel(field=field)
         grouping = Grouping(group_by=(level,))
-        return Aggregation.in_order(found, grouping, level, lambda value: (value, {}))
+        choices = self.definition(model_and_collection(target)[0]).field(field).choices
+        return Aggregation.in_order(
+            found, grouping, level, lambda value: (value, {}), choices
+        )
 
     def measures(
         self, target: type, criteria: Criteria | None = None, **measures: Any
