@@ -5,12 +5,15 @@ it."""
 import json
 import sqlite3
 from pathlib import Path
+from threading import Timer
 
 import pytest
 
+from sincpro_framework.desktop.adapters.database_copies import DatabaseCopies
 from sincpro_framework.desktop.domain import exceptions
 from sincpro_framework.desktop.domain.contract import FailureCode, Preparing
 from sincpro_framework.desktop.domain.folders import DesktopFolders
+from sincpro_framework.desktop.infrastructure.whole_files import write_whole
 from sincpro_framework.desktop.services.data_preparation import DataPreparation
 from tests.desktop.shop import SALES, ShopRelease, content, sales_of, sell
 
@@ -196,6 +199,32 @@ def test_the_last_three_copies_are_there_and_what_was_set_aside_always(installat
         "main_of_3.8.0_before_4.1.0.sqlite3",
     ]
     assert len(installation.copies("_set_aside_")) == 2
+
+
+def test_an_old_copy_that_somebody_has_open_stops_nothing(installation):
+    """Windows deletes no file that another program reads: a backup, or a person who looks at it."""
+    installation.open("3.5.0")
+    installation.open("3.6.0")
+    [copy] = installation.copies()
+    copies = DatabaseCopies(DesktopFolders(data=installation.data))
+
+    with (installation.data / "copies" / copy).open("rb"):
+        copies.remove_old(retained=0)
+    copies.remove_old(retained=0)
+
+    assert installation.copies() == []
+
+
+def test_a_file_that_an_antivirus_reads_is_replaced_once_it_ends(tmp_path):
+    """It reads each one as soon as it is written, and Windows replaces none meanwhile."""
+    file = tmp_path / "installation.json"
+    write_whole(file, "first")
+    reading = file.open()
+    Timer(0.3, reading.close).start()
+
+    write_whole(file, "second")
+
+    assert file.read_text(encoding="utf-8") == "second"
 
 
 @pytest.mark.parametrize("version", ["3.5.0", "4.0.0"])

@@ -2,7 +2,31 @@
 
 import os
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
+
+TIME_TO_LET_GO = 5.0
+"""Seconds somebody else has to let a file go."""
+
+
+def once_nobody_has_it(change: Callable[[], object]) -> None:
+    """Give a file its name, or delete it, as soon as nobody else has it open.
+
+        once_nobody_has_it(lambda: part.replace(path))
+
+    Context: Windows refuses both while another program reads the file, and an antivirus reads each
+    one as soon as it is written.
+    """
+    limit = time.monotonic() + TIME_TO_LET_GO
+    while True:
+        try:
+            change()
+            return
+        except PermissionError:
+            if sys.platform != "win32" or time.monotonic() > limit:
+                raise
+        time.sleep(0.05)
 
 
 def write_whole(path: Path, text: str) -> None:
@@ -17,7 +41,7 @@ def write_whole(path: Path, text: str) -> None:
         writing.write(text)
         writing.flush()
         os.fsync(writing.fileno())
-    part.replace(path)
+    once_nobody_has_it(lambda: part.replace(path))
     # Windows opens no folder, and writes its names in order by itself.
     if sys.platform != "win32":
         folder = os.open(path.parent, os.O_RDONLY)

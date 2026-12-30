@@ -22,6 +22,7 @@ from sincpro_framework.desktop.domain.contract import Failed, FailureCode
 from sincpro_framework.desktop.domain.database_copy import UNKNOWN, DatabaseCopy
 from sincpro_framework.desktop.domain.folders import DATABASE, DesktopFolders
 from sincpro_framework.desktop.domain.version import ProgramVersion
+from sincpro_framework.desktop.infrastructure.whole_files import once_nobody_has_it
 from sincpro_framework.sincpro_logger import logger
 
 FAILURES = {
@@ -103,7 +104,7 @@ class DatabaseCopies:
                 raise exceptions.StartRefused(
                     Failed(code=FailureCode.DATA_IS_DAMAGED, message=message)
                 )
-            part.replace(self.folders.copies / copy)
+            once_nobody_has_it(lambda: part.replace(self.folders.copies / copy))
         finally:
             for file in parts:
                 file.unlink(missing_ok=True)
@@ -195,10 +196,14 @@ class DatabaseCopies:
         return max(opens, key=lambda copies: ProgramVersion.read(copies[0].of), default=[])
 
     def remove_old(self, retained: int) -> None:
-        """Only the last `retained` copies are left; what was set aside is no copy, and stays."""
+        """Only the last `retained` copies are left; what was set aside is no copy, and stays. One
+        that somebody has open is left for the next update."""
         for copies in list(self._made().values())[retained:]:
             for copy in copies:
-                (self.folders.copies / copy.file).unlink()
+                try:
+                    (self.folders.copies / copy.file).unlink()
+                except OSError as error:
+                    logger.warning(f"the old copy {copy.file} was not deleted: {error}")
 
     def write_ahead(self) -> None:
         """Every database in the mode in which a report is read while a sale is written. It is a

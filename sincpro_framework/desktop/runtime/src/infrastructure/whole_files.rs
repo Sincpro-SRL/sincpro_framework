@@ -3,6 +3,24 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const TIME_TO_LET_GO: Duration = Duration::from_secs(5);
+
+/// Give `part` the name of `path` as soon as nobody else has one of them open. Windows refuses it
+/// meanwhile, and an antivirus reads each file as soon as it is written.
+fn take_the_name(part: &Path, path: &Path) -> io::Result<()> {
+    let began = Instant::now();
+    loop {
+        match fs::rename(part, path) {
+            Err(_) if cfg!(windows) && began.elapsed() < TIME_TO_LET_GO => {
+                thread::sleep(Duration::from_millis(50));
+            }
+            ended => return ended,
+        }
+    }
+}
 
 /// Write `content` apart, on the disk for real, and give it its name in one step.
 ///
@@ -13,7 +31,7 @@ pub fn write_whole(path: &Path, content: &[u8]) -> io::Result<()> {
     let mut writing = File::create(&part)?;
     writing.write_all(content)?;
     writing.sync_all()?;
-    fs::rename(part, path)
+    take_the_name(&part, path)
 }
 
 /// Where a file called `name` can be written in `folder` over nothing: `sales (1).xlsx`, when there
@@ -49,5 +67,29 @@ mod tests {
         assert_eq!(free_path(&folder, "sales.xlsx"), folder.join("sales (2).xlsx"));
         assert_eq!(free_path(&folder, "receipt"), folder.join("receipt"));
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_an_antivirus_reads_is_replaced_once_it_ends() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::thread;
+        use std::time::Duration;
+
+        const ONLY_TO_READ: u32 = 1;
+        let file = std::env::temp_dir().join(format!("read{}", uuid::Uuid::new_v4()));
+        write_whole(&file, b"first").unwrap();
+        let mut options = fs::OpenOptions::new();
+        let read = options.read(true).share_mode(ONLY_TO_READ).open(&file).unwrap();
+        let reading = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            drop(read);
+        });
+
+        write_whole(&file, b"second").unwrap();
+
+        reading.join().unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"second");
+        fs::remove_file(file).unwrap();
     }
 }

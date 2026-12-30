@@ -6,7 +6,10 @@ from pydantic import ValidationError
 from sincpro_framework.desktop.domain.database_copy import UnfinishedUpdate
 from sincpro_framework.desktop.domain.folders import DesktopFolders
 from sincpro_framework.desktop.domain.installation import InstallationMemory
-from sincpro_framework.desktop.infrastructure.whole_files import write_whole
+from sincpro_framework.desktop.infrastructure.whole_files import (
+    once_nobody_has_it,
+    write_whole,
+)
 
 
 class InstallationRecords:
@@ -49,4 +52,4 @@ class InstallationRecords:
 
     def update_finished(self) -> None:
         """The data is ready, or back as it was."""
-        self._update.unlink(missing_ok=True)
+        once_nobody_has_it(lambda: self._update.unlink(missing_ok=True))
