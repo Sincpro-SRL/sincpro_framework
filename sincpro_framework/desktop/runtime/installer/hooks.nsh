@@ -6,7 +6,6 @@
 ; ones. The data is in another folder.
 
 !macro DeleteTheProgram
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   ; The backend ends after its window, and Windows deletes no file of a program that runs.
   StrCpy $R9 0
   ${Do}
@@ -27,10 +26,12 @@
 
 Var BeingInstalled
 
-; What was there is deleted only where this program is installed. A person may choose any folder for it,
-; and one with those names may be theirs.
+; A person who does not let their open program be closed ends the installation first, with nothing
+; touched. What was there is deleted only where this program is installed: a person may choose any
+; folder for it, and one with those names may be theirs.
 
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   FileOpen $BeingInstalled "$INSTDIR\being_installed" w
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
   ${OrIf} ${FileExists} "$INSTDIR\uninstall.exe"
@@ -58,6 +59,7 @@ Var BeingInstalled
       StrCpy $DeleteAppDataCheckboxState 0
     deletes_the_data:
   ${EndIf}
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   !insertmacro DeleteTheProgram
   Delete "$INSTDIR\being_installed"
 !macroend
