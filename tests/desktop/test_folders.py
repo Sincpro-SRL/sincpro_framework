@@ -42,10 +42,7 @@ def test_a_start_says_where_the_data_is(outside_of_a_start, monkeypatch, tmp_pat
     folders = desktop_folders()
 
     assert folders.data == tmp_path / "data"
-    assert (
-        folders.database("main.sqlite3")
-        == f"sqlite:///{(tmp_path / 'data/main.sqlite3').as_posix()}"
-    )
+    assert folders.database("main.sqlite3") == tmp_path / "data/main.sqlite3"
     assert "channel: stable" in folders.settings.read_text(encoding="utf-8")
 
 

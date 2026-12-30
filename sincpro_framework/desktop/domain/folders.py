@@ -17,6 +17,7 @@ class DesktopFolders(ImmutableDataTransferObject):
         main.sqlite3           a database of the project
         files/                 its photos and its documents
         installation.json      what the program remembers: its port, the version that opened the data
+        windows.json           where the person left each window
         updating.json          only while an update has not finished
         restoring_…/           only while a backup waits for the next start, which puts it here
         copies/                the databases as they were before the last updates, and what a backup
@@ -51,10 +52,8 @@ class DesktopFolders(ImmutableDataTransferObject):
         """What happened, in files that never pass a size."""
         return self.data / "logs"
 
-    def database(self, name: str) -> str:
-        """The address `Database` opens for a database of the project.
-
-            Database(desktop_folders().database("main.sqlite3"))
+    def database(self, name: str) -> Path:
+        """The file of a database of the project, that `DesktopDatabase(name)` opens.
 
         A name that ends any other way, or with a folder, is refused: it would not be copied before an
         update.
@@ -64,4 +63,4 @@ class DesktopFolders(ImmutableDataTransferObject):
                 f"the database {name!r} would not be copied before an update: its name has to "
                 f"end in {DATABASE}, and its place is the data folder itself"
             )
-        return f"sqlite:///{(self.data / name).as_posix()}"
+        return self.data / name

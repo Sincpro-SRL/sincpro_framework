@@ -1,6 +1,6 @@
 """Where a project asks what is on this machine, from any of its modules.
 
-    database = Database(desktop_folders().database("main.sqlite3"))
+    settings = build_config_obj(ShopSettings, str(desktop_folders().settings), "shop")
     printer = HttpClient("printer", desktop_program("printer_agent").address)
     desktop_backups().make()
 
@@ -42,7 +42,7 @@ def _manifest() -> tuple[Path, dict[str, Any]] | None:
 def desktop_folders() -> DesktopFolders:
     """The folders of this installation.
 
-        desktop_folders().database("main.sqlite3")   ->  "sqlite:////home/ana/…/main.sqlite3"
+        desktop_folders().settings   ->  /home/ana/.local/share/com.example.shop/desktop.yml
 
     1. The folder this start was given, which is ready.
     2. Outside of a start, the one somebody wrote in the environment, or else the one `run` uses

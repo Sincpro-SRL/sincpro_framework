@@ -45,7 +45,7 @@ class ShopRelease:
         )
         self.version = release
         self.folders = DesktopFolders(data=data)
-        self.database = Database(self.folders.database("main.sqlite3"))
+        self.database = Database(f"sqlite:///{self.folders.database('main.sqlite3')}")
         shop = ContextMigrations("shop", folder / release)
         shop.store("main", AlembicEngine(tables.metadata, self.database))
         self.migrations = Migrations([shop])

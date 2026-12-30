@@ -123,23 +123,6 @@ def _enforcing_foreign_keys(connection: Any, _record: Any) -> None:
     cursor.close()
 
 
-def _durable_commits(connection: Any, _record: Any) -> None:
-    """What was committed is on the disk, whatever the power does next: SQLite's own default, except
-    on macOS, where the disk itself has to be asked. Said on every new connection, because the
-    setting lives on it.
-
-    Context: asking takes some 4 ms for each commit, 12 in the mode a new file has. A database that
-    is used for real is in write-ahead mode; the one of a test is not, and does not pay for it. The
-    SQLite of macOS, which some Pythons use, asks for the order alone: a cut may take the last
-    commits, and never damages the file.
-    """
-    cursor = connection.cursor()
-    cursor.execute("PRAGMA synchronous=FULL")
-    if cursor.execute("PRAGMA journal_mode").fetchone() == ("wal",):
-        cursor.execute("PRAGMA fullfsync=ON")
-    cursor.close()
-
-
 def _folding_text(connection: Any, _record: Any) -> None:
     """SQLite has no `translate`, so the text read without case or accents is a function this
     connection is given: `fold`, the same one the in-memory evaluator uses — `NULL` for a `NULL`,
@@ -166,27 +149,13 @@ class _SqliteInstant(sqlite.DATETIME):
     carries another zone is written as UTC reads it, the same instant every other engine stores.
 
         2026-01-09T20:00-04:00    ->  "2026-01-10 00:00:00.000000", in a row and in a filter
-                                  ->  2026-01-10T00:00Z, read from a `DateTime(timezone=True)`
-                                  ->  2026-01-10T00:00, read from a `DateTime`
 
     Context: SQLAlchemy writes the clock it was given and leaves the offset out — 20:00, four
-    hours before —, and reads it with none: a screen takes that for the hour of its own clock.
-    """
+    hours before."""
 
     def bind_processor(self, dialect: Dialect) -> Any:
         written: Any = super().bind_processor(dialect)
         return lambda value: written(local_time(value, UTC))
-
-    def result_processor(self, dialect: Dialect, coltype: Any) -> Any:
-        read: Any = super().result_processor(dialect, coltype)
-        if not self.timezone:
-            return read
-
-        def with_its_zone(value: Any) -> Any:
-            moment = read(value)
-            return None if moment is None else moment.replace(tzinfo=UTC)
-
-        return with_its_zone
 
 
 ENGINES: "weakref.WeakSet[Engine]" = weakref.WeakSet()
@@ -249,9 +218,9 @@ class Database:
 
         1. The URL, the database's name from it, and the engine — registered among `ENGINES`
            and observed (statements logged, traced) under that name.
-        2. On SQLite, every new connection given the text and time functions it lacks and commits
-           that are on the disk — and its foreign keys turned on with `enforce_foreign_keys` —,
-           and an instant written as UTC reads it, and read with its zone.
+        2. On SQLite, every new connection given the text and time functions it lacks — and its
+           foreign keys turned on with `enforce_foreign_keys` —, and an instant written as UTC
+           reads it.
         3. The session factory: nothing expires on commit, autoflush on, in-place changes
            watched — first, so the next hooks see them as changes.
         4. Before each flush, in this order: the stamping, the change tracking, the preview
@@ -270,7 +239,6 @@ class Database:
         if enforce_foreign_keys and self.engine.dialect.name == "sqlite":
             event.listen(self.engine, "connect", _enforcing_foreign_keys)
         if self.engine.dialect.name == "sqlite":
-            event.listen(self.engine, "connect", _durable_commits)
             event.listen(self.engine, "connect", _folding_text)
             event.listen(self.engine, "connect", _local_time)
             dialect = self.engine.dialect

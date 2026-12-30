@@ -6,12 +6,7 @@ from sqlalchemy import Column, Integer
 from sqlalchemy.orm import registry
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.orm import (
-    Database,
-    Repository,
-    map_aggregates,
-    template_table,
-)
+from sincpro_framework.data_layer.orm import Repository, map_aggregates, template_table
 from sincpro_framework.ddd import (
     Entity,
     EntityReads,
@@ -20,7 +15,7 @@ from sincpro_framework.ddd import (
     ResponseRecord,
     Search,
 )
-from sincpro_framework.desktop import desktop_folders, desktop_program
+from sincpro_framework.desktop import DesktopDatabase, desktop_folders, desktop_program
 from sincpro_framework.entrypoints import rest
 from sincpro_framework.http_client import HttpClient
 from sincpro_framework.settings import SincproConfig, build_config_obj
@@ -56,7 +51,7 @@ map_aggregates(
         )
     },
 )
-database = Database(desktop_folders().database("main.sqlite3"))
+database = DesktopDatabase("main.sqlite3")
 scale = desktop_program("scale")
 
 sales = UseFramework("shop", log_after_execution=False)

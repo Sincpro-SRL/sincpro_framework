@@ -1,9 +1,9 @@
 """An application made with the web and Python, as a program on the customer's machine: with or
 without internet, and with its data beside it.
 
-    from sincpro_framework.desktop import DesktopApplication, desktop_folders
+    from sincpro_framework.desktop import DesktopApplication, DesktopDatabase
 
-    database = Database(desktop_folders().database("main.sqlite3"))
+    database = DesktopDatabase("main.sqlite3")
 
     application = DesktopApplication(
         gateway=FastApiGateway([sales]),
@@ -33,6 +33,7 @@ from sincpro_framework.desktop.domain.exceptions import (
 )
 from sincpro_framework.desktop.domain.folders import DesktopFolders
 from sincpro_framework.desktop.entrypoint.application import DesktopApplication
+from sincpro_framework.desktop.entrypoint.database import DesktopDatabase
 from sincpro_framework.desktop.entrypoint.installation import (
     DesktopProgram,
     desktop_backups,
@@ -50,6 +51,7 @@ __all__ = [
     "DesktopApplication",
     "DesktopBackup",
     "DesktopBackups",
+    "DesktopDatabase",
     "DesktopFolders",
     "DesktopProgram",
     "NotABackup",
