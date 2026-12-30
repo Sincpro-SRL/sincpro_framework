@@ -6,6 +6,7 @@
     python -m sincpro_framework.desktop build                    the installer of this system
     python -m sincpro_framework.desktop build --draft            one to try here, with no key
     python -m sincpro_framework.desktop test                     that program, installed and opened
+    python -m sincpro_framework.desktop test -k sale             what follows it is for pytest
     python -m sincpro_framework.desktop release --channel beta   offer it to the installed ones
 
 Each works on the project of this folder, or of `--project`. What each tool says is in
@@ -65,7 +66,7 @@ def _build(project: Project, given: argparse.Namespace) -> int:
 
 
 def _test(project: Project, given: argparse.Namespace) -> int:
-    """The packed program tested; what follows `--` is for pytest."""
+    """The packed program, tested."""
     from sincpro_framework.desktop.delivery.services.testing import run_tests
 
     run_tests(project, _say, given.pytest_arguments)
@@ -109,7 +110,6 @@ def _parser() -> argparse.ArgumentParser:
     testing = commands.add_parser(
         "test", help="install and open what was built, and run the project's tests on it"
     )
-    testing.add_argument("pytest_arguments", nargs="*", help="after --, what pytest takes")
     testing.set_defaults(command=_test)
 
     releasing = commands.add_parser(
@@ -130,8 +130,17 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Run the command `argv` names: 0 when it was done, 1 when it was refused, with the reasons on
-    the error output."""
-    given = _parser().parse_args(argv)
+    the error output.
+
+    What `test` does not know is for pytest, with a `--` before it or with none: Poetry takes it out
+    of what it runs.
+    """
+    parser = _parser()
+    given, others = parser.parse_known_args(argv)
+    if given.command is _test:
+        given.pytest_arguments = [other for other in others if other != "--"]
+    elif others:
+        parser.error(f"unrecognized arguments: {' '.join(others)}")
     try:
         return given.command(read_project(given.project.resolve()), given)
     except FrameworkError as error:

@@ -1,5 +1,6 @@
-"""The power goes at any point of a start, and the next one opens with every sale: each point where
-a start touches the disk is cut, one by one. On Windows, some of them."""
+"""The power goes at any point of a start, and the next one opens with every sale. `make test-desktop`
+cuts each point where a start touches the disk, one by one; the suite of the framework, some.
+"""
 
 import json
 import subprocess

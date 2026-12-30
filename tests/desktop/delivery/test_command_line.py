@@ -9,6 +9,7 @@ import pytest
 
 from sincpro_framework.desktop.delivery.entrypoint import command_line
 from sincpro_framework.desktop.delivery.entrypoint.command_line import main
+from sincpro_framework.desktop.delivery.services import testing
 from sincpro_framework.desktop.infrastructure.installation_variables import DATA_FOLDER
 from sincpro_framework.desktop.infrastructure.system_folders import (
     development_data_folder,
@@ -95,6 +96,26 @@ def test_run_in_a_console_touches_nothing_of_the_installed_program(
     assert console.returncode == 0 or sys.platform == "win32"  # there it is ended at once
     assert (development_data_folder("com.example.shop") / "main.sqlite3").exists()
     assert not system_data_folder("com.example.shop").exists()
+
+
+@pytest.mark.parametrize("separator", [[], ["--"]])
+def test_what_follows_test_is_for_pytest(shop, monkeypatch, separator):
+    """Poetry, which runs it in most projects, takes the `--` out."""
+    asked = []
+    monkeypatch.setattr(testing, "run_tests", lambda *given: asked.append(given[2]))
+    options = ["-k", "a sale", "tests/desktop/test_sales.py", "--maxfail=1"]
+
+    assert main(["--project", str(shop), "test", *separator, *options]) == 0
+
+    assert asked == [options]
+
+
+def test_an_option_no_command_has_is_refused(shop, capsys):
+    with pytest.raises(SystemExit) as ended:
+        main(["--project", str(shop), "build", "--drfat"])
+
+    assert ended.value.code == 2
+    assert "unrecognized arguments: --drfat" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("command", ["run", "check", "build", "test", "release"])

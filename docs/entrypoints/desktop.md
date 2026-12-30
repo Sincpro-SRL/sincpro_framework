@@ -124,8 +124,9 @@ travel to a customer.
 
 | What happened | What the person sees | What is done |
 |---|---|---|
+| The power goes while they sell | It opens as always, with every sale it had confirmed | Each one is on the disk before the screen says so |
 | A migration fails | The error with its number, and *Back to version 3.5.0* | The copy is already back. The runtime installs the previous package, with no internet |
-| The power goes half-way | It opens a little later | The copy is put back, and the update runs again |
+| The power goes while it is updated | It opens a little later | The copy is put back, and the update runs again |
 | The new program does not start | The same page, which is the runtime's own | The previous package is installed. The data was not touched |
 | The power goes while it is installed, or an antivirus deletes a file | That the program is not whole, and *Install version 4.0.0 again* | Half of a program is not started. Its package is installed again, with no internet |
 | They open it while Windows installs it | *Installing version 4.0.0…* | The window waits for the installer, and then opens the screens |
@@ -425,9 +426,9 @@ def test_a_sale_is_there_the_next_day(desktop):
     assert desktop.open().find_element(By.ID, "count").text == "1"
 ```
 
-`python -m sincpro_framework.desktop test` runs them, and what follows `--` is for pytest. A plain `pytest`
-skips them. One that fails says what the program wrote in its logs, and names the folder where they are
-with its data and the picture of the window.
+`python -m sincpro_framework.desktop test` runs them, and what follows it is for pytest: `test -k sale`. A
+plain `pytest` skips them. One that fails says what the program wrote in its logs, and names the folder
+where they are with its data and the picture of the window.
 
 They open the same `backend/` and the same `web/` the customer gets. The window is compiled twice: the one
 that is delivered has no way to be driven, because any program of the machine could use it. So `test`
@@ -556,9 +557,9 @@ await shop.restoreBackup({ file });
 await program.restart();
 ```
 
-A file that is no backup, one of another program and one that a later version made are refused, each with its
-reason, and nothing changes. When the data cannot be read there are no screens to ask from, so the runtime's
-own page offers the last backup, or any other one the person chooses.
+A file that is no backup, one that is damaged, one of another program and one that a later version made are
+refused, each with its reason, and nothing changes. When the data cannot be read there are no screens to ask
+from, so the runtime's own page offers the last backup, or any other one the person chooses.
 
 A backup is not encrypted: who has the file has the data. Several tills may write in one folder, and none
 removes what is of another.
@@ -678,7 +679,7 @@ sentence for each reason.
 | `run` | `--data-folder`, `--port`, `--use-copy`, `--restore <backup>`, `--no-browser`, `--screens <address>` | The address, with the key of this start |
 | `check` | | A sentence for each problem: a model without its migration, one edited after it was sealed, a missing tool, a path with nothing in it, a packed file that asks for a newer system |
 | `build` | `--draft` | The files of `dist/desktop/packages/<version>/` |
-| `test` | `-- <pytest arguments>` | What pytest says |
+| `test` | `<pytest arguments>` | What pytest says |
 | `release` | `--channel`, `--version`, `--notes <file>`, `--untested` | The files to upload, in order |
 
 ### The manifest
@@ -722,7 +723,9 @@ installations, each with its data.
 
 The oldest system a program opens on is also the one its Python and its libraries were made for: `build` reads
 every packed file and refuses one that asks for more than `minimum_system`. A build for older machines runs on
-a Python and on libraries made for them, as the installer of python.org.
+a Python and on libraries made for them, as the installer of python.org. That one brings its SQLite too. A
+Python that uses the one of macOS, as those of pyenv, does not wait for the disk in each sale: a cut of the
+power may take the last ones, and never damages the database.
 
 [Live changes](changes.md) · [Workers](workers.md) · [Migrations](../core/persistence/migrations.md) ·
 [Entrypoints](README.md)

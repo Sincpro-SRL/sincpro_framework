@@ -258,6 +258,7 @@ lint-desktop:
 	cargo fmt --check --manifest-path $(DESKTOP_RUNTIME)
 	cargo clippy --locked --all-targets --all-features --manifest-path $(DESKTOP_RUNTIME) -- --deny warnings
 
+test-desktop: export SINCPRO_DESKTOP_EVERY_CUT = 1
 test-desktop:
 	cargo test --locked --lib --manifest-path $(DESKTOP_RUNTIME)
 	poetry run pytest tests/desktop -m "not packed" --numprocesses=$(WORKERS) --dist=loadfile -rs

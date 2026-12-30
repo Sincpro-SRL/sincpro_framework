@@ -5,8 +5,12 @@ write_backup(folders, Path("E:/"), facts)
             backup.json              what it is
             data/desktop.yml         the data folder, but what is of that machine alone
             data/main.sqlite3
+
+Its comment is how many files it has. Python reads a damaged index until where it can, and says
+nothing of what comes after: a shop would open without its sales.
 """
 
+import lzma
 import shutil
 import zipfile
 import zlib
@@ -14,8 +18,6 @@ from collections.abc import Iterator
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
-
-from pydantic import ValidationError
 
 from sincpro_framework.desktop.adapters.database_copies import copy_database
 from sincpro_framework.desktop.domain import exceptions
@@ -32,7 +34,14 @@ OF_THE_MACHINE = frozenset({"installation.json", "copies", "packages", "browser"
 """What another machine has of its own, or makes again."""
 OF_AN_OPEN_PROGRAM = (f"{DATABASE}-wal", f"{DATABASE}-shm", "updating.json")
 """How what is there only while a database is open, or an update has not finished, ends."""
-NOT_WHOLE = (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError)
+NOT_WHOLE = (
+    zipfile.BadZipFile,
+    zlib.error,
+    lzma.LZMAError,
+    EOFError,
+    RuntimeError,
+    ValueError,
+)
 """What Python says of a zip that is not as it was written, or that asks for a password."""
 
 
@@ -73,6 +82,7 @@ def write_backup(folders: DesktopFolders, folder: Path, facts: BackupFacts) -> D
                         backup.write(
                             path, f"{DATA}/{path.relative_to(folders.data).as_posix()}"
                         )
+            backup.comment = str(len(backup.namelist())).encode()
         on_the_disk(part)
         once_nobody_has_it(lambda: part.replace(file))
     finally:
@@ -95,11 +105,14 @@ def remove_half_written(folder: Path, facts: BackupFacts) -> None:
 
 
 def facts_in(file: Path) -> BackupFacts:
-    """What a file says it is; refused when it is no backup."""
+    """What a file says it is; refused when it is no backup, or some of its files are missing."""
     try:
         with zipfile.ZipFile(file) as backup:
-            return BackupFacts.model_validate_json(backup.read(FACTS))
-    except (OSError, KeyError, zipfile.BadZipFile, ValidationError) as error:
+            facts = BackupFacts.model_validate_json(backup.read(FACTS))
+            if backup.comment != str(len(backup.namelist())).encode():
+                raise zipfile.BadZipFile("some of its files are missing")
+            return facts
+    except (OSError, KeyError, *NOT_WHOLE) as error:
         raise exceptions.NotABackup(f"{file} is not a backup: {error}") from error
 
 
@@ -140,8 +153,7 @@ class StagedBackup:
             (part / DATA).mkdir(parents=True)  # a backup of nothing has no folder in it
             with zipfile.ZipFile(file) as backup:
                 backup.extractall(part)
-            for path in (part, *part.rglob("*")):
-                on_the_disk(path)
+            on_the_disk(part, *part.rglob("*"))
             for other in self._named(WAITS):
                 self._discard(other)
             once_nobody_has_it(lambda: part.rename(waiting))

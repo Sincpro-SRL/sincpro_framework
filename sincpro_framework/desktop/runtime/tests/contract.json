@@ -22,7 +22,7 @@
       "code": "data_is_damaged",
       "message": "database disk image is malformed",
       "backup": {
-        "file": "/media/usb/com.example.pos 4.0.0 TILL-1-7f3a 2026-12-30 081502.zip",
+        "file": "com.example.pos 4.0.0 TILL-1-7f3a 2026-12-30 081502.zip",
         "moment": "2026-12-30T08:15:02-04:00"
       }
     },

@@ -6,9 +6,10 @@
 A point is a file opened to write, renamed or removed, a database opened, and a statement that
 writes. The process is killed there, as when the power goes: nothing of it runs afterwards.
 
-Each start is a fork of this process, which has already imported everything: hundreds of them take
-seconds. Windows has no fork and each one is a new Python, so there the points that are cut are some
-of them, spread over the whole start.
+The suite of the framework cuts some of them, spread over the whole start. `make test-desktop` cuts
+each one, for what it says is of every point: it sets SINCPRO_DESKTOP_EVERY_CUT. A start is a fork of
+this process, which has already imported everything, and hundreds take seconds; on Windows, which has
+no fork, each one is a new Python, and there are always some.
 """
 
 import json
@@ -37,7 +38,8 @@ SHOP = "com.example.shop"
 KILLED = 9
 """How a process ends with no time to do anything: the signal, and the code Windows gives to it."""
 HAS_FORK = hasattr(os, "fork")
-CUTS_WITHOUT_FORK = 20
+CUTS_EACH_POINT = HAS_FORK and "SINCPRO_DESKTOP_EVERY_CUT" in os.environ
+SOME = 20
 
 
 class Points:
@@ -209,7 +211,7 @@ def main(releases: Path, folder: Path, scenario: str) -> dict:
                 "columns": ["customer", "place", "currency"],
             }
         )
-    cuts = range(1, points + 1, 1 if HAS_FORK else max(1, points // CUTS_WITHOUT_FORK))
+    cuts = range(1, points + 1, 1 if CUTS_EACH_POINT else max(1, points // SOME))
     wrong = []
     for point in cuts:
         killed, _, there = opened(end_at=point)

@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import time
 import zipfile
+from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Thread
@@ -344,19 +345,36 @@ def test_a_file_that_is_not_a_backup_of_this_program_changes_nothing(till, disk,
             )
     half = tmp_path / "half.zip"
     half.write_bytes(made.file.read_bytes()[: made.size // 2])
-    broken = tmp_path / "broken.zip"
-    content = bytearray(made.file.read_bytes())
-    content[made.size // 2] ^= 0xFF
-    broken.write_bytes(bytes(content))
     letter = tmp_path / "letter.zip"
     letter.write_text("a letter")
     before = till.everything()
 
-    for file in (of_another, half, broken, letter, tmp_path / "not there.zip"):
+    for file in (of_another, half, letter, tmp_path / "not there.zip"):
         with pytest.raises(exceptions.NotABackup):
             till.backups.restore(file)
 
     assert till.everything() == before
+
+
+def test_with_any_byte_broken_it_is_refused_or_it_is_whole(till, tmp_path):
+    """Python reads a damaged zip until where it can, and says nothing of what comes after."""
+
+    def files_that_wait() -> dict[str, bytes]:
+        return {
+            name.partition("/")[2]: content
+            for name, content in till.everything().items()
+            if name.startswith("restoring_")
+        }
+
+    made, broken = till.backups.make(), tmp_path / "broken.zip"
+    till.backups.restore(made.file)
+    files, written = files_that_wait(), made.file.read_bytes()
+
+    for place, byte in enumerate(written):
+        broken.write_bytes(written[:place] + bytes([byte ^ 0xFF]) + written[place + 1 :])
+        with suppress(exceptions.NotABackup):
+            till.backups.restore(broken)
+        assert files_that_wait() == files, f"the byte {place} of {made.size}"
 
 
 def test_a_backup_of_a_later_version_is_refused(till, tmp_path):

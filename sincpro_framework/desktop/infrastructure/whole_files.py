@@ -4,7 +4,11 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
+
+if sys.platform == "darwin":
+    from fcntl import F_FULLFSYNC, fcntl
 
 TIME_TO_LET_GO = 5.0
 """Seconds somebody else has to let a file go."""
@@ -29,18 +33,24 @@ def once_nobody_has_it(change: Callable[[], object]) -> None:
         time.sleep(0.05)
 
 
-def on_the_disk(path: Path) -> None:
-    """Return once the content of a file, or the names of a folder, are there whatever the power does.
+def on_the_disk(*paths: Path) -> None:
+    """Return once the content of these files, and the names of these folders, are there whatever the
+    power does.
 
-    Context: Windows opens no folder, and writes its names in order by itself.
+    1. Each one given to its disk. Windows opens no folder, and writes its names in order by itself.
+    Final: on macOS, everything the disk was given is written. Until it is asked, it only has it.
     """
-    if path.is_dir() and sys.platform == "win32":
-        return
-    opened = os.open(path, os.O_RDONLY if path.is_dir() else os.O_RDWR)
-    try:
-        os.fsync(opened)
-    finally:
-        os.close(opened)
+    for path in paths:
+        if path.is_dir() and sys.platform == "win32":
+            continue
+        opened = os.open(path, os.O_RDONLY if path.is_dir() else os.O_RDWR)
+        try:
+            os.fsync(opened)
+            if sys.platform == "darwin" and path == paths[-1]:
+                with suppress(OSError):  # a disk of the network does not know how
+                    fcntl(opened, F_FULLFSYNC)
+        finally:
+            os.close(opened)
 
 
 def write_whole(path: Path, text: str) -> None:

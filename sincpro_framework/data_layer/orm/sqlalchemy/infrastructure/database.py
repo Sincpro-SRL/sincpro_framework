@@ -124,12 +124,19 @@ def _enforcing_foreign_keys(connection: Any, _record: Any) -> None:
 
 
 def _durable_commits(connection: Any, _record: Any) -> None:
-    """What was committed is on the disk, whatever the power does next. It is SQLite's own default,
-    except in write-ahead mode on the one Apple builds, which many Pythons of macOS use: there a cut
-    loses the last transactions. Asked on every new connection, because the setting lives on it.
+    """What was committed is on the disk, whatever the power does next: SQLite's own default, except
+    on macOS, where the disk itself has to be asked. Said on every new connection, because the
+    setting lives on it.
+
+    Context: asking takes some 4 ms for each commit, 12 in the mode a new file has. A database that
+    is used for real is in write-ahead mode; the one of a test is not, and does not pay for it. The
+    SQLite of macOS, which some Pythons use, asks for the order alone: a cut may take the last
+    commits, and never damages the file.
     """
     cursor = connection.cursor()
     cursor.execute("PRAGMA synchronous=FULL")
+    if cursor.execute("PRAGMA journal_mode").fetchone() == ("wal",):
+        cursor.execute("PRAGMA fullfsync=ON")
     cursor.close()
 
 
