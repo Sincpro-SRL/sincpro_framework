@@ -47,6 +47,11 @@ impl Packages {
         versions
     }
 
+    /// Whether a version is there, whole.
+    pub fn has(&self, version: &Version) -> bool {
+        self.versions().contains(version)
+    }
+
     /// The versions that are on their way: somebody asked for them, and the internet went.
     pub fn begun(&self) -> Vec<Version> {
         self.with_ending(".package.part")

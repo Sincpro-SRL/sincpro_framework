@@ -20,6 +20,7 @@ use crate::entrypoints::menu;
 use crate::entrypoints::{own_page, screens, windows};
 use crate::infrastructure::log::Log;
 use crate::services::backend::{self, Backend, Output};
+use crate::services::replacement::{self, Replacement};
 use crate::services::screens::{Screens, WINDOW};
 use crate::services::updates::{self, Updates};
 use crate::services::windows::remember;
@@ -84,7 +85,7 @@ fn open(application: &mut App) -> Result<(), Box<dyn Error>> {
     let_a_test_drive(&handle)?;
     windows::open_the_first(&handle, &installation)?;
     thread::spawn(move || {
-        updates::wait_for_the_installer(&handle);
+        replacement::wait_for_the_installer(&handle);
         backend::start(&handle, OpenedData::AsItIs);
         updates::look_for_newer_ones(&handle);
     });
@@ -112,6 +113,7 @@ pub fn run(context: Context) {
         .manage(Screens::default())
         .manage(Backend::default())
         .manage(Updates::default())
+        .manage(Replacement::default())
         .invoke_handler(tauri::generate_handler![
             screens::desktop_state,
             screens::desktop_check,
@@ -145,7 +147,7 @@ pub fn run(context: Context) {
     application.run(|handle, event| {
         if matches!(event, RunEvent::Exit) {
             remember(handle);
-            updates::install_when_closing(handle);
+            replacement::install_when_closing(handle);
             backend::stop(handle);
         }
     });
