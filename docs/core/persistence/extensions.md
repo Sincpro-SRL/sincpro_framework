@@ -265,6 +265,77 @@ record are tested on a database.
 An `Edit` of the core does the same by itself when its values name a field of a module, in one unit
 of work with the save.
 
+### A file of a module adds to what the core imported
+
+A migration brings the moves first, then what each module adds to them. Both files name a move by
+the same key — the other system's (`@key`), its `id` or its natural key — and it stays one move: the
+second file takes it up.
+
+```python
+from sincpro_framework import UseFramework
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
+    external_key_table,
+)
+from sincpro_framework.ddd import EntityImports, ExternalKey, Import, ImportFormat, ResponseImport
+
+keys_table = external_key_table("stock_external_key", tables)
+map_aggregates(mapper_registry, {ExternalKey: keys_table})
+keys_table.create(database.engine)
+
+
+class CommandImportMoves(Import[Move, ResponseImport]):
+    format: ImportFormat = ImportFormat.CSV
+
+
+class CommandImportDeliveries(Import[MoveDelivery, ResponseImport]):
+    format: ImportFormat = ImportFormat.CSV
+
+
+stock = UseFramework("stock", log_after_execution=False)
+stock.add_dependency("repository", store)
+
+
+@stock.feature([CommandImportMoves, CommandImportDeliveries])
+class StockImports(EntityImports[Move]):
+    pass
+
+
+stock(CommandImportMoves(content=b"@key,number\nmove_1,F-101\nmove_2,F-102\n"), ResponseImport)
+done = stock(CommandImportDeliveries(content=b"@key,route\nmove_1,R4\n"), ResponseImport)
+
+assert (done.created, done.updated) == (0, 1)
+on_route = Criteria(selection=Condition(field="route", value="R4"))
+assert [one.number for one in store.search(MoveDelivery, on_route)] == ["F-101"]
+```
+
+The file of the core may bring the columns of the installed modules as well, by their name or their
+label. A row that fills one is saved as the class that holds it; a blank cell asks for no record of
+the module, and clears the field of a move that has one.
+
+```python
+sheet = b"@key,number,route,cufd\nmove_1,F-101,R5,\nmove_3,F-103,,X3\nmove_4,F-104,,\n"
+done = stock(CommandImportMoves(content=sheet), ResponseImport)
+
+assert (done.created, done.updated, done.ignored) == (2, 1, [])
+numbers = ["F-101", "F-103", "F-104"]
+named = Criteria(selection=Condition(field="number", operator="in", value=numbers))
+assert {one.number: type(one).__name__ for one in store.search(Move, named)} == {
+    "F-101": "MoveDelivery",
+    "F-103": "MoveFiscal",
+    "F-104": "Move",
+}
+```
+
+What a file does not do:
+
+- A move given the columns of two modules is refused at its cell when no class holds both, as an edit
+  is. Write one file per module, or import a [consolidated class](#several-modules-one-record).
+- The file of the core has no column for the lists of a module, nor for what a module adds to the lines
+  of a move: they are answered as `ignored`. A file of that module brings them — `Import[LineLot]`,
+  naming each line by its key.
+- A delivery that a rule of its module leaves out for the caller is refused at its row, whichever file
+  names it.
+
 ### Its history goes on
 
 An event says the class its record was read as when it was recorded: `Move` before the module took
@@ -313,6 +384,7 @@ What looks a record up by its class understands every class it is read as:
 | `DomainEvents[Move, …]`, `history_of(move)`, the timeline of an `EntityConversation[Move]` | The events recorded while the move was read as any of its classes |
 | `PublishOnCommit(publisher, entities=[Move])` | What the class of a module records too |
 | The `Get` of `Move`, given an `EntityRef` of a `MoveDelivery` | The move, when its context registers no `Get` of the module's class |
+| The key another system gave a move (`@key`), in a file of any of its classes | The move, whichever class it was imported as |
 
 A caller who may not read a field a module guards is not told how it changed, whichever class it
 asks the history for: `DomainEvents` and the timeline leave it out. A field the event declares itself

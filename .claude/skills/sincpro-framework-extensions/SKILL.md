@@ -53,8 +53,9 @@ per type found, not a join per extension. A core whose table has a nullable `ext
 column stores it instead, and the cost stops depending on how many extensions are installed.
 
 **Writing.** Saving the deepest class writes every table, the core's first, in one transaction.
-`Edit`, its drafts and `PreviewEntity`, written for the core, create, edit and show the class the
-values need. `unit.extend(move, MoveDelivery)` takes a stored record up as a module's class, and
+`Edit`, its drafts, `PreviewEntity` and `Import`, written for the core, create, edit and show the
+class the values need; `Import[MoveDelivery]` takes up the move the core imported, found by any of
+its keys. `unit.extend(move, MoveDelivery)` takes a stored record up as a module's class, and
 `unit.extend(delivery, MoveFiscal)` goes on with it as another's: a unit of work holds one object per
 record, with the relations, the events and the unsaved changes of the one before. `update_all` over an
 extension or a consolidated class sets the fields of all its tables; `upsert` does not write a

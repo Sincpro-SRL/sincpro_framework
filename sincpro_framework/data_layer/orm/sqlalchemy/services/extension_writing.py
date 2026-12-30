@@ -32,6 +32,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_comm
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services import extension_typing
 from sincpro_framework.data_layer.orm.sqlalchemy.services.cascade import unsaved_relations
+from sincpro_framework.data_layer.orm.sqlalchemy.services.data_filtering import filters_of
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
@@ -43,6 +44,60 @@ from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity import RECORDED
 from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.extensions import identity_of
+from sincpro_framework.ddd.repositories.data_filters import DataFilters
+
+
+def _missing_levels(record: Any, extension: type) -> list[type]:
+    """The extensions between the class of a record and `extension`, itself included, from the
+    nearest to the record: what it lacks to be one.
+
+    _missing_levels(move, MoveTracking)       ->  [MoveDelivery, MoveTracking]
+    _missing_levels(delivery, MoveTracking)   ->  [MoveTracking]
+    _missing_levels(delivery, MoveFiscal)     ->  [MoveFiscal]
+    """
+    return [
+        level
+        for level in reversed(extension.__mro__)
+        if level in extension_typing.STORED_IN and not isinstance(record, level)
+    ]
+
+
+def _extensions_stored(session: Session, record: Any, extension: type) -> list[type]:
+    """The extensions a record is stored as already, of its own class and those it lacks to be
+    `extension`: a move read before another module, or somebody else, made it a delivery is one.
+
+    `StaleAggregate` when its row is not there for this caller — the filters in play read the
+    core as it is stored, whatever was changed on the record —, or not at the version the record
+    was read at.
+    """
+    core = extension_typing.ROOT_OF[extension]
+    identity = getattr(record, identity_name(core))
+    key = column_attribute(core, identity_name(core))
+    is_versioned = sqlalchemy.inspect(core).version_id_col is not None
+    checked = column_attribute(core, "version") if is_versioned else key
+    asked = [
+        one
+        for one in (type(record), *_missing_levels(record, extension))
+        if one in extension_typing.PROOFS
+    ]
+    proofs = [extension_typing.PROOFS[one] for one in asked]
+    row = session.execute(select(checked, *proofs).where(key == identity)).first()
+    if row is None or (is_versioned and row[0] != record.version):
+        raise exceptions.StaleAggregate(
+            f"{type(record).__name__} {identity} changed since it was read (version "
+            f"{getattr(record, 'version', None)}, stored {None if row is None else row[0]}); "
+            "read it again before extending it"
+        )
+    return [one for one, is_one in zip(asked, row[1:]) if is_one]
+
+
+def _refuse_left_out(session: Session, record: Any, kind: type) -> None:
+    """A record the filters in play leave out as `kind` is refused as any write of it is, judged
+    as it is stored."""
+    key = column_attribute(kind, identity_name(kind))
+    identity = getattr(record, identity_name(kind))
+    if session.scalar(select(key).where(key == identity)) is None:
+        filters_of(session).check_write(record, False)
 
 
 def type_as(session: Session, extension: type, identity: Any) -> None:
@@ -126,12 +181,7 @@ def give_rows(session: Session, record: Any, extension: type) -> None:
     `extension` now.
     """
     identity = getattr(record, identity_name(type(record)))
-    levels = [
-        level
-        for level in reversed(extension.__mro__)
-        if level in extension_typing.STORED_IN and not isinstance(record, level)
-    ]
-    for level in levels:
+    for level in _missing_levels(record, extension):
         table, key = extension_typing.STORED_IN[level]
         added = next(
             one.fields for one in extensions.under(level.__mro__[1]) if one.entity is level
@@ -204,28 +254,28 @@ def as_extension(session: Session, record: Any, extension: type) -> Any:
             ->  MoveFiscal(number="F-1", cufd=None); its move_delivery row as it was
         as_extension(session, move, MoveDelivery)       # saved elsewhere since it was read
             ->  raises StaleAggregate, no row inserted
+        as_extension(session, move, MoveDelivery)       # a delivery a filter leaves out here
+            ->  raises the filter's refusal, as saving it does
 
-    1. Its row is there, at the version the record was read at.
+    1. Its row is there, at the version the record was read at; the extensions it is stored as
+       already (`_extensions_stored`).
     2. The rows it lacks given (`give_rows`).
-    Final: its row read as the extension, recognised as one or not yet (`_unrecognised`).
+    3. Its row read as the extension, recognised as one or not yet (`_unrecognised`) — past the
+       filters: the one given its row now answers them once it is saved.
+    Final: one that was an extension already is judged as that one (`_refuse_left_out`).
     """
     identity = getattr(record, identity_name(type(record)))
-    core = sqlalchemy.inspect(extension_typing.ROOT_OF[extension])
-    its_key = core.primary_key[0]
-    checked = its_key if core.version_id_col is None else core.version_id_col
-    stored = session.scalar(select(checked).where(its_key == identity))
-    if stored is None or (checked is not its_key and stored != record.version):
-        raise exceptions.StaleAggregate(
-            f"{type(record).__name__} {identity} changed since it was read (version "
-            f"{getattr(record, 'version', None)}, stored {stored}); read it again before "
-            "extending it"
-        )
+    stored_as = _extensions_stored(session, record, extension)
     give_rows(session, record, extension)
+    active = [one.key for one in filters_of(session).active()]
     key = column_attribute(extension, identity_name(extension))
-    found = session.scalars(select(extension).where(key == identity)).first()
-    if found is None:
-        return _unrecognised(session, extension, identity)
+    with DataFilters.disabled(*active):
+        found = session.scalars(select(extension).where(key == identity)).first()
+        if found is None:
+            found = _unrecognised(session, extension, identity)
     extension_typing.refuse_another_class(extension, [found])
+    if active and stored_as:
+        _refuse_left_out(session, found, stored_as[-1])
     return found
 
 

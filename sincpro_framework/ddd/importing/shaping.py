@@ -13,11 +13,15 @@ context (a `Reference`) is not in this context's store: the file names it by its
 is carried as written, never looked up. Everything else is left for `apply_values`, which reads
 each value as its field's type exactly as a form's. What each field holds is worked out once per
 entity (`slots_of`), not once per row.
+
+A row of a move may also fill what the installed `modules` add to it (`extensions.under`): the
+route of a delivery module is read here as any field of the move, and the import saves the record
+as the class that holds it. A child is read with the fields of its own class alone.
 """
 
 import dataclasses
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -36,6 +40,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
     records_class,
     without_optional,
 )
+from sincpro_framework.ddd.entity.extensions import EntityExtension
 from sincpro_framework.ddd.entity.relation_attribute import relation_attribute
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.reads.reads import key_of
@@ -125,12 +130,18 @@ class CellFormat:
 
 
 @cache
-def slots_of(entity: type) -> dict[str, Slot]:
-    """Each field of `entity` and what it holds — read off its annotations once.
+def slots_of(entity: type, modules: tuple[EntityExtension, ...] = ()) -> dict[str, Slot]:
+    """Each field of `entity` and what it holds — read off its annotations once —, and after them
+    the values and keys each of `modules` adds to it.
 
-    slots_of(Partner)["country_id"]   ->  Slot(Holds.KEY, …, target=Country)
-    slots_of(Invoice)["lines"]        ->  Slot(Holds.RECORDS, …, target=InvoiceLine)
-    slots_of(Ticket)["labels"]        ->  Slot(Holds.RECORDS, …, target=Label, by_id=True)
+        slots_of(Partner)["country_id"]   ->  Slot(Holds.KEY, …, target=Country)
+        slots_of(Invoice)["lines"]        ->  Slot(Holds.RECORDS, …, target=InvoiceLine)
+        slots_of(Ticket)["labels"]        ->  Slot(Holds.RECORDS, …, target=Label, by_id=True)
+        slots_of(Move, modules)["route"]  ->  Slot(Holds.VALUE, …)     what MoveDelivery adds
+
+    A name two modules add is the first one's, as everywhere a field's owner is asked
+    (`extensions.owner_of`). The records a module owns are not here: a file of that module writes
+    them.
     """
     slots: dict[str, Slot] = {}
     for name, annotation in model_of(entity).annotations.items():
@@ -170,6 +181,10 @@ def slots_of(entity: type) -> dict[str, Slot]:
             slots[name] = Slot(
                 Holds.VALUE, annotation, base=base, structured=structured, empty=empty
             )
+    for module in modules:
+        for name, slot in slots_of(module.entity).items():
+            if name in module.fields and slot.holds in (Holds.KEY, Holds.KEYS, Holds.VALUE):
+                slots.setdefault(name, slot)
     return slots
 
 
@@ -181,36 +196,55 @@ def spelled(text: str) -> str:
     return "".join(char for char in fold(text) if char.isalnum())
 
 
+def _spellings(entity: type, names: Iterable[str]) -> dict[str, set[str]]:
+    """Each way a header may write one of these fields of `entity`, and the fields it writes."""
+    labels = model_of(entity).labels
+    found: dict[str, set[str]] = {}
+    for name in names:
+        for written in (name, *labels.get(name, {}).values()):
+            found.setdefault(spelled(written), set()).add(name)
+    return found
+
+
 @cache
-def fields_by_spelling(entity: type) -> dict[str, str]:
-    """Each way a header may name a field of `entity` — the field's name or its label in any
-    language, as `spelled` reads them — and the field it names. A spelling two fields share
-    names neither.
+def fields_by_spelling(
+    entity: type, modules: tuple[EntityExtension, ...] = ()
+) -> dict[str, str]:
+    """Each way a header may name a field of `entity`, or one `modules` add to it — the field's
+    name or its label in any language, as `spelled` reads them — and the field it names. A
+    spelling two fields share names neither; one a field of the entity has is the entity's,
+    whatever a module installed later calls its own.
 
         fields_by_spelling(Partner)   ->  {"name": "name", "razonsocial": "name", "ci": "ci", …}
     """
-    labels = model_of(entity).labels
-    found: dict[str, set[str]] = {}
-    for name in slots_of(entity):
-        for written in (name, *labels.get(name, {}).values()):
-            found.setdefault(spelled(written), set()).add(name)
+    own = _spellings(entity, slots_of(entity))
+    added: dict[str, set[str]] = {}
+    for module in modules:
+        for spelling, names in _spellings(module.entity, module.fields).items():
+            added.setdefault(spelling, set()).update(names)
     return {
-        spelling: next(iter(names)) for spelling, names in found.items() if len(names) == 1
+        spelling: next(iter(names))
+        for spelling, names in {**added, **own}.items()
+        if len(names) == 1
     }
 
 
-def named_as_fields(entity: type, cells: Mapping[str, Any]) -> dict[str, Any]:
+def named_as_fields(
+    entity: type, cells: Mapping[str, Any], modules: tuple[EntityExtension, ...] = ()
+) -> dict[str, Any]:
     """A record's cells with each name that is no field's read as the field it names — by its
     name or its label, case and accents aside —, a nested one against its own entity.
 
         named_as_fields(Invoice, {"Número": "F-1", "Líneas": [{"Producto": "SKU-7"}]})
             ->  {"number": "F-1", "lines": [{"product_id": "SKU-7"}]}
+        named_as_fields(Move, {"Número": "F-1", "Ruta": "R7"}, modules)
+            ->  {"number": "F-1", "route": "R7"}
 
     A field's exact name is kept; a header that would name a field the record already holds
     by its exact name, or that names no field, is kept as it came — `unknown_names` lists it.
     """
-    slots = slots_of(entity)
-    names = fields_by_spelling(entity)
+    slots = slots_of(entity, modules)
+    names = fields_by_spelling(entity, modules)
     out: dict[str, Any] = {}
     for name, value in cells.items():
         field = name if name in slots or name == KEY else names.get(spelled(name), name)
@@ -298,14 +332,19 @@ def lookups_in(value: Any) -> Iterator[Lookup]:
             yield from lookups_in(one)
 
 
-def unknown_names(entity: type, values: Mapping[str, Any], path: str = "") -> set[str]:
-    """The names a record holds that `entity` has no field for, as a header writes them — what
-    `shaped` leaves out.
+def unknown_names(
+    entity: type,
+    values: Mapping[str, Any],
+    path: str = "",
+    modules: tuple[EntityExtension, ...] = (),
+) -> set[str]:
+    """The names a record holds that neither `entity` nor one of `modules` has a field for, as a
+    header writes them — what `shaped` leaves out.
 
     unknown_names(Partner, {"name": …, "colour": …})                 ->  {"colour"}
     unknown_names(Invoice, {"lines": [{"quantity": …, "colour": …}]})   ->  {"lines/colour"}
     """
-    slots = slots_of(entity)
+    slots = slots_of(entity, modules)
     unknown: set[str] = set()
     for name, value in values.items():
         slot = slots.get(name)
@@ -432,6 +471,7 @@ def shaped(
     values: Mapping[str, Any],
     cells: CellFormat = CellFormat(),
     path: tuple[str | int, ...] = (),
+    modules: tuple[EntityExtension, ...] = (),
 ) -> dict[str, Any]:
     """A record's values as `apply_values` takes them, each record they name a `Lookup`.
 
@@ -443,8 +483,11 @@ def shaped(
             ->  {"labels": [Lookup(Label, "name", "vip"), Lookup(Label, "name", "retail")]}
         shaped(Payment, {"member_id": {"id": "0192…"}})     # EntityID[Member], a Reference
             ->  {"member_id": "0192…"}
+        shaped(Move, {"number": "F-1", "route": "R7"}, modules=modules)     # what a module adds
+            ->  {"number": "F-1", "route": "R7"}
 
-    1. A name that is not a field of `entity` is left out (`unknown_names` says which).
+    1. A name that is a field of neither `entity` nor one of `modules` is left out
+       (`unknown_names` says which).
     2. A key to another entity (`EntityID[Country]`, `list[EntityID[Label]]`) is looked up; one
        to another bounded context's (`EntityID[Member]`, a `Reference`) is carried as written; a
        blank cell clears it (`Slot.empty`).
@@ -456,7 +499,7 @@ def shaped(
     4. A to-one record is refused: the file names it by its key field.
     Final: every other value made what its field reads (`_scalar`).
     """
-    slots = slots_of(entity)
+    slots = slots_of(entity, modules)
     out: dict[str, Any] = {}
     for name, value in values.items():
         here = (*path, name)

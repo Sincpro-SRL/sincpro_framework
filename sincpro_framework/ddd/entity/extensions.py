@@ -145,6 +145,19 @@ def root_of(entity: type) -> type:
     return first
 
 
+def above(entity: type) -> list[type]:
+    """The classes `entity` extends, the nearest first and its root last: what a stored record is
+    until the module of `entity` takes it up. None for an entity that extends none.
+
+    above(MoveTracking)  →  [MoveDelivery, Move]
+    above(Move)          →  []
+    above(MoveWhole)     →  []            a consolidated class reads every record of its core
+    """
+    root = root_of(entity)
+    extended = {root, *(one.entity for one in EXTENSIONS.get(root, ()))}
+    return [one for one in entity.__mro__[1:] if one in extended]
+
+
 def classes_of(entity: type) -> list[type]:
     """The classes a record of `entity` is read as: itself first, what extends it, and the
     consolidated classes made of any of them.
@@ -191,11 +204,12 @@ def class_for(entity: type, names: set[str]) -> type:
         {one.entity.__name__ for one in needed if not issubclass(deepest.entity, one.entity)}
     )
     if apart:
-        raise exceptions.ClientError(
-            f"{', '.join(sorted(names & {f for one in needed for f in one.fields}))} belong to "
-            f"{deepest.entity.__name__} and {', '.join(apart)}, which no one class holds: "
-            "send them in separate edits, or map a Consolidated record for the screen that "
-            "needs them together"
+        belonging = sorted(names & {field for one in needed for field in one.fields})
+        raise exceptions.InvalidValue(
+            f"{', '.join(belonging)} belong to {deepest.entity.__name__} and "
+            f"{', '.join(apart)}, which no one class holds: write them apart, or map a "
+            "Consolidated record for whoever needs them together",
+            (belonging[0],),
         )
     return deepest.entity
 

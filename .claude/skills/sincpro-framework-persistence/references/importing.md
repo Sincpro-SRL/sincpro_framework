@@ -38,6 +38,7 @@ client `PUT` the file with, `then=Grant(READ)`), read from the dependency named 
 | `lines/id`, `lines/@key` | which stored child the line is; no key → its natural key, else its position |
 | `labels` | a many-to-many: several keys in one cell, comma-separated, or a JSON list when a key holds a comma |
 | `member_id`, `member_id/id` | a key to another bounded context (`EntityID[Member]`, `Member` a `Reference`): its identity, carried as written, read by the field's type |
+| `route`, in a file of `Move` | a field an installed module adds (`MoveDelivery(Move)`): a row that fills it is saved as that class; blank asks for none, and clears it on a stored one |
 
 A reference names a record **stored, or earlier in the file**. JSON names one by `"BO"`,
 `{"code": "BO"}`, `{"@key": …}` or `{"id": …}`.
@@ -64,6 +65,10 @@ contexts: each file carries the ids its context gives its records, imported owne
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import external_key_table
 map_aggregates(registry, {ExternalKey: external_key_table("sales_external_keys", metadata)})
 ```
+
+A key names the record, whichever class it is imported as: `Import[MoveDelivery]` finds the move
+`Import[Move]` brought — by `@key`, `id` or natural key — and takes it up (`Extends`), and the core's
+file finds the move a module imported. Bring the moves first, then what each module adds to them.
 
 One table per bounded context, saved in the import's unit of work. Two contexts sharing a mapper
 registry map a subclass and set `external_keys = SalesExternalKey` on the Feature. **Never derive
@@ -121,6 +126,10 @@ looked up), `build(dto, batch)` (a rule of this import alone), `write(dto, batch
   `EntityImports` — it looks each key up once per import and saves in batches.
 - Naming a reference with the relation field (`country`) instead of its key field (`country_id`).
 - Expecting a forward reference (a parent below its child) to resolve: put the parent first.
+- Filling the columns of two modules in one row when no class holds both: refused at its cell. One
+  file per module, or `Import` of a `Consolidated` class.
+- Bringing the lists of a module, or what it adds to a line (`lines/lot`), in the core's file: they
+  come back in `ignored`. `Import[LineLot]` names each line by its key.
 - Using `upsert` for an import that must judge rules or write children: `upsert` skips both, and
   measured slower than `save` in batches.
 - Exporting with `ExportFormat.JSON_LINES` or Parquet for a person to edit and re-import: those
