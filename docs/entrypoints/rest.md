@@ -87,6 +87,10 @@ assert operation["tags"] == ["billing", "features"]
 assert "Criteria" in document["components"]["schemas"]  # written once, however many routes take it
 ```
 
+A schema has the name of its class; when two contexts name a class alike, the second one has its
+context before it, `courses.Session`
+([one name, one class](contracts.md#how-sincpro-does-it-and-why)).
+
 ### A stream of changes
 
 ```python

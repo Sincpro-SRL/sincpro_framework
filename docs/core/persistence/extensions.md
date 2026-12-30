@@ -265,6 +265,61 @@ record are tested on a database.
 An `Edit` of the core does the same by itself when its values name a field of a module, in one unit
 of work with the save.
 
+### Its history goes on
+
+An event says the class its record was read as when it was recorded: `Move` before the module took
+the move up, `MoveDelivery` after. It is one record all along, and its history is one too, whichever
+of its classes is asked for.
+
+```python
+from sincpro_framework.data_layer.orm import map_events
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import event_table
+from sincpro_framework.ddd import DomainEvent, history_of
+
+
+@dataclass(kw_only=True)
+class StockEvent(DomainEvent):
+    name = "stock.v1.event"
+
+
+@dataclass(kw_only=True)
+class MoveConfirmed(StockEvent):
+    name = "stock.move.v1.confirmed"
+    by: str = ""
+
+
+events_table = event_table("stock_event", tables)
+map_events(mapper_registry, StockEvent, events_table)
+events_table.create(database.engine)
+
+move = Move(id="D", number="F-D")
+move.record(MoveConfirmed(by="Ana"))
+store.save(move)
+
+with store.context() as unit:
+    delivery = unit.extend(unit.get(Move, "D"), MoveDelivery)
+    delivery.record(MoveConfirmed(by="Bea"))
+    unit.save(delivery)
+
+history = store.search(StockEvent, history_of(store.get(Move, "D")))
+
+assert {one.by: one.entity_type for one in history} == {"Ana": "Move", "Bea": "MoveDelivery"}
+```
+
+What looks a record up by its class understands every class it is read as:
+
+| Where the core says `Move` | What it takes |
+|---|---|
+| `DomainEvents[Move, …]`, `history_of(move)`, the timeline of an `EntityConversation[Move]` | The events recorded while the move was read as any of its classes |
+| `PublishOnCommit(publisher, entities=[Move])` | What the class of a module records too |
+| The `Get` of `Move`, given an `EntityRef` of a `MoveDelivery` | The move, when its context registers no `Get` of the module's class |
+
+A caller who may not read a field a module guards is not told how it changed, whichever class it
+asks the history for: `DomainEvents` and the timeline leave it out. A field the event declares itself
+is answered as it was recorded, and a search the project writes with `history_of` reads the events
+whole. A criteria written by hand on `entity_type` compares the name it is given:
+`entity_type = "Move"` finds the events recorded while no module had the move.
+
 ### What the module proves in its own CI
 
 ```python

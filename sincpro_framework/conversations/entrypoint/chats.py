@@ -474,7 +474,7 @@ class ChatConversation[C](EntityConversation[C]):
 
     subscription_class: ClassVar[type[Subscription]] = Subscription
 
-    def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[str, str]]:
+    def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[type, str]]:
         """The chat the call is about — read within reach, archived too — and the caller's
         membership of it: a direct or a group chat the caller is not in is not found."""
         entity, chat = self.reached(dto)

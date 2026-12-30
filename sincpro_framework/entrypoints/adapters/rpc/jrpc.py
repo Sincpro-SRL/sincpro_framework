@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from sincpro_framework.auth import OPEN, Credentials
 from sincpro_framework.context import EntrypointKind, use_context
-from sincpro_framework.ddd.metamodel import contract_of
+from sincpro_framework.ddd.metamodel.services.contract import classes_in
 from sincpro_framework.entrypoints.adapters.rpc import exceptions
 from sincpro_framework.entrypoints.adapters.rpc.errors import (
     ERROR_DATA_SCHEMA,
@@ -29,8 +29,8 @@ from sincpro_framework.entrypoints.adapters.rpc.errors import (
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.layers import Scalar
 from sincpro_framework.entrypoints.domain.surface import Resolved
+from sincpro_framework.entrypoints.infrastructure.components import Components
 from sincpro_framework.introspection.entity_tags import role_of
-from sincpro_framework.introspection.schemas import COMPONENTS, pointed
 from sincpro_framework.observability import process
 from sincpro_framework.sincpro_logger import logger
 
@@ -301,38 +301,6 @@ def handle_payload(
     return visible or None
 
 
-def hoisted(schema: dict[str, Any], schemas: dict[str, Any], owner: str) -> dict[str, Any]:
-    """A DTO schema whose `$defs` live in the document's `components.schemas`.
-
-    Context: Pydantic references a nested model as `#/$defs/Line`, relative to the DTO's own
-    schema; inside an OpenRPC document that pointer resolves against the document, which has
-    no `$defs`. Each definition moves to `components.schemas` — under its own name, or under
-    `{owner}.{name}` when another DTO already published a different schema by that name. The
-    catalog's schema is never mutated: it is computed once and shared by every wire.
-
-        hoisted({"properties": {"lines": {"items": {"$ref": "#/$defs/Line"}}},
-                 "$defs": {"Line": {...}}}, schemas, "billing.issue_invoice")
-        ->  {"properties": {"lines": {"items": {"$ref": "#/components/schemas/Line"}}}}
-            and schemas["Line"] holds it — "billing.issue_invoice.Line" when another
-            "Line" was there first
-    """
-    definitions = schema.get("$defs") or {}
-    own_names = {name: f"{COMPONENTS}{name}" for name in definitions}
-    names = {
-        name: (
-            name
-            if schemas.get(name) in (None, pointed(definition, own_names))
-            else f"{owner}.{name}"
-        )
-        for name, definition in definitions.items()
-    }
-    pointers = {name: f"{COMPONENTS}{published}" for name, published in names.items()}
-    for name, definition in definitions.items():
-        schemas[names[name]] = pointed(definition, pointers)
-    body = {key: value for key, value in schema.items() if key != "$defs"}
-    return pointed(body, pointers)
-
-
 def content_descriptors(schema: dict[str, Any]) -> list[dict[str, Any]]:
     """Turn a DTO JSON Schema object into OpenRPC by-name params.
 
@@ -363,18 +331,20 @@ def content_descriptors(schema: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def method_object(
-    name: str, resolved: Resolved[RpcBinding], schemas: dict[str, Any] | None = None
+    name: str, resolved: Resolved[RpcBinding], components: Components
 ) -> dict[str, Any]:
     """One method of the document — no layer anywhere: a Feature promoted to an
     ApplicationService publishes the same object.
 
-        method_object("billing.issue_invoice", <CommandIssueInvoice in billing>, schemas)
+        method_object("billing.issue_invoice", <CommandIssueInvoice in billing>, components)
         ->  {"name": "billing.issue_invoice", "summary": "Issue an invoice.",
              "tags": [{"name": "billing"}], "paramStructure": "by-name",
              "params": [...], "result": {"name": "result", "schema": {...}},
              "x-sincpro-dto": "CommandIssueInvoice", "x-idempotent": False, ...}
 
-    1. Params and result from the DTOs' schemas, nested definitions hoisted to `schemas`.
+    1. Params and result from the DTOs' schemas, what they define held by `components` — the
+       document's —, and beside it the contract of each entity it belongs to: a read's answer
+       may say nothing of its entity when `execute` declares no type.
     2. One tag, the context (the bus's alias) — the document is tagged per context —, and one
        per entity it belongs to; `x-sincpro-role`, what it is for its entity (`role_of`).
     3. `x-sincpro-requires`: what the use case declared (`authenticated`, the requirements) —
@@ -382,33 +352,26 @@ def method_object(
        does with it, when a `Tenancy` is on the bus; `x-idempotent`: a read
        (`Operation.reads`), or `@idempotency.once` — a retry is safe.
     4. Final: `deprecated` and `x-sunset` when its binding is on its way out.
-
-    Context: `schemas` is the document's `components.schemas`; without one the hoisted
-    definitions go to a dict nobody reads.
     """
     operation = resolved.operation
-    published: dict[str, Any] = schemas if schemas is not None else {}
-    params = hoisted(operation.json_schema, published, name)
-    result = hoisted(operation.response_json_schema or {"type": "object"}, published, name)
-    # The contract of each entity it belongs to, under its name — a read's answer may say
-    # nothing of it when `execute` declares no type.
-    for one in operation.entities:
-        contract = contract_of(one)
-        related = contract.pop("$defs", {})
-        hoisted({"$defs": {**related, one.__name__: contract}}, published, name)
+    context = operation.alias
+    params = components.lift(operation.json_schema, classes_in(operation.command), context)
+    result = components.lift(
+        operation.response_json_schema or {"type": "object"},
+        classes_in(operation.response),
+        context,
+    )
+    entities = [components.register_entity(one, context) for one in operation.entities]
     method: dict[str, Any] = {
         "name": name,
         "summary": operation.description.split("\n", 1)[0],
         "description": operation.description,
-        "tags": [
-            {"name": operation.alias},
-            *({"name": one.__name__} for one in operation.entities),
-        ],
+        "tags": [{"name": one} for one in (context, *entities)],
         "paramStructure": "by-name",
         "params": content_descriptors(params),
         "result": {"name": "result", "schema": result},
         "errors": method_error_refs(),
-        "x-sincpro-context": operation.alias,
+        "x-sincpro-context": context,
         "x-sincpro-dto": operation.command.__name__,
         "x-sincpro-role": str(role_of(operation.command)),
         "x-idempotent": operation.idempotent or operation.reads,
@@ -461,14 +424,14 @@ def openrpc_document(
 ) -> dict[str, Any]:
     """The OpenRPC 1.4 document of `methods`.
 
-        openrpc_document("sincpro-rpc", [method_object(...)], schemas=hoisted_models)
+        openrpc_document("sincpro-rpc", [method_object(...)], schemas=components.schemas)
         ->  {"openrpc": "1.4.0", "info": {...}, "methods": [<rpc.discover>, ...],
              "components": {"errors": {...}, "schemas": {..., "ErrorData": {...}}},
              "x-sincpro-context": {...}, "x-sincpro-limits": {"maxBatchSize": 50, ...}}
 
     1. `rpc.discover` first, then every published method.
-    2. `components`: every error code once, the hoisted models and `ErrorData` — what each
-       error's `data` carries.
+    2. `components`: every error code once, the models the methods point at and `ErrorData` —
+       what each error's `data` carries.
     Final: the framework's extensions — the request `context` member and the limits.
     """
     return {

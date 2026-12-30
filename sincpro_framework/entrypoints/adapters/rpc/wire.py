@@ -33,6 +33,7 @@ from sincpro_framework.entrypoints.adapters.rpc.jrpc import (
 )
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Group, Operation, Resolved, Wire
+from sincpro_framework.entrypoints.infrastructure.components import Components
 from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
 from sincpro_framework.use_bus import UseFramework
 
@@ -93,15 +94,17 @@ class RpcSurface:
 
     @cached_property
     def document(self) -> dict[str, Any]:
-        """The OpenRPC document — `rpc.discover` and every method, the nested models of their
-        DTOs hoisted into one `components.schemas`, the limits under `x-sincpro-limits`."""
-        schemas: dict[str, Any] = {}
-        published = [method_object(name, one, schemas) for name, one in self.methods.items()]
+        """The OpenRPC document — `rpc.discover` and every method, the models their DTOs hold
+        once in `components.schemas`, the limits under `x-sincpro-limits`."""
+        components = Components("ErrorData")
+        published = [
+            method_object(name, one, components) for name, one in self.methods.items()
+        ]
         return openrpc_document(
             self.title,
             published,
             version=self.version,
-            schemas=schemas,
+            schemas=components.schemas,
             max_batch_size=self.max_batch_size,
             max_body_bytes=self.max_body_bytes,
         )

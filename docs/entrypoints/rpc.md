@@ -104,7 +104,9 @@ same OpenRPC 1.4 document, tagged with an `ETag`. Each method carries its params
 schema, its `result` from the declared response type, the error codes it can answer by `$ref`
 to `components.errors`, and the framework's facts: `x-sincpro-context`, `x-sincpro-dto`,
 `x-sincpro-requires` or `x-sincpro-access: open`, `x-idempotent` (a read, or
-`@idempotency.once`), and `deprecated` with `x-sunset`.
+`@idempotency.once`), and `deprecated` with `x-sunset`. What several methods share is written once
+under `components.schemas`, each class under one name
+([one name, one class](contracts.md#how-sincpro-does-it-and-why)).
 
 **Off the event loop.** Each call runs on the async threads of the bus that answers it, so a
 blocking `execute` never stalls the ASGI server.

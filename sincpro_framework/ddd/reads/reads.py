@@ -51,7 +51,7 @@ nothing, so it reads exactly what the entity says.
 """
 
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, ClassVar, cast
 
@@ -405,11 +405,27 @@ def events_of(response: type) -> type:
     return held
 
 
-def subject(entity_type: str, entity_id: str) -> Expression:
-    """The events about one record: its type and its identity, together."""
+def subject(entity: type, entity_id: str) -> Expression:
+    """The events about one record: its type and its identity, together.
+
+    in      Issue, "0192…"    →  out  entity_type = Issue and entity_id = 0192…
+    in      Move, "0192…"     →  out  entity_type in (Move, MoveDelivery) and entity_id = 0192…
+
+    Context: an event says the class its record was read as, and a module that extends the record
+    changes that class. It is one record all along, so its events are the ones of every class it
+    is read as, whichever of them is asked for.
+    """
+    classes = extensions.classes_of(extensions.root_of(entity))
+    names = list(dict.fromkeys(one.__name__ for one in classes))
     return All(
         all=[
-            Condition(field="entity_type", value=entity_type),
+            (
+                Condition(field="entity_type", value=names[0])
+                if len(names) == 1
+                else Condition(
+                    field="entity_type", value=cast(Any, names), operator=Operator.IN
+                )
+            ),
             Condition(field="entity_id", value=entity_id),
         ]
     )
@@ -425,31 +441,41 @@ def history_of(*records: Any) -> Criteria:
     if not records:
         raise exceptions.ProgrammingError("history_of needs at least one record")
     pairs = [
-        subject(type(one).__name__, str(getattr(one, identity_name(type(one)))))
-        for one in records
+        subject(type(one), str(getattr(one, identity_name(type(one))))) for one in records
     ]
     return Criteria(selection=pairs[0] if len(pairs) == 1 else Any_(any=pairs))
 
 
-def told(event: Any, unreadable: frozenset[str], display: str) -> Any:
-    """`event` as a caller who may not read `unreadable` of its record is told it: the changes
-    and their labels of those fields left out, the record's display blank when its display is
-    one of them — a copy; the stored event is never touched.
+def told(events: Iterable[Any], entity: type) -> list[Any]:
+    """The events of a record of `entity` as the caller is told them: the changes of a field it
+    may not read left out, with their labels, and the record's display blank when it is one —
+    in copies; the stored events are never touched.
 
-        EntityUpdated(changes={"margin": (10, 12), "number": ("O-1", "O-1b")}), {"margin"}
-            ->  EntityUpdated(changes={"number": ("O-1", "O-1b")})
+        [EntityUpdated(changes={"margin": (10, 12), "number": ("O-1", "O-1b")})], Order
+            ->  [EntityUpdated(changes={"number": ("O-1", "O-1b")})]    margin may not be read
+
+    Context: a field is judged by the rules of every class the record is read as (`subject`): a
+    module guards the fields it adds, whichever class the history is asked for.
     """
-    changes = getattr(event, "changes", None)
-    labels = getattr(event, "field_labels", None)
-    hidden = display in unreadable
-    if not hidden and not (isinstance(changes, dict) and unreadable & changes.keys()):
-        return event
-    update: dict[str, Any] = {"entity_display": ""} if hidden else {}
-    if isinstance(changes, dict):
-        update["changes"] = {k: v for k, v in changes.items() if k not in unreadable}
-    if isinstance(labels, dict):
-        update["field_labels"] = {k: v for k, v in labels.items() if k not in unreadable}
-    return dataclasses.replace(event, **update)
+    access = FieldAccess.current()
+    classes = extensions.classes_of(extensions.root_of(entity))
+    unreadable = {name for one in classes for name in access.unreadable(one)}
+    if not unreadable:
+        return list(events)
+    unnamed = {
+        one.__name__ for one in classes if model_of(one).presented.display in unreadable
+    }
+    answered: list[Any] = []
+    for event in events:
+        update: dict[str, Any] = {}
+        if event.entity_type in unnamed:
+            update["entity_display"] = ""
+        for carried in ("changes", "field_labels"):
+            values = getattr(event, carried, None)
+            if isinstance(values, dict) and unreadable & values.keys():
+                update[carried] = {k: v for k, v in values.items() if k not in unreadable}
+        answered.append(dataclasses.replace(event, **update) if update else event)
+    return answered
 
 
 class EntityReads[T](Feature):
@@ -1152,17 +1178,17 @@ class EntityReads[T](Feature):
            is not a `DomainEvent` is refused.
         2. The identity the events name (`history_identity`): a blank key refused, a key that
            is not the identity — or a history a filter guards — read within reach first.
-        3. `entity_type` is the entity's own name and `entity_id` that identity, and `name` one
-           of `names` when any; the caller's criteria is laid over it — its `where` adds, its
-           order and page replace.
-        4. Each event as the caller is told it (`told`): what it carries of a field of the
+        3. The events about it (`subject`), whichever class it was read as when each was
+           recorded, and `name` one of `names` when any; the caller's criteria is laid over it —
+           its `where` adds, its order and page replace.
+        4. The events as the caller is told them (`told`): what they carry of a field of the
            record the caller may not read left out.
         Final: the page, answered as the response declares it.
         """
         entity, response = declared_by(type(dto))
         events = events_of(response)
         identity = self.history_identity(entity, dto.id.strip(), dto)
-        where = subject(entity.__name__, identity)
+        where = subject(entity, identity)
         wanted: list[str] = [dto.names] if isinstance(dto.names, str) else list(dto.names)
         if wanted:
             where = Node.combined(
@@ -1170,11 +1196,7 @@ class EntityReads[T](Feature):
             )
         criteria = Criteria(selection=where, order=Sort.parse("id")).replaced_by(dto.criteria)
         page = self.reads_from().search(events, criteria)
-        unreadable = FieldAccess.current().unreadable(entity)
-        if unreadable:
-            display = model_of(entity).presented.display
-            page = page.with_items(told(one, unreadable, display) for one in page.items)
-        return response.of(page, criteria)
+        return response.of(page.with_items(told(page.items, entity)), criteria)
 
     def preview(self, dto: Any) -> Any:
         """What the record becomes with the form's values, computed over a record nobody saves.

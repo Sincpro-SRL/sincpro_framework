@@ -441,7 +441,7 @@ with sales.context(ANA):
 | `GetMany[T, R]` | The records of `ids`, in that order; absent ones in `missing` | `GET /customers/many` |
 | `LiteralSearch[T, R]` | The short page a select shows for `text` | `GET /customers/lookup` |
 | `Search[T, R]` | A page by `criteria`, grouped when the criteria groups; `drafts=True` the caller's drafts; `format` JSON or Parquet | `GET /customers` |
-| `DomainEvents[T, R]` | The record's events, oldest first; `names` narrows by wire name | `GET /customers/{id}/events` |
+| `DomainEvents[T, R]` | The record's events, oldest first, whichever class it was [read as](../core/persistence/extensions.md); `names` narrows by wire name | `GET /customers/{id}/events` |
 | `PreviewEntity[T, R]` | What the record becomes with a form's values, computed, nothing stored | `POST /customers/preview` |
 | `Export[T, R]` | Every record the criteria matches, streamed as Parquet, Arrow, JSON Lines, CSV or Excel | `GET /customers/export` |
 

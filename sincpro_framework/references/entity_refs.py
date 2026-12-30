@@ -13,11 +13,12 @@ is calling, as for a request from outside: a use case calling a resolution never
 permission. A record whose entity no bus here reads by a `Get` cannot be resolved.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 from sincpro_framework.auth import security
 from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.reads.reads import (
@@ -28,6 +29,30 @@ from sincpro_framework.ddd.reads.reads import (
     named_in_type,
 )
 from sincpro_framework.use_bus import UseFramework
+
+
+def _entity_read_as(name: str, entities: Collection[type]) -> type | None:
+    """The one of `entities` whose records are read as the class `name` too, by the same key.
+
+        _entity_read_as("MoveDelivery", [Move, Partner])          ->  Move
+        _entity_read_as("MoveTracking", [MoveDelivery, Move])     ->  Move
+        _entity_read_as("Parcel", [Move, Partner])                ->  None
+
+    Context: the nearest to the core, which has every record its modules extend: a consolidated
+    move may have no delivery. `None` too when two entities have a class of that name: either
+    could be the one meant.
+    """
+    extended = [
+        one
+        for one in entities
+        if any(
+            kind.__name__ == name and key_of(kind) == key_of(one)
+            for kind in extensions.classes_of(one)
+        )
+    ]
+    if len({extensions.root_of(one) for one in extended}) != 1:
+        return None
+    return min(extended, key=lambda one: len(one.__mro__))
 
 
 class EntityRefs:
@@ -41,9 +66,14 @@ class EntityRefs:
         """The bus of `ref`'s bounded context, the `Get` it reads the entity with, and its
         `GetMany` when it registered one — read from what is registered now.
 
+            billing.Invoice:0192…        ->  billing, QueryGetInvoice, QueryGetManyInvoices
+            stock.MoveDelivery:0192…     ->  stock, QueryGetMove, None
+
         1. A bounded context it was not given: `AggregateNotFound`, naming the ones it was.
-        2. An entity its bus reads by no `Get`: `AggregateNotFound`, saying what is missing.
-        Final: the bus and its reads.
+        2. The entity it reads the ref with: the one the ref names, else the one a module extends
+           to make that class (`_entity_read_as`).
+        3. None with a `Get`: `AggregateNotFound`, saying what is missing.
+        Final: the bus and the reads of that entity.
         """
         bus = self.buses.get(ref.bounded_context)
         if bus is None:
@@ -51,22 +81,22 @@ class EntityRefs:
                 f"{ref}: no bounded context {ref.bounded_context!r} resolves here — "
                 f"only {', '.join(sorted(self.buses)) or 'none'}"
             )
-        get: type | None = None
-        many: type | None = None
+        gets: dict[type, type] = {}
+        many: dict[type, type] = {}
         for dto in bus.dto_registry.values():
             named = named_in_type(dto)
-            if named is None or named[0].__name__ != ref.entity:
-                continue
-            if get is None and issubclass(dto, Get):
-                get = dto
-            elif many is None and issubclass(dto, GetMany):
-                many = dto
-        if get is None:
+            if named is not None and issubclass(dto, Get):
+                gets.setdefault(named[0], dto)
+            elif named is not None and issubclass(dto, GetMany):
+                many.setdefault(named[0], dto)
+        exact = next((one for one in gets if one.__name__ == ref.entity), None)
+        entity = exact or _entity_read_as(ref.entity, gets)
+        if entity is None:
             raise exceptions.AggregateNotFound(
                 f"{ref}: {ref.bounded_context} reads no {ref.entity} by a Get — register one "
                 "for its refs to resolve"
             )
-        return bus, get, many
+        return bus, gets[entity], many.get(entity)
 
     def resolve(self, ref: EntityRef) -> Any:
         """The record `ref` names, as its `Get` answers it — `AggregateNotFound` when there is

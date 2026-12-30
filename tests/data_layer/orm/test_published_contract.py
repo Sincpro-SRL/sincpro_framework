@@ -38,6 +38,7 @@ from sincpro_framework.ddd import (
     exceptions,
 )
 from sincpro_framework.ddd.metamodel import contract_of, model_of
+from sincpro_framework.ddd.metamodel.services.contract import classes_in
 from sincpro_framework.entrypoints import FastApiGateway, client_contracts, rest
 
 from .engines import fresh
@@ -243,6 +244,15 @@ def test_what_a_field_of_a_module_points_at_is_published_beside_it():
 
     assert {"$ref": "#/$defs/Carrier"} in published["properties"]["carrier"]["anyOf"]
     assert {"Partner", "Carrier", "Vehicle"} <= set(published["$defs"])
+
+
+def test_what_a_module_defines_is_known_by_its_class():
+    """A document that joins contexts asks it, to tell this `Size` from another context's."""
+    core = a_core()
+    MemoryRepository().extended(core.Move, a_module_over(core))
+
+    assert classes_in(core.Move)["Size"] is Size
+    assert set(contract_of(core.Move)["$defs"]) <= set(classes_in(core.Move))
 
 
 def test_a_reading_changes_nothing_of_the_contract(engine_url):

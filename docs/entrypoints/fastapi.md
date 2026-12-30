@@ -199,7 +199,10 @@ The document writes each definition once, under `components.schemas`: the `Crite
 takes, an entity a hundred routes answer. Each route points at it, so the document grows with the
 classes a service publishes and not with its routes. When a body of the service holds a class
 named like one of a criteria's own, `Item` say, the parameters point at `Item-Parameter`, beside
-the service's `Item`.
+the service's `Item`. Two classes of the service with one name are both there, each with its own
+fields: the ones a route receives or answers with their module before them, as FastAPI names them,
+and an entity whose name another class has with its context before it, `courses.Session`
+([one name, one class](contracts.md#how-sincpro-does-it-and-why)).
 
 ### Check the error response as a caller sees it
 

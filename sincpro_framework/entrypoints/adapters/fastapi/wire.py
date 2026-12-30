@@ -38,8 +38,6 @@ from sincpro_framework.auth import AccessControl
 from sincpro_framework.common import failures
 from sincpro_framework.common.naming import kebab
 from sincpro_framework.data_layer.caching import Idempotency
-from sincpro_framework.ddd.metamodel import contract_of
-from sincpro_framework.ddd.metamodel.services.contract import entities_in
 from sincpro_framework.ddd.query import MEDIA_TYPES, PARQUET, Streamed
 from sincpro_framework.ddd.reads.reads import Search, named_in_type, parquet_written
 from sincpro_framework.entrypoints.adapters.fastapi import exceptions
@@ -50,6 +48,7 @@ from sincpro_framework.entrypoints.adapters.fastapi.calling import (
 from sincpro_framework.entrypoints.adapters.fastapi.contracts import (
     CONTRACTS,
     DEFINITIONS,
+    CarriedContracts,
     inlined,
 )
 from sincpro_framework.entrypoints.adapters.fastapi.problems import (
@@ -393,7 +392,11 @@ def _read_from_url(command: type) -> Any:
 
 
 def _documented(
-    operation: Operation, path_fields: Sequence[str], from_url: bool
+    operation: Operation,
+    path_fields: Sequence[str],
+    from_url: bool,
+    answered: Any,
+    carried: CarriedContracts,
 ) -> dict[str, Any]:
     """The OpenAPI of one method of a route, beyond what FastAPI derives.
 
@@ -403,9 +406,8 @@ def _documented(
        for its entity (`role_of`), `x-sincpro-query` that it only reads (`Operation.reads`) — a
        `Get` served by `POST` too —, `x-sincpro-entities` what it belongs to, and
        `x-sincpro-dry-run` that its Command may be run dry.
-    Final: the contracts of the entities it belongs to — a read's (`Get[Project, …]`) is named
-    by its DTO, even when `execute` declares no answer — and of the ones its answer reaches,
-    for `contracted_document`.
+    Final: the contracts it carries for `contracted_document`, `answered` what FastAPI describes
+    its answer from.
     """
     command = operation.command
     extra = operation_extra(operation.bus, command)
@@ -424,8 +426,7 @@ def _documented(
         extra["x-sincpro-entities"] = [one.__name__ for one in operation.entities]
     if issubclass(command, DryRunnable):
         extra["x-sincpro-dry-run"] = True
-    reached = [*operation.entities, *entities_in(operation.response, set())]
-    extra[CONTRACTS] = {one.__name__: contract_of(one) for one in dict.fromkeys(reached)}
+    extra[CONTRACTS] = carried.by(operation, None if from_url else command, answered)
     return extra
 
 
@@ -438,6 +439,7 @@ class FastApiWire(Wire[RestBinding]):
         """`profile` decides how a path is derived and whether a `Query` also answers `POST`."""
         self.profile: Profile = profile
         self._repeated: set[str] = set()
+        self._carried: CarriedContracts = CarriedContracts()
 
     # Deriving and naming
 
@@ -667,7 +669,9 @@ class FastApiWire(Wire[RestBinding]):
                 _endpoint(command, from_url, call, status, binding.location, prefix),
                 methods=[method],
                 operation_id=f"{operation_id}_by_body" if by_body else operation_id,
-                openapi_extra=_documented(operation, path_fields, from_url),
+                openapi_extra=_documented(
+                    operation, path_fields, from_url, shared["response_model"], self._carried
+                ),
                 route_class_override=(
                     _PathIntoBody if path_fields and not from_url else APIRoute
                 ),
@@ -724,6 +728,7 @@ class FastApiWire(Wire[RestBinding]):
 
         The router's prefix is the one of the first operation of that bounded context.
         """
+        self._carried = CarriedContracts()
         routers: dict[str, APIRouter] = {}
         for one in self.ordered(surface):
             alias = one.operation.alias

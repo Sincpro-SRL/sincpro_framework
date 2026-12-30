@@ -50,6 +50,14 @@ message and every client that used the old name.
   `ValueObject` rules) for building forms offline. The OpenAPI and OpenRPC documents do the same
   under `components.schemas`, so what a hundred routes share is written once and every pointer
   leads to it.
+- **One name, one class.** A class is known by its name inside its bounded context, and a contract
+  holds one context. An OpenAPI or OpenRPC document joins every context a service publishes, and two
+  of them may name a class alike: `accounts` has the `Session` of who is signed in, `courses` the
+  `Session` of a day's class. The first one published is `Session`, the other one
+  `courses.Session`, and whatever speaks of either points at its own. Two classes of one name in one
+  answer, the lines of a sale and the lines of its delivery, are told apart by their modules:
+  `sales__domain__Line`, `stock__domain__Line`. So are, in a [FastAPI](fastapi.md) application, the
+  ones its routes receive or answer.
 - **The same contract before and after the first request.** What the database keeps of each
   entity and the fields the installed modules add ([extensions](../core/persistence/extensions.md))
   are asked for when the contract is written. An export runs in a process that reads nothing, and

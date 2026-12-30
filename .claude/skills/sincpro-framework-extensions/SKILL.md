@@ -64,6 +64,11 @@ record of several tables — `save` does.
 consolidated class has each one it declares a field for. A filter crosses to an extension as to any
 other class (`Through(through="deliveries", …)`).
 
+**Events and references.** An event says the class its record was read as (`Move`, then
+`MoveDelivery` once a module took it up). `DomainEvents[Move, R]`, `history_of(move)`, a
+conversation's timeline and `PublishOnCommit(entities=[Move])` take the events of every class of the
+record, and an `EntityRef` of a `MoveDelivery` resolves through the `Get` of `Move`.
+
 **Removing.** `remove` and `remove_all`, given the core or any extension, remove the record: the
 rows and the owned parts every module has of it. No module's data can be taken away on its own.
 
@@ -89,6 +94,8 @@ rows and the owned parts every module has of it. No module's data can be taken a
   not.
 - **Editing a stored `Move` with `route` through a store that is not a `Repository`** — only a store
   with the `Extends` capability can give a record the rows of an extension.
+- **A criteria by hand on `entity_type = "Move"`** — it misses what was recorded once a module took
+  the move up. A record's history is `DomainEvents[Move, R]` or `history_of(move)`.
 - **Expecting generated stubs, `move.ext(Type)` or a build step** — there are none on purpose: the
   extension is a class, and the type checker follows classes.
 

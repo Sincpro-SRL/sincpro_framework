@@ -6,7 +6,7 @@ reads declare nothing — open. Whoever resolves a ref is decided by the record'
 lent the permission of the use case that asked.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, make_dataclass
 
 import pytest
 
@@ -106,6 +106,45 @@ class ResponseSecret(ResponseRecord):
 
 
 class QueryGetSecret(Get[Secret, ResponseSecret]):
+    pass
+
+
+@dataclass
+class Shipment(Entity):
+    number: str = ""
+
+
+@dataclass
+class TrackedShipment(Shipment):
+    carrier: str = ""
+
+
+@dataclass
+class ExpressShipment(TrackedShipment):
+    hours: int = 0
+
+
+class ResponseShipment(ResponseRecord):
+    shipment: Shipment
+
+
+class ResponseShipments(ResponseRecords):
+    shipments: list[Shipment]
+
+
+class ResponseTrackedShipment(ResponseRecord):
+    shipment: TrackedShipment
+
+
+class QueryGetShipment(Get[Shipment, ResponseShipment]):
+    pass
+
+
+class QueryGetShipments(GetMany[Shipment, ResponseShipments]):
+    pass
+
+
+class QueryGetTrackedShipment(Get[TrackedShipment, ResponseTrackedShipment]):
     pass
 
 
@@ -222,6 +261,63 @@ def test_many_refs_resolve_in_the_order_asked_with_none_for_a_record_not_there(w
         member, invoice, gone = world.refs.resolve_many(asked)
 
     assert (member.name, invoice.number, gone) == ("Ana Pérez", "F-0042", None)
+
+
+def test_a_ref_to_a_record_a_module_extended_is_read_with_the_get_of_what_it_extends():
+    """A shipment, one the tracking module follows, and one the express module takes from that:
+    a ref says which class its record is, and stock reads the first two."""
+    repository = MemoryRepository().extended(Shipment, TrackedShipment, ExpressShipment)
+    stock = UseFramework("stock", log_after_execution=False)
+    stock.add_dependency("repository", repository)
+    stock.feature([QueryGetShipment, QueryGetShipments])(EntityReads[Shipment])
+    references = EntityRefs([stock])
+    tracked = TrackedShipment(number="S-1", carrier="DHL")
+    express = ExpressShipment(number="S-2", carrier="UPS", hours=4)
+    repository.save([tracked, express])
+    to_tracked = EntityRef.of(tracked, bounded_context="stock")
+    to_express = EntityRef.of(express, bounded_context="stock")
+
+    assert str(to_tracked) == f"stock.TrackedShipment:{tracked.id}"
+    assert references.resolve(to_tracked).carrier == "DHL"
+    assert [one.number for one in references.resolve_many([to_express, to_tracked])] == [
+        "S-2",
+        "S-1",
+    ]
+
+    stock.feature(QueryGetTrackedShipment)(EntityReads[TrackedShipment])
+
+    assert [references.reads(one)[1] for one in (to_tracked, to_express)] == [
+        QueryGetTrackedShipment,
+        QueryGetShipment,
+    ]
+    with pytest.raises(ddd_exceptions.AggregateNotFound, match="reads no Parcel by a Get"):
+        references.resolve(EntityRef("stock", "Parcel", tracked.id))
+
+
+def test_a_ref_is_not_read_as_another_record_that_happens_to_have_its_key():
+    """The customs module finds its shipments by their declaration, and two modules call their
+    class `Insured`, one of a shipment and one of an invoice: the `Get` of what they extend
+    would look for that key among its own."""
+    Declared = make_dataclass(
+        "Declared",
+        [("declaration", str, "")],
+        bases=(Shipment,),
+        namespace={"DEFAULT_GET_ID": classmethod(lambda cls: "declaration")},
+    )
+    repository = (
+        MemoryRepository()
+        .extended(Shipment, Declared, make_dataclass("Insured", [], bases=(Shipment,)))
+        .extended(Invoice, make_dataclass("Insured", [], bases=(Invoice,)))
+    )
+    stock = UseFramework("stock", log_after_execution=False)
+    stock.add_dependency("repository", repository)
+    stock.feature(QueryGetShipment)(EntityReads[Shipment])
+    stock.feature(QueryGetInvoice)(EntityReads[Invoice])
+    repository.save(Shipment(id="D-7", number="S-7"))
+
+    for name in ("Declared", "Insured"):
+        with pytest.raises(ddd_exceptions.AggregateNotFound, match=f"reads no {name} by a"):
+            EntityRefs([stock]).resolve(EntityRef("stock", name, "D-7"))
 
 
 def test_resolving_never_lends_a_permission_the_caller_lacks(world: World):

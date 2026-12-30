@@ -313,7 +313,7 @@ def tables_beside(entity: type) -> list[Table]:
 
     An extension that stores its columns in the entity's own table has no row apart.
     """
-    read_from = {*entity.__mro__, *extension_typing.MADE_OF.get(entity, ())}
+    read_from = {*entity.__mro__, *extensions.MADE_OF.get(entity, ())}
     beside = [
         extension_typing.STORED_IN[one]
         for one in extension_typing.classes_of_row(entity)
