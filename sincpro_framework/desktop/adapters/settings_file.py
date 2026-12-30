@@ -1,5 +1,8 @@
 """`desktop.yml`: the one file a person edits, with the project's settings and the framework's."""
 
+import locale
+from codecs import BOM_UTF16_BE, BOM_UTF16_LE
+from contextlib import suppress
 from pathlib import Path
 
 import yaml
@@ -47,6 +50,21 @@ class SettingsFile:
         self.path = path
         self.template = template
 
+    def _bring_to_utf_8(self) -> None:
+        """Save the same text as UTF-8 when an editor saved it in another encoding.
+
+        Context: until 2019 the Notepad of Windows saved in the one of the machine, and many tills have
+        that Notepad. With one `ñ` nothing would read the file, and the program would not open.
+        """
+        written = self.path.read_bytes()
+        try:
+            written.decode("utf-8")
+        except UnicodeDecodeError:
+            is_utf_16 = written.startswith((BOM_UTF16_LE, BOM_UTF16_BE))
+            saved_in = "utf-16" if is_utf_16 else locale.getencoding()
+            with suppress(UnicodeDecodeError):  # who reads it next says in which line
+                write_whole(self.path, self.path.read_text(encoding=saved_in))
+
     def complete(self) -> None:
         """Write the sections that are not there: all of them the first time, and later the ones an
         update brought.
@@ -60,6 +78,7 @@ class SettingsFile:
         if not self.path.exists():
             write_whole(self.path, "\n".join(ours.values()))
             return
+        self._bring_to_utf_8()
         theirs = load_yaml_file(str(self.path)) or {}
         missing = [text for name, text in ours.items() if name not in theirs]
         if missing:

@@ -506,6 +506,19 @@ def test_a_refused_value_says_the_file_the_line_and_what_it_expected(tmp_path: P
     ]
 
 
+def test_a_file_saved_in_another_encoding_says_the_line(tmp_path: Path):
+    document = tmp_path / "conf.yml"
+    comments = (
+        "# how long it waits\n" * 1000
+    )  # it is read by parts, and this is in the second one
+    document.write_bytes(f"shop:\n{comments}  title: Café\n".encode("cp1252"))
+
+    with pytest.raises(UnicodeDecodeError) as refused:
+        build_config_obj(ShopSettings, str(document), "shop")
+
+    assert refused.value.__notes__ == [f"{document}, line 1002: it is not saved as UTF-8"]
+
+
 def test_a_file_is_read_as_utf_8_whatever_the_system_uses(tmp_path: Path):
     """Windows' own encoding is another one: the interpreter is asked to complain of any file
     opened without saying its encoding."""

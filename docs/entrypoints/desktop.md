@@ -421,7 +421,8 @@ install the program: the version that wrote it or a later one, which migrates it
 copy, on another disk, is the backup for the day this one breaks.
 
 `desktop.yml` is written the first time, from the manifest's `settings`. A version that brings new sections
-adds them below what the person wrote. The section `desktop` is the framework's:
+adds them below what the person wrote. An older Notepad saves it in the encoding of the machine: it is
+understood, and saved as UTF-8 with the same text. The section `desktop` is the framework's:
 
 ```yaml
 desktop:
