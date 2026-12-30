@@ -106,10 +106,11 @@ an update has not finished. A start that finds it puts the copy back before anyt
 power between two steps leaves a database that looks clean and is half-way. The copies are made and put
 back with SQLite's own backup, so they hold what was still in its write-ahead log.
 
-**An update is an offer.** No answer from the server of the updates is an ordinary day. A version is
-downloaded when the person asks, or alone if they prefer so in `desktop.yml`; it is installed when they
-close the program, or now. Never in the middle of a sale. Only the last version is downloaded: it is the
-whole program, with every migration since the first.
+**An update is an offer.** The program looks for one when it opens and every six hours. No answer from the
+server of the updates is an ordinary day: it looks again in some minutes, for the internet comes and goes.
+A version is downloaded when the person asks, or alone if they prefer so in `desktop.yml`; it is installed
+when they close the program, or now. Never in the middle of a sale. Only the last version is downloaded: it
+is the whole program, with every migration since the first.
 
 **It is tested as it is delivered.** `test` installs what `build` made, opens it with an empty data
 folder, and drives the real window over that same packed program with the project's own tests. `release`

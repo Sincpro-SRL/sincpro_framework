@@ -25,6 +25,7 @@ use crate::infrastructure::log::Log;
 use crate::services::{backend, screens};
 
 const BETWEEN_LOOKS: Duration = Duration::from_hours(6);
+const WITH_NO_ANSWER: Duration = Duration::from_mins(15);
 const UNTIL_READY: Duration = Duration::from_secs(2);
 const UNTIL_COPIED: Duration = Duration::from_millis(250);
 
@@ -341,7 +342,8 @@ pub fn go_back(handle: &AppHandle) -> Result<(), RuntimeError> {
 }
 
 /// Look for a newer version once the program is open, and some hours later: a till is not closed
-/// for days. It ends with the program.
+/// for days. With no answer it looks again soon: a shop turns on its router with everything else, and
+/// it takes longer. It ends with the program.
 pub fn look_for_newer_ones(handle: &AppHandle) {
     loop {
         thread::sleep(UNTIL_READY);
@@ -353,7 +355,10 @@ pub fn look_for_newer_ones(handle: &AppHandle) {
         if !is_waiting {
             if let Err(error) = block_on(check(handle)) {
                 handle.state::<Log>().say(&format!("no news of other versions: {error}"));
-            } else if mode == DownloadMode::Automatic && offer(handle).is_some() {
+                thread::sleep(WITH_NO_ANSWER);
+                continue;
+            }
+            if mode == DownloadMode::Automatic && offer(handle).is_some() {
                 let _ = block_on(download(handle));
             }
         }
