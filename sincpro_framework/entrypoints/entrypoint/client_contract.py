@@ -34,14 +34,13 @@ is published apart from any wire (`metamodel_of`). A client generates their type
 backend reads what it may subscribe to. Not asked, the document and its version are what they were.
 """
 
-import hashlib
-import json
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.naming import local_name, registered_name
+from sincpro_framework.common.serialization import document_text, document_version
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.domain.surface import ManifestEntry
 from sincpro_framework.entrypoints.services.gateway import Gateway
@@ -90,8 +89,7 @@ def with_version(content: Mapping[str, Any]) -> dict[str, Any]:
     with_version({"alias": "billing", …})   ->  {"version": "9b1c…", "alias": "billing", …}
     """
     said = {name: value for name, value in content.items() if name != "version"}
-    written = json.dumps(said, sort_keys=True, separators=(",", ":"), default=str)
-    return {"version": hashlib.sha256(written.encode()).hexdigest(), **said}
+    return {"version": document_version(said), **said}
 
 
 def client_contracts(
@@ -173,10 +171,9 @@ def client_contracts(
 
 
 def contract_bytes(contract: dict[str, Any]) -> bytes:
-    """A contract as it is written and served — keys sorted, indented, a final newline: the same
-    document is the same bytes, so a diff shows only what changed."""
-    text = json.dumps(contract, indent=2, sort_keys=True, ensure_ascii=False, default=str)
-    return (text + "\n").encode("utf-8")
+    """A contract as it is written and served (`document_text`): the same document is the same bytes,
+    and the fields of each model are in the order they were declared."""
+    return document_text(contract).encode("utf-8")
 
 
 def export_client_contract(

@@ -150,6 +150,8 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `disposition` | A `Content-Disposition` that keeps a file's name in any language (RFC 6266): in ASCII for old clients (`header_text`, its quotes and backslashes left out), whole in UTF-8 for the rest — `kind` is `inline` to see it, `attachment` to save it. |
+| `document_text` | A document as JSON, for a file or an answer. |
+| `document_version` | The fingerprint of everything a document says besides its own `version` — the order of the fields too, so whoever holds it reads it again when they are moved. |
 | `header_text` | `text` in printable ASCII: accents dropped by their decomposition, the rest left out. |
 | `pack` | `value` as JSON — see `values_of`. |
 | `read_values` | What `values_of` wrote, from JSON text or already parsed — each tagged `bytes` back as bytes. |
@@ -1153,7 +1155,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `describe` | What answers `command` on this bus: the handler that runs, what it replaced, and the interceptors around it. |
 | `dtos` | DTO classes keyed by name, feature and application service DTOs both included. |
 | `entity_tags` | Tags the Feature, ApplicationService or Command it decorates with the entities it concerns, and returns the class as it is. |
-| `export_metamodel` | Write the metamodel of `bus` to `path` as JSON — keys sorted, indented, ending in a newline, so the same code writes the same bytes and a diff shows only what changed — and answer its version. |
+| `export_metamodel` | Write the metamodel of `bus` to `path` as JSON (`document_text`) — the same code writes the same bytes, so a diff shows only what changed — and answer its version. |
 | `features` | Feature registry keyed by DTO name, described. |
 | `metamodel_of` | Every model `bus` reaches, the operations a client calls, and the version of the whole — of the `operations` named (their Commands' class names), when a wire publishes only what it exposes. |
 | `operations_of` | Every operation of the bus — built now if it was not yet; a reference is described from its registrations. |

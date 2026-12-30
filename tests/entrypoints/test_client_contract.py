@@ -243,6 +243,38 @@ def test_the_same_gateways_write_the_same_bytes(tmp_path):
     assert json.loads(first.read_text()) == client_contracts(wires(tracker()))["tracker"]
 
 
+def test_the_fields_of_a_record_are_written_in_the_order_they_were_declared(tmp_path):
+    """A screen that is told no other order shows them so: the name, then the tax id, then where it
+    is — and not the address first because of its letter."""
+
+    @dataclass(kw_only=True)
+    class Contact(Entity):
+        name: str = ""
+        tax_id: str = ""
+        address: str = ""
+
+    class CommandCallContact(DataTransferObject):
+        contact: EntityID[Contact]
+        reason: str
+        at: str
+
+    contacts = UseFramework("contacts", log_after_execution=False)
+
+    @contacts.feature(CommandCallContact)
+    @rpc()
+    class CallContact(Feature):
+        def execute(self, dto: CommandCallContact) -> None:
+            return None
+
+    written = export_client_contract(wires(contacts), tmp_path)["contacts"]
+
+    contract = json.loads(written.read_text())
+    declared = [one for one in contract["models"]["Contact"]["properties"] if one != "id"]
+    assert declared[-3:] == ["name", "tax_id", "address"]
+    [command] = contract["operations"].values()
+    assert list(command["input"]["properties"]) == ["contact", "reason", "at"]
+
+
 def test_a_document_asked_before_changes_nothing_of_a_contract():
     """The incident: once somebody had asked a service for `/openapi.json`, its contract published
     the criteria of every command with what the framework's own reads say of theirs."""
