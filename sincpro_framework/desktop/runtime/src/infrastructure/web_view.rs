@@ -1,6 +1,11 @@
 //! What a page needs of the web view of one system, and Tauri does not ask it for.
 
+#[cfg(windows)]
+use tauri::Manager;
 use tauri::WebviewWindow;
+
+#[cfg(windows)]
+use crate::infrastructure::log::Log;
 
 /// On Linux a page opens a window only when a person clicks, unless it is told otherwise. The one the
 /// customer sees opens by itself each morning.
@@ -29,7 +34,7 @@ pub fn let_its_page_open_others(window: &WebviewWindow) -> tauri::Result<()> {
 pub fn close_with_its_page(window: &WebviewWindow) -> tauri::Result<()> {
     use webview2_com::WindowCloseRequestedEventHandler;
 
-    let left_empty = window.clone();
+    let (shown, left_empty) = (window.clone(), window.clone());
     window.with_webview(move |webview| {
         let its_page_closed =
             WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
@@ -38,10 +43,14 @@ pub fn close_with_its_page(window: &WebviewWindow) -> tauri::Result<()> {
             }));
         let mut unused = 0; // the number to stop hearing it
         // SAFETY: Tauri gives the web view on the thread that made it, and it lives while it does.
-        let _ = unsafe {
+        let heard = unsafe {
             webview.controller().CoreWebView2().and_then(|page| {
                 page.add_WindowCloseRequested(&its_page_closed, &raw mut unused)
             })
         };
+        if let Err(error) = heard {
+            let said = format!("a window may stay empty, its page is not heard: {error}");
+            shown.state::<Log>().say(&said);
+        }
     })
 }

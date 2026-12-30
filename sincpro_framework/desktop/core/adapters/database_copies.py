@@ -23,7 +23,10 @@ from sincpro_framework.desktop.core.domain.contract import FailureCode
 from sincpro_framework.desktop.core.domain.database_copy import UNKNOWN, DatabaseCopy
 from sincpro_framework.desktop.core.domain.folders import DATABASE, DesktopFolders
 from sincpro_framework.desktop.core.domain.version import ProgramVersion
-from sincpro_framework.desktop.core.infrastructure.whole_files import once_nobody_has_it
+from sincpro_framework.desktop.core.infrastructure.sqlite_files import (
+    copy_database,
+    open_database,
+)
 from sincpro_framework.sincpro_logger import logger
 
 FAILURES = {
@@ -56,51 +59,16 @@ def failure_code_of(error: BaseException, otherwise: FailureCode) -> FailureCode
     return otherwise
 
 
-def _open(database: Path, timeout: float = 5.0) -> closing[sqlite3.Connection]:
-    """A database for a `with`, whose changes are on the disk for real on macOS too: there SQLite
-    asks it only when it is told."""
-    opened = sqlite3.connect(database, timeout)
-    opened.execute("pragma fullfsync = on")
-    return closing(opened)
-
-
 def _is_empty(database: Path) -> bool:
     """Whether there is nothing in it: no file yet, or a file with no table. One that cannot be read
     is not empty."""
     if not database.stat().st_size:
         return True
-    with _open(database) as opened:
+    with open_database(database) as opened:
         try:
             return opened.execute("select count(*) from sqlite_master").fetchone() == (0,)
         except sqlite3.DatabaseError:
             return False
-
-
-def copy_database(database: Path, copy: Path) -> None:
-    """One database copied whole, while it is used.
-
-    1. Into a file with another name, by SQLite's backup.
-    2. As one file alone, with no write-ahead log beside it, and read from end to end.
-    Final: it takes its name, so a copy that has it is good.
-    """
-    part = copy.with_name(f"{copy.name}.part")
-    # A database that was in write-ahead mode may leave its log beside it: macOS's SQLite does.
-    parts = [part, *(part.with_name(f"{part.name}{end}") for end in ("-wal", "-shm"))]
-    for file in parts:
-        file.unlink(missing_ok=True)
-    try:
-        with _open(database) as origin, _open(part) as destination:
-            origin.backup(destination)
-            destination.execute("pragma journal_mode = delete")
-            (verdict,) = destination.execute("pragma quick_check(1)").fetchone()
-        if verdict != "ok":
-            damaged = sqlite3.DatabaseError(f"{database.name}: {verdict}")
-            damaged.sqlite_errorcode = sqlite3.SQLITE_CORRUPT
-            raise damaged
-        once_nobody_has_it(lambda: part.replace(copy))
-    finally:
-        for file in parts:
-            file.unlink(missing_ok=True)
 
 
 class DatabaseCopies:
@@ -150,7 +118,7 @@ class DatabaseCopies:
     def _empty(self, database: str) -> None:
         with (
             closing(sqlite3.connect(":memory:")) as nothing,
-            _open(self.folders.data / database) as destination,
+            open_database(self.folders.data / database) as destination,
         ):
             nothing.backup(destination)
 
@@ -177,8 +145,8 @@ class DatabaseCopies:
                 logger.warning(f"{copy} is not there: {database} stays as it is")
                 continue
             with (
-                _open(self.folders.copies / copy) as origin,
-                _open(self.folders.data / database) as destination,
+                open_database(self.folders.copies / copy) as origin,
+                open_database(self.folders.data / database) as destination,
             ):
                 origin.backup(destination)
 
@@ -224,12 +192,12 @@ class DatabaseCopies:
         """Every database in the mode in which a report is read while a sale is written. It is a
         property of the file: once is enough."""
         for database in self.databases():
-            with _open(self.folders.data / database) as opened:
+            with open_database(self.folders.data / database) as opened:
                 opened.execute("pragma journal_mode = wal")
 
     def gather(self) -> None:
         """Everything that was saved in the file of its database, and nothing only in the log beside
         it: a person who copies that one file by hand has the sales of today."""
         for database in self.databases():
-            with _open(self.folders.data / database, timeout=1) as opened:
+            with open_database(self.folders.data / database, timeout=1) as opened:
                 opened.execute("pragma wal_checkpoint(truncate)")

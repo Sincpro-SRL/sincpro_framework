@@ -51,7 +51,7 @@ mod tests {
         let path = save(&folder, "Example report", &folder.join("logs"), &facts).unwrap();
 
         let mut report = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
-        let names: Vec<String> = report.file_names().map(str::to_owned).collect();
+        let names: Vec<_> = report.file_names().map(Result::unwrap).collect();
         assert_eq!(names, ["report.json", "program.log"]);
         assert!(report.by_name("program.log").is_ok());
         fs::remove_dir_all(folder).unwrap();

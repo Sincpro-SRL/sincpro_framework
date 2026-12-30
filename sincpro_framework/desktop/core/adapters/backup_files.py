@@ -19,10 +19,10 @@ from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 
-from sincpro_framework.desktop.core.adapters.database_copies import copy_database
 from sincpro_framework.desktop.core.domain import exceptions
 from sincpro_framework.desktop.core.domain.backup import BackupFacts, DesktopBackup
 from sincpro_framework.desktop.core.domain.folders import DATABASE, DesktopFolders
+from sincpro_framework.desktop.core.infrastructure.sqlite_files import copy_database
 from sincpro_framework.desktop.core.infrastructure.whole_files import (
     on_the_disk,
     once_nobody_has_it,
