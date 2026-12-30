@@ -71,7 +71,7 @@ class OpenProgram:
         }[sys.platform]
         given = {DATA_FOLDER: str(data_folder), **(variables or {})}
         with (logs / "console.log").open("ab") as console:
-            self.process = subprocess.Popen(
+            self.process: subprocess.Popen[bytes] = subprocess.Popen(
                 [str(program)],
                 env={**os.environ, **machine, **given},
                 stdin=subprocess.DEVNULL,
