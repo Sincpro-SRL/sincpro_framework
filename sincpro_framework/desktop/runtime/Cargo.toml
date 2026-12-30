@@ -36,7 +36,7 @@ tauri-plugin-wdio-webdriver = { version = "2", optional = true }
 thiserror = "2"
 time = { version = "0.3", features = ["formatting", "macros"] }
 uuid = { version = "1", features = ["v4"] }
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 rustls = { version = "0.23", default-features = false } # the one of the updater
