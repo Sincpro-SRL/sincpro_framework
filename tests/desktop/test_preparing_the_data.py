@@ -3,6 +3,7 @@ changes it, put back when that does not finish, and never opened by a program th
 it."""
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 from threading import Timer
@@ -47,6 +48,13 @@ class Installation:
         folder = self.data / "copies"
         files = sorted(one.name for one in folder.iterdir()) if folder.exists() else []
         return [one for one in files if kind in one]
+
+    def goes_back_to_the_first_day_of_its_clock(self) -> None:
+        """What an old computer does each morning once its battery ended: every file it has is of
+        years later."""
+        for copy in (self.data / "copies").iterdir():
+            later = copy.stat().st_mtime + 500_000_000
+            os.utime(copy, (later, later))
 
 
 @pytest.fixture
@@ -179,26 +187,42 @@ def test_a_copy_of_a_version_this_program_does_not_know_is_not_offered(installat
     assert sales_of(installation.data)[1] == ["customer", "place", "currency"]
 
 
-def test_the_last_three_copies_are_there_and_what_was_set_aside_always(installation):
+@pytest.mark.parametrize("has_a_battery", [True, False])
+def test_the_last_three_copies_are_there_and_what_was_set_aside_always(
+    installation, has_a_battery
+):
     for version in ("3.5.0", "3.6.0", "3.8.0", "4.0.0"):
         installation.open(version)
+    if not has_a_battery:
+        installation.goes_back_to_the_first_day_of_its_clock()
+
+    installation.open("3.6.0", use_copy=True)
+    installation.open("4.0.0")
+
+    assert installation.copies() == [
+        "main_of_3.6.0_before_3.8.0.sqlite3",
+        "main_of_3.6.0_before_4.0.0.sqlite3",
+        "main_of_3.8.0_before_4.0.0.sqlite3",
+    ]
+    assert len(installation.copies("_set_aside_")) == 1
+
+
+def test_no_copy_is_deleted_before_the_new_version_opened_the_data(installation):
+    for version in ("3.5.0", "3.6.0", "3.8.0", "4.0.0"):
+        installation.open(version)
+    sell(installation.data)
+    before = content(installation.data / "main.sqlite3")
+    installation.goes_back_to_the_first_day_of_its_clock()
+
+    installation.refusal("4.1.0")
+
+    assert content(installation.data / "main.sqlite3") == before
     assert installation.copies() == [
         "main_of_3.5.0_before_3.6.0.sqlite3",
         "main_of_3.6.0_before_3.8.0.sqlite3",
         "main_of_3.8.0_before_4.0.0.sqlite3",
+        "main_of_4.0.0_before_4.1.0.sqlite3",
     ]
-
-    installation.open("3.8.0", use_copy=True)
-    installation.open("4.0.0")
-    installation.open("3.8.0", use_copy=True)
-    installation.refusal("4.1.0")
-
-    assert installation.copies() == [
-        "main_of_3.6.0_before_3.8.0.sqlite3",
-        "main_of_3.8.0_before_4.0.0.sqlite3",
-        "main_of_3.8.0_before_4.1.0.sqlite3",
-    ]
-    assert len(installation.copies("_set_aside_")) == 2
 
 
 def test_an_old_copy_that_somebody_has_open_stops_nothing(installation):

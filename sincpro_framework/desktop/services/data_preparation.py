@@ -103,10 +103,9 @@ class DataPreparation:
     def _run(self, steps: Sequence[Step], say: Callable[[Preparing], None]) -> None:
         """The pending steps, over a copy that a cut or a failure puts back.
 
-        1. The databases copied, and the mark that names the copies. Only then is an old copy
-           removed.
+        1. The databases copied, and the mark that names the copies.
         2. Each step, said before it runs. One that fails puts the copies back.
-        Final: the mark is removed.
+        Final: the mark is removed, and only then the copies that are too old.
         """
         assert self.migrations is not None
         written_by = self.records.memory().version or UNKNOWN
@@ -114,7 +113,6 @@ class DataPreparation:
         self.records.update_starts(
             UnfinishedUpdate(version=self.version, of=written_by, copies=made)
         )
-        self.copies.remove_old(self.retained_copies)
         try:
             for number, step in enumerate(steps, 1):
                 say(Preparing(step=step.message, number=number, of=len(steps)))
@@ -131,6 +129,7 @@ class DataPreparation:
                 )
             ) from error
         self.records.update_finished()
+        self.copies.remove_old(self.retained_copies)
 
     def _prepare(self, say: Callable[[Preparing], None], use_copy: bool) -> None:
         self._put_back_what_did_not_finish()

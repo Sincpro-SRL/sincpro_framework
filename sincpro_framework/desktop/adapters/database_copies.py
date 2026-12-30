@@ -11,7 +11,9 @@ over. A database is never renamed nor deleted: the project has it open, and Wind
 """
 
 import errno
+import os
 import sqlite3
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing
 from datetime import datetime
@@ -119,10 +121,19 @@ class DatabaseCopies:
         return copies
 
     def make(self, of: str, before: str) -> dict[str, str]:
-        """Every database copied as version `of` left it, before another one changes it."""
-        return self._copy_all(
+        """Every database copied as version `of` left it, before another one changes it.
+
+        Its date is after the one of every other copy, for that is how the last ones are told. Context:
+        an old computer whose battery ended starts each day on the first one of its clock.
+        """
+        dates = [copy.stat().st_mtime for copy in self.folders.copies.glob(f"*{DATABASE}")]
+        made = self._copy_all(
             lambda database: DatabaseCopy(database=database, of=of, before=before).file
         )
+        moment = max([time.time(), *(date + 1 for date in dates)])
+        for copy in made.values():
+            os.utime(self.folders.copies / copy, (moment, moment))
+        return made
 
     def set_aside(self, of: str) -> dict[str, str]:
         """Every database copied under a name nothing ever deletes: what a later version wrote, on
