@@ -159,9 +159,11 @@ endif
 	poetry version $(VERSION)
 	@echo "Version updated successfully"
 
+# PyPI first: it takes the name of a file once and for ever, so a version it refuses is left on neither.
+# What is there already is skipped: a run that stopped half way is run again.
 publish: configure-gemfury
-	poetry publish -r fury --build
-	poetry publish -u __token__ -p $(POETRY_PYPI_TOKEN)
+	poetry publish --build --skip-existing -u __token__ -p $(POETRY_PYPI_TOKEN)
+	poetry publish --skip-existing -r fury
 
 LOAD_ENTRIES ?= 25000
 
