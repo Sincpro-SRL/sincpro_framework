@@ -1513,8 +1513,7 @@ The bus always instruments. Extras and env vars only decide **where** data goes.
   from an upstream `traceparent`, or with explicit IDs.
 
 [Observability](docs/application_components/observability.md) ·
-[Execution metrics](docs/application_components/metrics.md) ·
-[Attributes on execution spans](docs/application_components/span-attributes.md) ·
+[Measure a use case, and describe each run](docs/application_components/metrics.md) ·
 [Failures and error handlers](docs/core/failures.md)
 
 ## Configuration or settings

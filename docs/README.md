@@ -259,8 +259,7 @@ implementations selected at composition time.
 | [Rate limiting](application_components/reliability/rate-limits.md) | How are inbound requests bounded and outbound calls paced? |
 | [Leases](application_components/reliability/leases.md) | How does one owner hold a key across replicas for a bounded time? |
 | [Observability](application_components/observability.md) | How is work found and followed across traces, logs, errors and metrics? |
-| [Execution metrics](application_components/metrics.md) | Which aggregates are recorded, and with which labels? |
-| [Attributes on execution spans](application_components/span-attributes.md) | Which values describe one execution on its span? |
+| [Measure a use case, and describe each run](application_components/metrics.md) | How does a use case count what the business asks, and which values go on its trace instead? |
 | [Read models for analysis](application_components/analytics.md) | How is a query read once and analyzed as frames? |
 | [Object storage](application_components/object-storage.md) | How are file bytes stored and published for limited access? |
 | [AWS adapters](application_components/aws.md) | Which AWS services back which framework ports? |

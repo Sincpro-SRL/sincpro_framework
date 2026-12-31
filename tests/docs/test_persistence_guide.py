@@ -62,7 +62,6 @@ CHANGES = ROOT / "docs" / "entrypoints" / "changes.md"
 RESOURCES = ROOT / "docs" / "entrypoints" / "resources.md"
 READINESS = ROOT / "docs" / "entrypoints" / "readiness.md"
 METRICS = ROOT / "docs" / "application_components" / "metrics.md"
-SPAN_ATTRIBUTES = ROOT / "docs" / "application_components" / "span-attributes.md"
 TEST_ENVIRONMENT = ROOT / "docs" / "application_components" / "test-environment.md"
 README = ROOT / "README.md"
 PYTHON_BLOCK = re.compile(r"```python\n(.*?)```", re.S)
@@ -164,7 +163,6 @@ def _failing_line(error: Exception, path: Path) -> int:
         ROOT / "docs" / "entrypoints" / "custom-transport.md",
         ROOT / "docs" / "entrypoints" / "python-client.md",
         METRICS,
-        SPAN_ATTRIBUTES,
     ],
     ids=lambda page: page.parent.name + "/" + page.name,
 )

@@ -59,7 +59,7 @@ and the specific component's guarantees.
 | **Identity** | [Authentication and authorization](identity/README.md), [inbound authentication](identity/authentication.md), [OAuth clients](identity/oauth-client.md), [grants](identity/grants.md), [accounts](identity/accounts.md), [sessions](identity/sessions.md) and [tenancy](identity/tenancy.md). |
 | **Messaging** | [Events](events.md) separates domain facts from delivery. [Brokers](brokers.md) connect publishers and subscribers. [Conversations](conversations.md) composes record activity and messaging. |
 | **Coordination** | [Cache](reliability/cache.md), [idempotency](reliability/idempotency.md), [leases](reliability/leases.md), [HTTP client](reliability/http-client.md), [circuit breakers](reliability/circuit-breaker.md), [rate limits](reliability/rate-limits.md). |
-| **Observability** | [Observability](observability.md), [execution metrics](metrics.md), [span attributes](span-attributes.md). |
+| **Observability** | [Observability](observability.md), [metrics and attributes of a use case](metrics.md). |
 | **Operational extensions** | [Analytics](analytics.md), [object storage](object-storage.md), [AWS](aws.md), [runtime use cases](runtime-use-cases.md), [registry](registry.md), [verification](operate.md), the [test environment](test-environment.md) and the [architecture map](architecture-map.md). |
 
 <a id="choose-how-work-continues"></a>
@@ -101,8 +101,7 @@ and the specific component's guarantees.
 | [Rate limiting](reliability/rate-limits.md) | Callers or a provider quota must be bounded. |
 | [Leases](reliability/leases.md) | Exactly one replica must own a job for a while. |
 | [Observability](observability.md) | You need traces, logs, errors and metrics that correlate. |
-| [Execution metrics](metrics.md) | You choose which aggregates and labels to record. |
-| [Attributes on execution spans](span-attributes.md) | You add values to an execution's span. |
+| [Measure a use case, and describe each run](metrics.md) | You count what the business asks, or write a value of one run on its trace. |
 | [Read models for analysis](analytics.md) | A query is analyzed as frames or exported. |
 | [Object storage](object-storage.md) | File bytes are stored and shared for limited access. |
 | [AWS adapters](aws.md) | The deployment runs on AWS services. |
