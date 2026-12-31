@@ -109,6 +109,7 @@ it.
 | [gRPC](https://grpc.io/docs/), [error model](https://grpc.io/docs/guides/error/), [health checking](https://grpc.io/docs/guides/health-checking/), [reflection](https://grpc.io/docs/guides/reflection/) | The [gRPC gateway](../entrypoints/grpc.md), its `google.rpc.Status` errors and `grpc.health.v1.Health`; the transport of [remote contexts](../entrypoints/remote-contexts.md). |
 | [Model Context Protocol specification](https://modelcontextprotocol.io/specification) | Tools, resources and structured results of the [MCP gateway](../entrypoints/mcp.md). |
 | [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), Problem Details for HTTP APIs | The `application/problem+json` body every HTTP failure answers with ([failures](failures.md)). |
+| Google, [resource-oriented design](https://google.aip.dev/121) and [custom methods](https://google.aip.dev/136); [RFC 5789](https://www.rfc-editor.org/rfc/rfc5789), `PATCH` | The route each operation of a component takes under its base ([REST resources](../entrypoints/resources.md)). |
 | [Server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) (WHATWG HTML) | The `/changes` stream of change notices ([live changes](../entrypoints/changes.md)). |
 | [The Idempotency-Key HTTP header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) (IETF draft) | The request key REST hands to [idempotency](../application_components/reliability/cache-idempotency.md). |
 | [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), UUID version 7 | Time-ordered entity and event identifiers ([domain model](domain.md)). |
@@ -131,6 +132,7 @@ it.
 | Cary Gray and David Cheriton, [Leases: an efficient fault-tolerant mechanism for distributed file cache consistency](https://doi.org/10.1145/74851.74870) (SOSP 1989) | Time-bounded ownership of a key ([leases](../application_components/reliability/leases.md)). |
 | [The Twelve-Factor App](https://12factor.net/) | Configuration in the environment, `APP_RELEASE` as the release identity, disposable processes ([settings](settings.md), [deploy a service](../entrypoints/deployment.md)). |
 | Kubernetes, [liveness, readiness and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/); Chris Richardson, [Health Check API](https://microservices.io/patterns/observability/health-check-api.html) | `/healthz` and `/readyz` ([readiness](../entrypoints/readiness.md)). |
+| Amazon Builders' Library, [Implementing health checks](https://aws.amazon.com/builders-library/implementing-health-checks/) | Which dependencies a readiness check should ask ([readiness](../entrypoints/readiness.md)). |
 
 ### Observability and context
 
