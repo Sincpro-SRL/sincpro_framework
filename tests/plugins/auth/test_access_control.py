@@ -23,6 +23,7 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
+from sincpro_framework.context import in_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Condition, Criteria, Entity
 from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
@@ -331,9 +332,9 @@ def test_who_acts_follows_the_execution_into_a_thread(billing: UseFramework) -> 
     billing(CommandHealth())
     assert billing.bus is not None
     with security.as_identity(ACCOUNTANT):
-        handle = billing.bus.feature_bus.thread_context()
+        execute = in_context(billing.bus.feature_bus.execute)
         worker = threading.Thread(
-            target=lambda: seen.append(_by(handle.execute(CommandMyProfile())))
+            target=lambda: seen.append(_by(execute(CommandMyProfile())))
         )
         worker.start()
         worker.join()

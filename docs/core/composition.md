@@ -1,18 +1,65 @@
 # Composition and extension
 
-Register handlers and adapters on the context that owns them. A handler replacement changes the implementation of an existing operation. A dependency replacement changes what that implementation calls. A fresh bus lets composition and tests control the registrations they inherit. These mechanisms have different effects on identity, scope and public exposure.
+A bounded context is put together in one place: its bus, what its use cases need, and the use cases. A
+**module** is a function that registers something on that bus, so a country, a customer or a component can
+add to a context, or change a part of it, without its code being touched. This page is about putting it
+together and about extending it.
 
-## Why bind a provider outside the handler?
+## The problem: a copy for each customer
 
-Consider the same price lookup in a unit test and a deployed service. The business question and DTO stay the same. Only the source of prices changes. Registration at the bounded context gives the host a single place to make that choice. Replace the handler when the application decision changes and the dependency when its implementation changes.
+The quote of the shop is the same for everybody, until a customer in Bolivia needs its tax and another one
+a limit of calls. The first gets an `if country == "BO"` in the middle of the use case. The second gets a
+branch of the repository. A year later there are six copies of the shop, each one with its own bugs, and
+nobody knows which of them has the correction of last week. The tests have the same disease in small: to
+run one without the bank, somebody writes `patch("shop.services.quote.requests.post")`.
 
-Prefer dependency injection for a provider exchange. Use an interceptor when several operations need the same execution policy. Use a handler replacement only when ownership of the registered operation and its replacement is explicit. Read [execution](execution.md) before modifying registrations after the first call.
+## The engineering concept
 
-## Executable examples
+- [Dependency injection](https://martinfowler.com/articles/injection.html) (Fowler): a class says what it
+  needs, and somebody else, in one place, decides what it is given.
+- A **composition root** is that place: as near as possible to where the program starts.
+- An extension that registers itself is a *plugin*: the core offers the points where something can be
+  added, and knows none of the ones that do it.
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+## How the industry solves it, and the alternatives
 
-### What a module is
+| Approach | How | Trade-off |
+|---|---|---|
+| A container by type (Spring, NestJS) | Annotations, and a graph resolved at the start | A lot for free. Who gave what is found by asking the container |
+| `Depends` of FastAPI | An argument of the route | Clear in the web layer, and only there |
+| Inheritance by name (`_inherit` of Odoo) | A module adds to a class of another | Anything can be extended, and so anything can break when it changes |
+| [pluggy](https://pluggy.readthedocs.io/en/stable/), entry points | The core calls whoever answered | Good for tools. Each point has to be thought of before |
+
+## How Sincpro does it, and why
+
+- **A dependency has a name, and it is written down.** `add_dependency("prices", …)` is a line somebody can
+  look for. There is no search by type and nothing is created in secret.
+- **A module is a function of the bus.** `shop.extend(module.attach)` runs it on this bus, and again on
+  each one `fresh()` makes. It uses the same decorators as the context, so there is nothing else to
+  learn.
+- **What takes the place of something names it.** `replaces=` receives the class or the object that is
+  there now. If it is another one, the log says so; without it, a name taken twice is refused.
+- **What runs in order has one rule for all.** Interceptors, hooks, error handlers and crons are placed with
+  `sequence`, `before` and `after`, and a replacement keeps the place of what it replaced.
+- **It is never too late.** What is registered after the first call answers from the next one, whole, and a
+  call that is running finishes with what it began with.
+
+```mermaid
+flowchart TB
+    Root["infrastructure/framework.py<br/>the root of the context"] --> Bus["shop bus"]
+    Root -->|add_dependency| Prices["prices, repository, clock"]
+    Services["services/*.py"] -->|feature, app_service| Bus
+    Tax["module: the tax of a country"] -->|extend: replaces Quote| Bus
+    Limit["module: a limit of calls"] -->|extend: interceptor| Bus
+    Test["a test"] -->|"fresh(), then replaces prices"| Bus
+```
+
+## Executable example
+
+### The context, and a module that adds to it
+
+What the module needs to remember lives in the module: a handler is built again with each generation of
+the bus.
 
 ```python
 from typing import Any
@@ -28,10 +75,6 @@ class ResponseQuote(DataTransferObject):
     total: int
 
 
-class RateLimited(Exception):
-    pass
-
-
 def new_shop() -> UseFramework:
     shop = UseFramework("shop", log_after_execution=False)
 
@@ -43,78 +86,56 @@ def new_shop() -> UseFramework:
     return shop
 
 
-class RateLimit:
-    """At most `limit` executions of the Commands it is given, across every generation of the
-    bus — the count lives here, in the module, never in a handler."""
+class Audit:
+    """Writes down each Command it is given, and what was answered."""
 
-    def __init__(self, limit: int, *commands: type) -> None:
-        self.limit = limit
+    def __init__(self, *commands: type) -> None:
         self.commands = commands
-        self.calls = 0
+        self.written: list[tuple[str, Any]] = []
 
     def attach(self, bus: UseFramework) -> None:
         @bus.interceptor(*self.commands, sequence=5)
-        def rate_limit(dto: Any, call_next: CallNext[Any]) -> Any:
-            self.calls += 1
-            if self.calls > self.limit:
-                raise RateLimited(f"more than {self.limit} calls")
-            return call_next(dto)
-```
+        def audit(dto: Any, call_next: CallNext[Any]) -> Any:
+            answer = call_next(dto)
+            self.written.append((type(dto).__name__, answer))
+            return answer
 
-```python
+
 shop = new_shop()
-shop.extend(RateLimit(2, CommandQuote).attach)
+audited = Audit(CommandQuote)
+shop.extend(audited.attach)
 
 assert shop(CommandQuote(amount=10), ResponseQuote).total == 10
-assert shop(CommandQuote(amount=20), ResponseQuote).total == 20
-try:
-    shop(CommandQuote(amount=30))
-    raise AssertionError("the third call should have been limited")
-except RateLimited:
-    pass
+assert audited.written == [("CommandQuote", ResponseQuote(total=10))]
 ```
 
-### Installing it before or after the bus was built
+### A module that changes a use case
 
 ```python
-shop = new_shop()
-assert shop(CommandQuote(amount=10), ResponseQuote).total == 10     # built here
-
-
-class Bolivia:
-    """The tax rules of a country, in the place of the generic quote."""
+class CountryTax:
+    """The quote with the tax of a country, in the place of the one without it."""
 
     def __init__(self, rate_percent: int) -> None:
         self.rate_percent = rate_percent
 
     def attach(self, bus: UseFramework) -> None:
-        generic = bus.handler_of(CommandQuote)
         rate = self.rate_percent
 
-        @bus.feature(CommandQuote, replaces=generic)
+        @bus.feature(CommandQuote, replaces=bus.handler_of(CommandQuote))
         class TaxedQuote(Feature):
             def execute(self, dto: CommandQuote) -> ResponseQuote:
                 return ResponseQuote(total=dto.amount + dto.amount * rate // 100)
 
 
-shop.extend(Bolivia(13).attach)
+shop.extend(CountryTax(13).attach)                    # after the first call: from the next one
 
 assert shop(CommandQuote(amount=100), ResponseQuote).total == 113
+assert [name.rsplit(".", 1)[-1] for name in shop.replaced_for(CommandQuote)] == ["Quote"]
 ```
 
-### Replacing an adapter
+### A dependency in the place of another
 
 ```python
-class MemoryRates:
-    def rate(self) -> int:
-        return 10
-
-
-class RemoteRates:
-    def rate(self) -> int:
-        return 15
-
-
 class CommandRate(DataTransferObject):
     pass
 
@@ -123,14 +144,21 @@ class ResponseRate(DataTransferObject):
     rate: int
 
 
+class FixedRates:
+    def __init__(self, rate: int) -> None:
+        self.fixed = rate
+
+    def rate(self) -> int:
+        return self.fixed
+
+
 rates = UseFramework("rates", log_after_execution=False)
-memory = MemoryRates()
-rates.add_dependency("rates", memory)
+rates.add_dependency("rates", FixedRates(10))
 
 
 @rates.feature(CommandRate)
 class Rate(Feature):
-    rates: MemoryRates
+    rates: FixedRates
 
     def execute(self, dto: CommandRate) -> ResponseRate:
         return ResponseRate(rate=self.rates.rate())
@@ -138,25 +166,70 @@ class Rate(Feature):
 
 assert rates(CommandRate(), ResponseRate).rate == 10
 
-rates.add_dependency("rates", RemoteRates(), replaces=memory)
-
-assert rates(CommandRate(), ResponseRate).rate == 15
+of_a_test = rates.fresh()                             # the same registrations, on a bus of its own
+of_a_test.add_dependency("rates", FixedRates(15), replaces=rates.deps.rates)
+assert of_a_test(CommandRate(), ResponseRate).rate == 15
+assert rates(CommandRate(), ResponseRate).rate == 10  # the service's is as it was
 ```
 
-### Proving a module in its own CI
+### A module, proved on its own
 
 ```python
-def test_the_rate_limit_refuses_the_call_over_its_limit() -> None:
+def test_the_tax_is_added_to_the_quote() -> None:
     bus = new_shop()
-    bus.extend(RateLimit(1, CommandQuote).attach)
+    bus.extend(CountryTax(10).attach)
 
-    bus(CommandQuote(amount=1))
-    try:
-        bus(CommandQuote(amount=2))
-        raise AssertionError("the limit should have refused it")
-    except RateLimited:
-        pass
+    assert bus(CommandQuote(amount=100), ResponseQuote).total == 110
 
 
-test_the_rate_limit_refuses_the_call_over_its_limit()
+test_the_tax_is_added_to_the_quote()
 ```
+
+## Reference
+
+### Putting it together
+
+| Name | What it does |
+|---|---|
+| `bus.add_dependency(name, value, replaces=)` | What each handler reads as `self.<name>` |
+| `bus.deps.<name>` | The one that is registered, from outside |
+| `bus.extend(attach)` | Runs `attach(bus)`: what it registers is one extension, repeated whole on every `fresh()` |
+| `bus.fresh()` | A bus with the same registrations and the same dependencies, not built |
+| `bus.handler_of(Command)` | The class that answers it now: what `replaces=` receives |
+| `bus.replaced_for(Command)` | Whose place it took |
+
+### Where something can be added
+
+| Point | Registered with | Page |
+|---|---|---|
+| Another answer to a Command | `@bus.feature(Command, replaces=)`, `@bus.app_service(…)` | [Use cases](features.md) |
+| Around a use case | `@bus.interceptor(…)` | [Interceptors](interceptors.md) |
+| What an error becomes | `bus.add_feature_error_handler(…)`… | [Failures](failures.md) |
+| A value of the context | `@bus.context_provider(…)` | [Context](context.md) |
+| When a record is read or written | `Hook` of the repository | [Hooks](persistence/hooks.md) |
+| Fields of a record of another module | An extension of the entity | [Extensions](persistence/extensions.md) |
+| When something started, ended or failed | `bus.on_start(…)`, `bus.on_completion(…)`, `bus.on_failure(…)` | [Signals](signals.md) |
+| A task of the clock | `@crons.cron(…, replaces=)` | [Cron](../entrypoints/cron.md) |
+
+### The order of several (`sequence`, `before`, `after`, `replaces`)
+
+| Rule | |
+|---|---|
+| `before`, `after` | Are obeyed. A cycle is refused, and named |
+| `sequence` | Among what they leave free, the lower goes first. 10 when nobody says |
+| A tie | The order of registration |
+| `replaces` | Takes the place, the sequence and the constraints of what it replaces |
+| Naming one that is not registered | Is no error: it may be the one that was switched off |
+
+## What it does not do
+
+- **It finds no module by itself.** The project imports them and extends the bus, in the order it wants.
+- **It does not separate a module from the context.** It runs inside, with everything at hand. What has to be
+  kept apart is another [bounded context](../entrypoints/remote-contexts.md).
+- **It does not check that a replacement keeps the promise.** Write it as a test both have to pass: the
+  [contracts](../application_components/operate.md) are that, for the ports of the framework.
+- **It opens and closes nothing.** A connection is opened by whoever creates it, and `fresh()` shares it.
+
+[Bus](../../sincpro_framework/use_bus.py) · [Order](../../sincpro_framework/common/ordering/placement.py) ·
+[Tests](../../tests/core/use_bus/) · [Where each file goes](application-architecture.md) ·
+[Dependencies between contexts](../entrypoints/deployment.md)

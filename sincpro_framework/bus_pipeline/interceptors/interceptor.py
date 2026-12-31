@@ -41,7 +41,7 @@ class Interceptor(ContextConsumer):
 
     Context: the bus makes one per generation, with that generation's dependencies and
     context, so a dependency replaced in a `fresh()` bus reaches it. `replaces=` and
-    `without_interceptor` name the class. A function `(dto, call_next)` stays as it was.
+    `without_interceptor` name the class. A function `(dto, call_next)` is an interceptor too.
     """
 
     def __init__(self) -> None:

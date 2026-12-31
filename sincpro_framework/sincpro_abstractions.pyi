@@ -68,19 +68,6 @@ class Bus(ABC, metaclass=abc.ABCMeta):
     @abstractmethod
     @overload
     def execute(self, dto: TypeDTO) -> TypeDTOResponse | None: ...
-    def thread_context(self) -> Bus:
-        """
-        This bus, bound to the context of the calling thread — for a pool the project owns.
-
-        A `ThreadPoolExecutor` hands a worker none of the caller's context: a plain
-        `executor.submit(bus.execute, dto)` runs with an empty `self.context`. The bus answered
-        runs every `execute` in a copy of the context taken here (`in_context`), whichever
-        thread calls it — hand its `.execute` to the executor.
-
-        Call it once per task you submit, not once for a whole batch: a copied context can be
-        entered by one thread at a time. `ContextExecutor` takes the copy per task on its own.
-        """
-        ...
 
 class ContextConsumer:
     @property

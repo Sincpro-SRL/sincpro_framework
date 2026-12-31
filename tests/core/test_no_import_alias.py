@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-A_CONTEXT_WRITES_ITS_OWN = {"Feature", "ApplicationService", "Hook", "Cron"}
+A_CONTEXT_WRITES_ITS_OWN = {"Feature", "ApplicationService", "Interceptor", "Hook", "Cron"}
 PYTHON_BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
 IMPORT = re.compile(r"^\s*(?:from\s+[\w.]+\s+)?import\b.*$", re.MULTILINE)
 RENAMED = re.compile(r"\b(\w+(?:\.\w+)*) as (\w+)")

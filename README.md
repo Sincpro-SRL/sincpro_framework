@@ -390,36 +390,25 @@ class PaymentFeature(Feature):
 
 #### Propagating context into a `ThreadPoolExecutor`
 
-- The node in play lives in a `ContextVar`, which is isolated **per OS thread**. A plain
-  `executor.submit(bus.execute, dto)` runs `execute` in a *new* thread that never saw it —
-  every Feature's `self.context` there is empty. `ContextExecutor` (from
-  `sincpro_framework.context`) hands each task the submitter's context on its own.
-- For a pool the project owns, `bus.thread_context()` on a built bus (`framework.bus` or
-  `self.feature_bus`, not `UseFramework` itself) answers the bus bound to the calling thread's
-  context (`in_context`) — pass its `.execute` (not the raw bus) to the executor instead.
-- Call `thread_context()` **once per task you submit**, not once for a whole batch: a captured
-  `contextvars.Context` can only be entered by one thread at a time, so sharing a single one
-  across concurrent workers raises `RuntimeError`.
+A thread starts with nothing of who submitted the work: every Feature's `self.context` there is
+empty. `ContextExecutor` is a pool that hands each task the submitter's context, and `in_context`
+wraps one function for a pool the project already has.
 
 ```python
-from concurrent.futures import ThreadPoolExecutor
+from sincpro_framework.context import ContextExecutor, in_context
 
-class SyncManyFeature(ApplicationService):
-    def execute(self, dto: SyncManyDTO) -> SyncManyResponse:
-        with ThreadPoolExecutor(max_workers=3) as executor:
-            futures = [
-                # captured here, in this thread, once per task
-                executor.submit(self.feature_bus.thread_context().execute, item_dto)
-                for item_dto in dto.items
-            ]
-            results = [f.result() for f in futures]
-        return SyncManyResponse(results=results)
+class SyncMany(ApplicationService):
+    def execute(self, dto: CommandSyncMany) -> ResponseSyncMany:
+        with ContextExecutor(max_workers=3) as pool:
+            results = list(pool.map(self.feature_bus.execute, dto.items))
+        return ResponseSyncMany(results=results)
+
+existing_pool.submit(in_context(self.feature_bus.execute), item)      # a pool of the project's
 ```
 
 #### Async fan-out with `get_async_bus()`
 
-- `thread_context()` is for **sync** code managing a `ThreadPoolExecutor` of its own. A caller
-  that is already `async def` (an async host handler, a script) fans out with
+- A caller that is already `async def` (an async host handler, a script) fans out with
   `framework.get_async_bus()`: get it **once** and await it from as many tasks as wanted — each
   call takes its own copy of the caller's context.
 - Each call runs on one of the bus's async threads — the pool REST, JSON-RPC, MCP, a queue and a
@@ -1680,7 +1669,7 @@ The [CI matrix](.github/workflows/02-check_code.yaml) covers Python 3.12, 3.13 a
 The matrix uses the regular interpreter builds. The original free-threading investigation
 found differences in two places: native extensions can enable the GIL on import, and a
 worker thread can inherit context depending on the interpreter build. The thread-context tests
-exercise the regular builds' behavior. `ContextExecutor` and `thread_context()` capture
-context explicitly for the work a caller submits. [Async callers](docs/core/async.md) · [Thread-context tests](tests/context/test_thread_context.py)
+exercise the regular builds' behavior. `ContextExecutor` and `in_context` capture context
+explicitly for the work a caller submits. [Async callers](docs/core/async.md) · [Tests of a pool](tests/context/test_a_pool_of_the_project.py)
 
 [License](LICENSE.md)
