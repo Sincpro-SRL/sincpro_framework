@@ -7,7 +7,7 @@ needs no database, and a service that only speaks it never installs one. Importi
 without the extra says which one to install rather than failing on a missing `sqlalchemy`.
 
 One backend today, SQLAlchemy, under `sincpro_framework.data_layer.orm.sqlalchemy`. What it implements is
-`ddd.repositories.Repository`, an abstract class rather than a `Protocol`: structural typing
+`ddd.repositories.IRepository`, an abstract class rather than a `Protocol`: structural typing
 checks names and not signatures, so an implementation with the wrong arguments passed
 `isinstance` and failed where it was called. What a project still owns — which database each
 bounded context talks to, and its migrations — is in `docs/core/persistence/README.md`.

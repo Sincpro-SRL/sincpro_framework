@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from tests.core.public_names import is_there
+from tests.spelled_files import is_there_as_written
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = re.compile(r"\bdocs/[\w./-]+\.md\b")
@@ -80,7 +81,7 @@ def test_every_page_that_is_named_is_there() -> None:
         f"{where} {page}"
         for where, line in _written()
         for page in PAGE.findall(line)
-        if page not in OF_ANOTHER_PROJECT and not (ROOT / page).is_file()
+        if page not in OF_ANOTHER_PROJECT and not is_there_as_written(ROOT / page, ROOT)
     }
     assert sorted(gone) == []
 
@@ -123,7 +124,9 @@ def test_every_file_of_the_package_that_is_named_is_there() -> None:
         for path in PACKAGE_PATH.findall(line)
         if path.split("/")[0] in folders
         and path not in OF_A_PROJECT
-        and not any((ROOT / one / path).exists() for one in _packages_around(where))
+        and not any(
+            is_there_as_written(ROOT / one / path, ROOT) for one in _packages_around(where)
+        )
     }
     assert sorted(gone) == []
 
@@ -134,6 +137,6 @@ def test_every_package_of_the_capability_map_is_there() -> None:
         for line in CAPABILITY_MAP.read_text(encoding="utf-8").splitlines()
         if line.startswith("| ")
         for path in PACKAGE_PATH.findall(line.split(" | ")[1])
-        if not (ROOT / "sincpro_framework" / path).exists()
+        if not is_there_as_written(ROOT / "sincpro_framework" / path, ROOT)
     ]
     assert gone == []
