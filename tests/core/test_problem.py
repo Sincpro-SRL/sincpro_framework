@@ -33,6 +33,10 @@ class InvoiceNumberMistyped(exceptions.ClientError):
     guidance = "Check the invoice number on the printed copy."
 
 
+class TaxNumberMistyped(exceptions.ClientError):
+    pass
+
+
 class TaxAuthorityDown(exceptions.ServiceUnavailableError):
     retry_after = 30
 
@@ -184,3 +188,17 @@ def test_the_title_is_read_in_the_language_of_the_call():
     english = Problem.for_kind(exceptions.FailureKind.NOT_FOUND)
 
     assert (spanish.title, english.title) == ("No encontrado", "Not found")
+
+
+def test_an_error_of_the_project_is_told_by_its_name_whatever_its_kind():
+    """What a client switches on: the name of the error the project wrote. A DTO that does not
+    validate has none, and is told by its kind."""
+    refused = problem_of(TaxNumberMistyped("the tax number has 12 digits"))
+    with pytest.raises(ValidationError) as mistyped:
+        CommandIssueInvoice.model_validate({"total": "ten"})
+
+    assert (refused.kind, refused.reason) == (
+        exceptions.FailureKind.INVALID,
+        "TAX_NUMBER_MISTYPED",
+    )
+    assert problem_of(mistyped.value).reason == "INVALID"
