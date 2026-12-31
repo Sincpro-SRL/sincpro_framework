@@ -31,7 +31,7 @@ from sincpro_framework.common.failures import (
     refined_failure_kind,
 )
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.context import EntrypointKind
+from sincpro_framework.context import ContextKey, EntrypointKind
 from sincpro_framework.data_layer.caching import IdempotencyRecords
 from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -107,6 +107,11 @@ def rabbit_user_id(message: Delivery, envelope: Envelope) -> str | None:
     """RabbitMQ's `user-id` property, which the broker validates against the connection's
     user — a producer cannot claim another's."""
     return getattr(message.raw_message, "user_id", None)
+
+
+JUDGED = (ContextKey.TENANT_ID, ContextKey.TENANT_IDS, ContextKey.USER_ID)
+"""What a message says of whose the work is — judged as a caller's word, unless the queue is this
+system's own (`trust_context`)."""
 
 
 def _default_records() -> IdempotencyRecords:
@@ -482,21 +487,20 @@ class QueueWire(Wire[QueueBinding]):
         )
 
         carried = envelope.carried_context(credentials.headers)
+        whose = {key: carried[key] for key in JUDGED if key in carried}
 
         def call() -> Any:
             """Context: the bus run on the worker, authenticated and in the carried context —
-            opened by the entrance as a caller's word; or, on a trusted queue and for a message
-            nobody signed, inside it as the producer's (a scope under the entrance is what code
-            says). A message an identity signed is judged by that identity, trusted or not."""
-            with security.authenticated_as(bus, credentials) as identity:
-                if not (self.options.trust_context and identity.is_anonymous):
-                    with bus.context(carried, kind=EntrypointKind.QUEUE), completing:
-                        return bus(dto)
-                with (
-                    bus.context({}, kind=EntrypointKind.QUEUE),
-                    bus.context(carried),
-                    completing,
-                ):
+            opened by the entrance, which reads the producer's own when both share a store. What it
+            says of whose the work is, is a caller's word; or, on a trusted queue and for a message
+            nobody signed, the producer's (a scope under the entrance is what code says). A message
+            an identity signed is judged by that identity, trusted or not."""
+            with (
+                security.authenticated_as(bus, credentials) as identity,
+                bus.context(carried, kind=EntrypointKind.QUEUE),
+            ):
+                trusted = self.options.trust_context and identity.is_anonymous
+                with bus.context(whose) if trusted else nullcontext(), completing:
                     return bus(dto)
 
         with within_trace(envelope.carrier()):

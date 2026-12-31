@@ -8,19 +8,22 @@ import signal
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import Feature, UseFramework, exceptions
 from sincpro_framework.event_driven import Publisher, Queue, Subscriber
 from sincpro_framework.event_driven.adapters.background_queue import BackgroundQueue
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from tests.other_processes import PATIENCE_SECONDS, ended_by_itself
 
 from .models import (
+    CommandNotify,
     ContextSubscriber,
     FragileSubscriber,
     ReportingSubscriber,
     ResponseNotify,
+    SharedContextSubscriber,
     TicketClosed,
     auditing_bus,
+    context_table,
 )
 
 
@@ -83,6 +86,35 @@ def test_who_hears_in_the_background_works_for_the_tenant_and_the_user_who_publi
         None,
         None,
     )  # nothing is left of the first
+
+
+def test_who_hears_in_the_background_reads_the_context_of_the_publisher_through_their_store(
+    answers, tmp_path
+):
+    """Two processes and one store: the listener reads the context itself and not a copy of what
+    travelled — what the publisher writes on it once the event is gone included."""
+    url = f"sqlite:///{tmp_path / 'context.sqlite3'}"
+    told = multiprocessing.get_context("spawn").Queue()
+    desk = UseFramework("desk-shared-context", log_after_execution=False)
+    desk.store_context_in(context_table(url))
+    queue = BackgroundQueue(SharedContextSubscriber(url, told, answers)).start()
+
+    @desk.feature(CommandNotify)
+    class CloseTicket(Feature):
+        def execute(self, dto: CommandNotify) -> ResponseNotify:
+            Publisher(queue).publish(TicketClosed(reason=dto.text))
+            self.context["approved_by"] = "ana"
+            told.put("written")
+            return ResponseNotify(sent=dto.text)
+
+    try:
+        with desk.context({"tenant_id": "acme"}):
+            desk(CommandNotify(text="paid"))
+        read = answers.get(timeout=30)
+    finally:
+        queue.stop()
+
+    assert read == ("acme", "ana")
 
 
 def test_a_background_worker_survives_a_subscriber_that_raises(answers):

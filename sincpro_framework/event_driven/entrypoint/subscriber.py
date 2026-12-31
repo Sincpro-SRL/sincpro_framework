@@ -13,6 +13,7 @@ and with `receipts` — a `KeyValueStore`, shared by the replicas — a redelive
 that failed.
 """
 
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
@@ -79,16 +80,19 @@ class Subscriber:
         alone when the bus declared the very class that was published."""
         return self.dispatch.as_known_by(bus, event)
 
-    def handle(self, event: DomainEvent) -> list[Any]:
+    def handle(
+        self, event: DomainEvent, carried: Mapping[str, Any] | None = None
+    ) -> list[Any]:
         """The event to every bus that answers it, now — but the ones a receipt says already
         did; what each one returned, in order — or, once every bus ran, what failed: the error
-        when one did, an `ExceptionGroup` when several did.
+        when one did, an `ExceptionGroup` when several did. `carried` is the context a message
+        brought from another process (`Envelope.carried_context`): each bus works in it.
 
             Subscriber(planning, assurance).handle(InvoicePaid(…))
                 ->  [<planning's answer>, <assurance's answer>]
             # both raised  ->  raises ExceptionGroup("billing.InvoicePaid failed in 2 buses")
         """
-        return self.dispatch.handle(event)
+        return self.dispatch.handle(event, carried)
 
     def get_async_subscriber(self) -> AsyncSubscriber:
         """The same subscriber for an `async def` caller."""
