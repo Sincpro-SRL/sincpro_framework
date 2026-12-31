@@ -18,13 +18,20 @@ from starlette.middleware import Middleware
 from starlette.routing import Mount
 from starlette.testclient import TestClient
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import (
+    ApplicationService,
+    DataTransferObject,
+    Feature,
+    ReadOnly,
+    UseFramework,
+)
 from sincpro_framework.common.naming import kebab
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.query import Query
 from sincpro_framework.entrypoints import (
     GrpcGateway,
     McpGateway,
+    Profile,
     RestGateway,
     RpcGateway,
     internal,
@@ -56,7 +63,7 @@ class Invoices(DataTransferObject):
     limit: int
 
 
-class QueryInvoice(DataTransferObject):
+class QueryInvoice(ReadOnly):
     invoice_id: str
 
 
@@ -150,8 +157,8 @@ def _sales() -> UseFramework:
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
-    rest = RestGateway([_billing(), _sales()], prefix="/api/v1")
-    rest.route(QueryInvoice, "GET /billing/invoices/{invoice_id}")
+    rest = RestGateway([_billing(), _sales()], profile=Profile.RPC, prefix="/api/v1")
+    rest.route(QueryInvoice, "GET /invoices/{invoice_id}")
     yield TestClient(rest.app())
 
 
@@ -190,7 +197,7 @@ def test_a_command_is_never_a_get(client: TestClient) -> None:
 
 
 def test_a_route_of_the_projects_takes_its_fields_from_the_path(client: TestClient) -> None:
-    assert client.get("/api/v1/billing/invoices/F-7").json() == {"invoice_id": "F-7"}
+    assert client.get("/api/v1/sincpro-billing/invoices/F-7").json() == {"invoice_id": "F-7"}
 
 
 def test_the_layer_is_never_in_the_url(client: TestClient) -> None:
@@ -198,11 +205,24 @@ def test_the_layer_is_never_in_the_url(client: TestClient) -> None:
     assert checkout.json() == {"number": "F-1", "total": 5}
 
 
-def test_two_use_cases_on_one_path_are_refused() -> None:
-    rest = RestGateway([_billing()])
-    rest.route(QueryInvoice, "POST /sincpro-billing/command-issue-invoice")
-    with pytest.raises(ValueError, match="answers both"):
-        rest.rest_routes()
+def test_the_prefix_goes_before_what_a_client_calls_and_not_before_the_probes() -> None:
+    api = RestGateway([_billing()], profile=Profile.RPC, prefix="api/v1/")
+    client = TestClient(api.group("sincpro-billing", prefix="/billing", version="v2").app())
+
+    assert client.post("/api/v1/v2/billing/command-checkout", json={"total": 5}).is_success
+    assert client.get("/api/v1/client-contract/sincpro-billing.json").is_success
+    assert client.get("/healthz").is_success and client.get("/readyz").is_success
+
+
+def test_it_is_served_by_uvicorn_to_try_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    served: list[tuple[Any, dict[str, Any]]] = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **asked: served.append((app, asked)))
+
+    RestGateway([_sales()], profile=Profile.RPC).run(port=8000, log_level="warning")
+
+    [(app, asked)] = served
+    assert TestClient(app).post("/sales/command-list-orders").json() == {"count": 3}
+    assert asked == {"host": "127.0.0.1", "port": 8000, "log_level": "warning"}
 
 
 # What a failure answers
@@ -221,11 +241,11 @@ def test_each_failure_answers_its_status_and_never_the_inside(
     client: TestClient, body: dict[str, Any], status: int, kind: str
 ) -> None:
     answered = client.post("/api/v1/sincpro-billing/command-fail", json=body)
-    assert (answered.status_code, answered.json()["error"]["kind"]) == (status, kind)
+    assert (answered.status_code, answered.json()["kind"]) == (status, kind)
     assert "hunter2" not in answered.text
 
 
-def test_a_field_sent_where_the_method_does_not_read_it_is_a_400_never_dropped(
+def test_a_field_sent_where_the_method_does_not_read_it_is_refused_never_dropped(
     client: TestClient,
 ) -> None:
     in_the_query = client.post(
@@ -238,7 +258,7 @@ def test_a_field_sent_where_the_method_does_not_read_it_is_a_400_never_dropped(
         "/api/v1/sincpro-billing/command-issue-invoice?utm_source=mail", json={"total": 5}
     )
 
-    assert (in_the_query.status_code, in_a_get_body.status_code) == (400, 400)
+    assert (in_the_query.status_code, in_a_get_body.status_code) == (422, 422)
     assert "total" in in_the_query.text and "customer" in in_a_get_body.text
     assert elsewhere.status_code == 200  # no field of the DTO: nothing is lost
 
@@ -263,16 +283,17 @@ def test_rest_authenticates_like_every_wire_and_documents_what_is_required() -> 
             )
         ]
     )
-    rest = RestGateway([_billing(auth)])
-    client = TestClient(rest.app())
+    app = RestGateway([_billing(auth)], profile=Profile.RPC).app()
+    client = TestClient(app)
     path = "/sincpro-billing/command-issue-invoice"
     assert client.post(path, json={"total": 1}).status_code == 401
     ok = client.post(path, json={"total": 1}, headers={"authorization": "Bearer t-1"})
     assert ok.status_code == 200
-    operation = rest.openapi()["paths"][path]["post"]
+    document = app.openapi()
+    operation = document["paths"][path]["post"]
     assert operation["x-sincpro-requires"] == ["billing.invoice.issue"]
     assert operation["security"] == [{"static": []}]
-    schemes = rest.openapi()["components"]["securitySchemes"]
+    schemes = document["components"]["securitySchemes"]
     assert schemes == {"static": {"type": "http", "scheme": "bearer"}}
 
 
@@ -291,9 +312,13 @@ def _references(node: Any) -> Iterator[str]:
         yield node
 
 
+def _document(*buses: UseFramework) -> dict[str, Any]:
+    """The OpenAPI document of every use case of these buses."""
+    return RestGateway(list(buses), profile=Profile.RPC).app().openapi()
+
+
 def test_every_reference_of_the_document_points_to_a_model_it_has() -> None:
-    rest = RestGateway([_billing(), _sales()])
-    document = rest.openapi(servers=["https://api.sincpro.com.bo"])
+    document = _document(_billing(), _sales())
     assert document["openapi"] == "3.1.0"
     models = document["components"]["schemas"]
     for reference in _references(document):
@@ -302,7 +327,7 @@ def test_every_reference_of_the_document_points_to_a_model_it_has() -> None:
 
 
 def test_an_operation_id_is_unique_even_for_one_name_on_two_buses() -> None:
-    document = RestGateway([_billing(), _sales()]).openapi()
+    document = _document(_billing(), _sales())
     ids = [
         operation["operationId"]
         for item in document["paths"].values()
@@ -313,7 +338,7 @@ def test_an_operation_id_is_unique_even_for_one_name_on_two_buses() -> None:
 
 
 def test_a_query_is_documented_as_query_parameters_its_criteria_as_json() -> None:
-    document = RestGateway([_billing()]).openapi()
+    document = _document(_billing())
     get = document["paths"]["/sincpro-billing/query-invoices"]["get"]
     by_name = {one["name"]: one for one in get["parameters"]}
     assert by_name["customer"]["schema"]["anyOf"][0]["type"] == "string"
@@ -338,12 +363,13 @@ def test_an_enum_is_documented_as_the_text_the_wire_reads() -> None:
         def execute(self, dto: QueryCount) -> Counted:
             return Counted(status=dto.status)
 
-    rest = RestGateway([bus])
-    get = rest.openapi()["paths"]["/billing/query-count"]["get"]
+    app = RestGateway([bus], profile=Profile.RPC).app()
+    get = app.openapi()["paths"]["/billing/query-count"]["get"]
     [status] = [one for one in get["parameters"] if one["name"] == "status"]
-    answered = TestClient(rest.app()).get("/billing/query-count", params={"status": "issued"})
+    answered = TestClient(app).get("/billing/query-count", params={"status": "issued"})
 
-    assert status["schema"]["$ref"] == "#/components/schemas/Status"  # never JSON: `"issued"`
+    assert "content" not in status  # never JSON: `"issued"`
+    assert status["schema"]["enum"] == ["draft", "issued"]
     assert answered.json() == {"status": "issued"}
 
 
@@ -352,9 +378,7 @@ def test_an_enum_is_documented_as_the_text_the_wire_reads() -> None:
 
 def test_internal_is_on_no_wire() -> None:
     billing = _billing()
-    assert not any(
-        "reconcile" in route.path for route in RestGateway([billing]).rest_routes()
-    )
+    assert not any("reconcile" in path for path in _document(billing)["paths"])
     assert not any("CommandReconcile" in name for name in RpcGateway([billing]).methods())
     assert not any("CommandReconcile" in path for path in GrpcGateway([billing]).methods())
     assert "CommandReconcile" not in McpGateway([billing]).tool_names()
@@ -363,20 +387,18 @@ def test_internal_is_on_no_wire() -> None:
 
 def test_exclude_include_and_layers_narrow_what_a_wire_publishes() -> None:
     narrowed = (
-        RestGateway()
+        RestGateway(profile=Profile.RPC)
         .add(_billing(), exclude=[CommandFail])
         .add("ventas", _sales(), include=[CommandListOrders])
     )
-    paths = {route.path for route in narrowed.rest_routes()}
+    paths = set(narrowed.app().openapi()["paths"])
     assert "/sincpro-billing/command-fail" not in paths
     assert (
         paths & {"/ventas/command-list-orders"}
         and "/ventas/command-issue-invoice" not in paths
     )
-    apps_only = RestGateway([_billing()], layers=("app_services",))
-    assert [route.path for route in apps_only.rest_routes()] == [
-        "/sincpro-billing/command-checkout"
-    ]
+    apps_only = RestGateway([_billing()], layers=("app_services",), profile=Profile.RPC)
+    assert list(apps_only.app().openapi()["paths"]) == ["/sincpro-billing/command-checkout"]
 
 
 def test_each_wire_makes_a_buses_name_fit_for_it() -> None:
@@ -386,7 +408,7 @@ def test_each_wire_makes_a_buses_name_fit_for_it() -> None:
     assert list(RestGateway([billing]).catalogs) == ["sincpro-billing"]
 
 
-def test_routes_mount_into_an_app_of_the_projects_with_its_middleware() -> None:
+def test_it_is_mounted_in_an_app_of_the_projects_with_its_middleware() -> None:
     seen: list[str] = []
 
     class Recording:
@@ -398,9 +420,8 @@ def test_routes_mount_into_an_app_of_the_projects_with_its_middleware() -> None:
                 seen.append(scope["path"])
             await self.app(scope, receive, send)
 
-    rest = RestGateway([_sales()])
     app = Starlette(
-        routes=[Mount("/api", routes=rest.routes(docs_path=None))],
+        routes=[Mount("/api", app=RestGateway([_sales()], profile=Profile.RPC).app())],
         middleware=[Middleware(Recording)],
     )
     client = TestClient(app)
@@ -443,9 +464,7 @@ def test_one_class_name_with_two_shapes_on_two_buses_documents_each_shape() -> N
 
         return bus
 
-    document = RestGateway(
-        [bus_with("ledger", "account"), bus_with("store", "sku")]
-    ).openapi()
+    document = _document(bus_with("ledger", "account"), bus_with("store", "sku"))
     models = document["components"]["schemas"]
     fields = {}
     for path, item in document["paths"].items():

@@ -51,8 +51,8 @@ from sincpro_framework.ddd.metamodel.services.contract import (
 from sincpro_framework.ddd.metamodel.services.description import held_relations
 from sincpro_framework.ddd.query import Query, ResponsePaginatedQuery
 from sincpro_framework.entrypoints import (
-    FastApiGateway,
     McpGateway,
+    Profile,
     RestGateway,
     RpcGateway,
     mcp,
@@ -350,7 +350,7 @@ def test_what_a_wire_exposes_publishes_the_contract_of_what_it_answers():
         def execute(self, dto: QueryOrders) -> ResponseOrders:
             return ResponseOrders(orders=[])
 
-    document = RestGateway([shop]).openapi()
+    document = RestGateway([shop], profile=Profile.RPC).app().openapi()
     schemas = document["components"]["schemas"]
     operations = [one for item in document["paths"].values() for one in item.values()]
 
@@ -362,28 +362,6 @@ def test_what_a_wire_exposes_publishes_the_contract_of_what_it_answers():
     }
     assert schemas["Buyer"]["x-sincpro"]["entity"] == "Buyer"
     assert "Meta" not in schemas and "FieldMeta" not in schemas
-
-
-def test_the_fastapi_wire_publishes_the_same_contract():
-    class QueryFastOrders(Query):
-        pass
-
-    shop = UseFramework("shop-fastapi", log_after_execution=False)
-
-    @shop.feature(QueryFastOrders)
-    @entity_tags(Order)
-    @rest.get("/orders")
-    class ListFastOrders(Feature):
-        def execute(self, dto: QueryFastOrders) -> ResponseOrders:
-            return ResponseOrders(orders=[])
-
-    document = FastApiGateway([shop]).app().openapi()
-    schemas = document["components"]["schemas"]
-    operations = [one for item in document["paths"].values() for one in item.values()]
-
-    assert schemas["Order"]["x-sincpro"]["version"] == model_of(Order).fingerprint
-    assert schemas["Buyer"]["x-sincpro"]["entity"] == "Buyer"
-    assert all(one["x-sincpro-entities"] == ["Order"] for one in operations)
     assert not any("x-sincpro-contracts" in one for one in operations)
 
 
@@ -616,15 +594,10 @@ def test_every_document_publishes_the_entity_a_read_belongs_to():
     expected = contract_of(Order)
     expected.pop("$defs")
 
-    fastapi = FastApiGateway([a_bus_whose_read_declares_no_answer()])
     rest_wire = RestGateway([a_bus_whose_read_declares_no_answer()])
     rpc_wire = RpcGateway([a_bus_whose_read_declares_no_answer()])
 
-    for document in (
-        fastapi.app().openapi(),
-        rest_wire.openapi(),
-        rpc_wire.discover(),
-    ):
+    for document in (rest_wire.app().openapi(), rpc_wire.discover()):
         schemas = document["components"]["schemas"]
         assert schemas["Order"]["x-sincpro"] == expected["x-sincpro"]
         assert schemas["Buyer"]["x-sincpro"]["entity"] == "Buyer"

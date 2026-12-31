@@ -61,9 +61,9 @@ def _client(bus: UseFramework) -> Any:
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
-    return TestClient(FastApiGateway([bus]).app())
+    return TestClient(RestGateway([bus]).app())
 
 
 def test_accept_language_is_read_best_first():

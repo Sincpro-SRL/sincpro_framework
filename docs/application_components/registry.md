@@ -51,7 +51,7 @@ reach ([entrypoint exposure](../entrypoints/README.md#exposure)).
 flowchart LR
     Billing["billing/__init__.py<br/>registry.add(billing)"] --> Registry
     Catalog["catalog/__init__.py<br/>registry.add(catalog)"] --> Registry
-    Registry --> Rest["FastApiGateway(registry.all())"]
+    Registry --> Rest["RestGateway(registry.all())"]
     Registry --> Subscriber["Subscriber(*registry.all())"]
     Registry --> Cron["cron process"]
 ```

@@ -12,7 +12,7 @@ host opened.
 
 | Entrypoint | Credentials from | A refusal is |
 |---|---|---|
-| REST (`FastApiGateway`) | the ASGI scope of the request | 401 (with `WWW-Authenticate`) / 403 problem responses |
+| REST (`RestGateway`) | the ASGI scope of the request | 401 (with `WWW-Authenticate`) / 403 problem responses |
 | JSON-RPC (`RpcGateway`) | headers, cookies, query, method, target | `-32001` / `-32003` with `data.kind`, `data.reason`, `data.requirement` |
 | gRPC (`GrpcGateway`) | metadata, the mTLS client certificate | `UNAUTHENTICATED` / `PERMISSION_DENIED`, `sp-auth-refusal` and `www-authenticate` in trailing metadata |
 | MCP (`Entrypoint`, `McpGateway`) | the HTTP request of the tool call | a tool error; with `auth=`, FastMCP's own bearer check and 401 first |

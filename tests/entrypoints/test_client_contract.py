@@ -26,9 +26,9 @@ from sincpro_framework.ddd import (
     ResponseRecord,
 )
 from sincpro_framework.entrypoints import (
-    FastApiGateway,
     GrpcGateway,
     McpGateway,
+    RestGateway,
     RpcGateway,
     client_contracts,
     export_client_contract,
@@ -290,7 +290,7 @@ def test_a_document_asked_before_changes_nothing_of_a_contract():
         def execute(self, dto: CommandCloseIssues) -> None:
             return None
 
-    gateway = FastApiGateway([bus])
+    gateway = RestGateway([bus])
     assert TestClient(gateway.app()).get("/openapi.json").status_code == 200
 
     closing = client_contracts(gateway)["tracker"]["operations"]["tracker.CommandCloseIssues"]
@@ -342,10 +342,10 @@ def test_adding_a_field_changes_only_the_models_and_the_version():
 
 def test_a_rest_binding_names_the_full_path_and_the_fields_its_names_take():
     pytest.importorskip("fastapi")
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     bus = tracker()
-    gateway = FastApiGateway([bus]).group(bus, prefix="/tracker", version="v2")
+    gateway = RestGateway([bus]).group(bus, prefix="/tracker", version="v2")
 
     rest_bindings = client_contracts(gateway)["tracker"]["bindings"]["rest"]
 
@@ -364,11 +364,11 @@ def test_a_rest_binding_names_the_full_path_and_the_fields_its_names_take():
 
 def test_changing_a_route_changes_only_the_bindings():
     pytest.importorskip("fastapi")
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
-    before = client_contracts(FastApiGateway([tracker()]))["tracker"]
+    before = client_contracts(RestGateway([tracker()]))["tracker"]
     after = client_contracts(
-        FastApiGateway([tracker()]).override(
+        RestGateway([tracker()]).override(
             CommandMoveIssue, path="/issues/{issue_id}/relocate"
         )
     )["tracker"]

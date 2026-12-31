@@ -30,7 +30,7 @@ class Exposure(StrEnum):
 
 
 class Profile(StrEnum):
-    """How `FastApiGateway` derives its routes: `RESOURCE`, the default, publishes only what
+    """How `RestGateway` derives its routes: `RESOURCE`, the default, publishes only what
     a use case declares (`@rest...`, `Exposure.DECLARED`); `RPC` publishes every use case
     (`Exposure.CATALOG`) at `POST /{group}/{kebab(Dto)}` — RPC over HTTP, never REST."""
 

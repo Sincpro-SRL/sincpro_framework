@@ -13,7 +13,7 @@ stays in the Feature.
 | If you came to... | Read |
 |---|---|
 | Run one operation over HTTP in a few minutes | [Build a service from one use case](first-service.md) |
-| Publish a REST API with OpenAPI | [FastAPI](fastapi.md), then [REST resources](resources.md) |
+| Publish a REST API with OpenAPI | [REST](rest.md), then [REST resources](resources.md) |
 | Give an AI agent tools over the business | [MCP](mcp.md) |
 | Serve procedure-call clients | [JSON-RPC](rpc.md) or [gRPC](grpc.md) |
 | Consume messages from a broker | [Queue entrypoint](queue.md) |
@@ -45,7 +45,7 @@ published surface with `python -m sincpro_framework.entrypoints routes module:ga
 
 ```mermaid
 flowchart LR
-    HTTP["HTTP request"] --> REST["FastApiGateway"]
+    HTTP["HTTP request"] --> REST["RestGateway"]
     Agent["AI agent"] --> MCP["McpGateway"]
     Client["RPC client"] --> RPC["RpcGateway / GrpcGateway"]
     Broker["Broker message"] --> Queue["QueueGateway"]
@@ -66,8 +66,7 @@ may do. Where the operation runs, here or on another host, is configuration that
 
 | Entrypoint | Responsibility | Specification |
 |---|---|---|
-| FastAPI | REST resources, client problems and OpenAPI 3.1 | [FastAPI](fastapi.md), [resources](resources.md) |
-| Starlette REST | Existing minimal HTTP integration | [Starlette REST](rest.md) |
+| REST | Resources, client problems and OpenAPI 3.1 | [REST](rest.md), [resources](resources.md) |
 | JSON-RPC | Procedure calls and OpenRPC discovery | [JSON-RPC](rpc.md) |
 | gRPC | Unary service calls, metadata, reflection and health | [gRPC](grpc.md) |
 | MCP | Tool discovery, invocation, model resources and structured results | [MCP](mcp.md) |
@@ -86,9 +85,8 @@ freshness.
 | Page | Read it when |
 |---|---|
 | [Build a service from one use case](first-service.md) | You want the smallest runnable service. |
-| [FastAPI](fastapi.md) | Operations become REST routes with OpenAPI. |
+| [REST](rest.md) | Operations become REST routes with OpenAPI. |
 | [REST resources](resources.md) | A family of operations shares one REST resource. |
-| [Starlette REST](rest.md) | A service already runs the minimal Starlette integration. |
 | [JSON-RPC](rpc.md) | Clients call named procedures and read OpenRPC. |
 | [gRPC](grpc.md) | Clients call unary gRPC methods with reflection and health checks. |
 | [MCP](mcp.md) | An AI agent discovers and calls operations as tools. |

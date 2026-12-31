@@ -201,7 +201,7 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
 
     from sincpro_framework import UseFramework
     from sincpro_framework.data_layer.orm import Repository
-    from sincpro_framework.entrypoints import FastApiGateway, rest
+    from sincpro_framework.entrypoints import RestGateway, rest
     from sincpro_framework.entrypoints.entrypoint.route_table import routes
     from sincpro_framework.plugins.conversations import ChatConversation, ChatDirectory
     from tests.data_layer.orm.engines import fresh
@@ -231,7 +231,7 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
     class ChatMessages(ChatConversation[Chat]):
         pass
 
-    api = FastApiGateway([chat])
+    api = RestGateway([chat])
     served = sorted((method, path) for method, path, *_ in routes(api))
     assert served == [
         ("GET", "/chat/chats/mine"),
@@ -250,6 +250,7 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
         operation["x-sincpro-dto"]: (operation["x-sincpro-role"], operation["tags"])
         for item in document["paths"].values()
         for operation in item.values()
+        if "x-sincpro-dto" in operation  # the stream of changes is of no use case
     }
     assert described["CommandOpenDirectChat"][0] == "open_direct_chat"
     assert described["QueryMyChats"][0] == "chat_list"

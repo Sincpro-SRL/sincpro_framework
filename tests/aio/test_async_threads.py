@@ -177,7 +177,7 @@ def test_a_fastapi_route_runs_its_bus_on_its_async_threads() -> None:
     from fastapi import Depends, FastAPI
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints.adapters.fastapi import BusCall, bus_call
+    from sincpro_framework.entrypoints.adapters.rest import BusCall, bus_call
 
     app = FastAPI()
 

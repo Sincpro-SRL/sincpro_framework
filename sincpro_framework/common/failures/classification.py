@@ -6,8 +6,7 @@ classification, the stable reason and the disclosure policy do not.
     class InvoiceNotFound(ClientError):
         failure_kind = FailureKind.NOT_FOUND        # an error declares a kind of its own
 
-Context: `refined_failure_kind` is the classification every wire (REST, JSON-RPC, gRPC, FastAPI,
-queues) and the `ExecutionFailed` event answer with — each wire's table has a row for every kind.
+Context: `refined_failure_kind` is the classification every wire (REST, JSON-RPC, gRPC, queues) and the `ExecutionFailed` event answer with — each wire's table has a row for every kind.
 The error says its own kind: every base of `sincpro_framework.exceptions` declares one, so nothing
 here knows the components that raise them.
 """

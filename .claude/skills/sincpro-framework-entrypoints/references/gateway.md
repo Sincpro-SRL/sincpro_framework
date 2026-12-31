@@ -6,7 +6,7 @@ Every wire extends `entrypoints.Gateway`, so exposing buses is learned once. Ful
 ## Automatic vs narrowed
 
 ```python
-RestGateway([billing, sales])            # every use case of every bus
+RestGateway([billing, sales])            # what declares `@rest`; Profile.RPC: every use case
 gateway.add(bus, include=[CommandA, "CommandB"])
 gateway.add(bus, exclude=[CommandReconcile])
 gateway.add("ventas", sales)             # an alias of the caller's
@@ -93,7 +93,7 @@ step: `docs/entrypoints/custom-transport.md`.
 
 One classification, each wire's code: `sincpro_framework.common.failures.refined_failure_kind(error)`
 — the kind the error's class declares (`failure_kind = …`), else the shared kinds below. Every wire
-(FastAPI, REST, JSON-RPC, gRPC, the queue) uses it; a project's own `Wire` calls it too.
+(REST, JSON-RPC, gRPC, the queue) uses it; a project's own `Wire` calls it too.
 
 | Kind | Raised | REST | JSON-RPC | gRPC |
 |---|---|---|---|---|

@@ -1,4 +1,4 @@
-"""A gateway that serves files (`FastApiGateway.app(files=storage)`): a public file answered with a
+"""A gateway that serves files (`RestGateway.app(files=storage)`): a public file answered with a
 URL that never changes and served cached for good — ETag, 304, one Range — nothing outside its
 prefix reached; and an upload taken by its publication's id with `PUT`, as a bucket's presigned
 URL takes it, refused by what its bytes are."""
@@ -38,7 +38,7 @@ def client(base_url: str | None = None, public_path: str | None = "/media"):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     bus = UseFramework("site", log_after_execution=False)
     repository = MemoryRepository()
@@ -62,7 +62,7 @@ def client(base_url: str | None = None, public_path: str | None = "/media"):
     class OrganReads(EntityReads[Organ]):
         pass
 
-    app = FastApiGateway([bus]).app(files=storage, public_path=public_path)
+    app = RestGateway([bus]).app(files=storage, public_path=public_path)
     return TestClient(app), storage, organ
 
 
@@ -225,13 +225,13 @@ def test_the_store_is_read_on_a_worker_thread_never_on_the_event_loop():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     storage = ObjectStorage(Watched(), "the-service-secret", public_prefix="public/")
     storage.put("public/logo.png", PNG)
     storage.put("statutes/7.pdf", PDF)
     bus = UseFramework("site", log_after_execution=False)
-    http = TestClient(FastApiGateway([bus]).app(files=storage))
+    http = TestClient(RestGateway([bus]).app(files=storage))
 
     assert http.get("/media/public/logo.png").status_code == 200
     assert http.get(f"/files/{storage.link('statutes/7.pdf')}").status_code == 200

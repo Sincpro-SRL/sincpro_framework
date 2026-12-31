@@ -68,7 +68,7 @@ it.
 | Martin Fowler, [*Patterns of Enterprise Application Architecture*](https://martinfowler.com/eaaCatalog/) (2002) | The catalog the persistence layer follows. |
 | [Service Layer](https://martinfowler.com/eaaCatalog/serviceLayer.html) | `Feature` and `ApplicationService` as the application boundary ([use cases](features.md)). |
 | [Gateway](https://martinfowler.com/eaaCatalog/gateway.html) | The generated client of a service, the one object that knows how it is reached ([Python client](../entrypoints/python-client.md)). |
-| [Remote Facade](https://martinfowler.com/eaaCatalog/remoteFacade.html) | A route translates a request into a use case and adds no rule ([FastAPI](../entrypoints/fastapi.md)). |
+| [Remote Facade](https://martinfowler.com/eaaCatalog/remoteFacade.html) | A route translates a request into a use case and adds no rule ([REST](../entrypoints/rest.md)). |
 | [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) | The transaction a use case opens and the writes that commit together ([transactions](persistence/transactions.md)). |
 | [Repository](https://martinfowler.com/eaaCatalog/repository.html), [Data Mapper](https://martinfowler.com/eaaCatalog/dataMapper.html) | Repository contracts over entities mapped by the SQLAlchemy adapter ([persistence](persistence/README.md)). |
 | [Class Table Inheritance](https://martinfowler.com/eaaCatalog/classTableInheritance.html), [Single Table Inheritance](https://martinfowler.com/eaaCatalog/singleTableInheritance.html), [Serialized LOB](https://martinfowler.com/eaaCatalog/serializedLOB.html) | The three ways in which a module stores the fields it adds to an entity it does not own ([extensions](persistence/extensions.md)). |
@@ -111,8 +111,8 @@ it.
 
 | Source | Where it shows in Sincpro |
 |---|---|
-| [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110), HTTP Semantics | What a method and a status mean on the REST gateways ([FastAPI](../entrypoints/fastapi.md)). |
-| [OpenAPI 3.1.0](https://spec.openapis.org/oas/v3.1.0) | The document the REST gateways publish ([FastAPI](../entrypoints/fastapi.md), [contracts](../entrypoints/contracts.md)). |
+| [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110), HTTP Semantics | What a method and a status mean on the [REST gateway](../entrypoints/rest.md). |
+| [OpenAPI 3.1.0](https://spec.openapis.org/oas/v3.1.0) | The document the [REST gateway](../entrypoints/rest.md) publishes ([contracts](../entrypoints/contracts.md)). |
 | [JSON-RPC 2.0](https://www.jsonrpc.org/specification), [OpenRPC](https://spec.open-rpc.org/) | The [JSON-RPC gateway](../entrypoints/rpc.md) and its discovery document. |
 | [gRPC](https://grpc.io/docs/), [error model](https://grpc.io/docs/guides/error/), [health checking](https://grpc.io/docs/guides/health-checking/), [reflection](https://grpc.io/docs/guides/reflection/) | The [gRPC gateway](../entrypoints/grpc.md), its `google.rpc.Status` errors and `grpc.health.v1.Health`; the transport of [remote contexts](../entrypoints/remote-contexts.md). |
 | [Model Context Protocol specification](https://modelcontextprotocol.io/specification) | Tools, resources and structured results of the [MCP gateway](../entrypoints/mcp.md). |

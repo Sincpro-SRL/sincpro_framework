@@ -8,10 +8,10 @@ under the same dependency name.
 ## 1. Install the HTTP adapter
 
 Use a Python version supported by the framework release in your lockfile. For this
-example, install the framework with its FastAPI extra and the HTTP test client.
+example, install the framework with its REST extra and the HTTP test client.
 
 ```sh
-python -m pip install "sincpro-framework[fastapi]" httpx
+python -m pip install "sincpro-framework[rest]" httpx
 ```
 
 ## 2. Register the operation
@@ -23,7 +23,7 @@ context, so a test or deployment can replace it at composition time.
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
-from sincpro_framework.entrypoints import FastApiGateway, rest
+from sincpro_framework.entrypoints import RestGateway, rest
 
 
 class QueryProduct(ReadOnly):
@@ -68,7 +68,7 @@ of a business lookup error.
 from fastapi.testclient import TestClient
 
 
-app = FastApiGateway([catalog]).app()
+app = RestGateway([catalog]).app()
 path = "/catalog/products/P-100/price"
 
 with TestClient(app) as client:
@@ -93,6 +93,6 @@ transport.
 
 - Follow [execution](../core/execution.md) to see how calls are dispatched.
 - Follow the [billing repository guide](../core/persistence/guide.md) to store business records.
-- Use [FastAPI](fastapi.md) for gateway profiles and custom route handling.
+- Use [REST](rest.md) for gateway profiles and custom route handling.
 - Use [authentication](../application_components/identity/README.md) and
   [deployment checks](../application_components/operate.md) when preparing a service to run.

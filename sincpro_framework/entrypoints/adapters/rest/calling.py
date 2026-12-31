@@ -26,8 +26,8 @@ from sincpro_framework.context import EntrypointKind, context_executions, contex
 from sincpro_framework.data_layer.caching import IDEMPOTENCY_KEY, IdempotentCommand
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.query import ACCEPTED_FORMATS
-from sincpro_framework.entrypoints.adapters.fastapi import exceptions
-from sincpro_framework.entrypoints.adapters.fastapi.problems import BUSES_STATE
+from sincpro_framework.entrypoints.adapters.rest import exceptions
+from sincpro_framework.entrypoints.adapters.rest.problems import BUSES_STATE
 from sincpro_framework.introspection.entity_tags import only_reads
 from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import trace_id_of

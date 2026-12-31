@@ -22,7 +22,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Decide what commits together, and handle concurrency | [Transactions, concurrency and recovery](core/persistence/transactions.md) |
 | Carry tenant, user and correlation through a call | [Execution context](core/context.md) |
 | Classify and answer failures | [Failures and error handlers](core/failures.md) |
-| Publish operations over HTTP | [FastAPI](entrypoints/fastapi.md), [REST resources](entrypoints/resources.md) |
+| Publish operations over HTTP | [REST](entrypoints/rest.md), [REST resources](entrypoints/resources.md) |
 | Give an AI agent tools over the business | [MCP](entrypoints/mcp.md) |
 | Serve JSON-RPC or gRPC clients | [JSON-RPC](entrypoints/rpc.md), [gRPC](entrypoints/grpc.md) |
 | Tell other contexts and systems that something happened | [Domain events and delivery](application_components/events.md), [brokers](application_components/brokers.md), [queue entrypoint](entrypoints/queue.md) |
@@ -275,9 +275,8 @@ implementations selected at composition time.
 |---|---|
 | [Entrypoints](entrypoints/README.md) | Which wire fits the caller, and what does a gateway own? |
 | [Build a service from one use case](entrypoints/first-service.md) | What is the smallest runnable service over HTTP? |
-| [FastAPI](entrypoints/fastapi.md) | How are operations published as REST routes with OpenAPI? |
+| [REST](entrypoints/rest.md) | How are operations published as REST routes with OpenAPI? |
 | [REST resources](entrypoints/resources.md) | How does a family of operations bind to one REST resource? |
-| [Starlette REST](entrypoints/rest.md) | How does the minimal Starlette integration publish routes? |
 | [JSON-RPC](entrypoints/rpc.md) | How are operations published as JSON-RPC methods with OpenRPC? |
 | [gRPC](entrypoints/grpc.md) | How are operations published as gRPC methods with reflection and health? |
 | [MCP](entrypoints/mcp.md) | How are operations published as tools an AI agent discovers and calls? |

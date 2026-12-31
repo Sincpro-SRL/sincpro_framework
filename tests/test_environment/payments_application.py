@@ -208,9 +208,9 @@ def production_app(application: Application) -> Any:
     """Its REST API and its page."""
     from fastapi.responses import HTMLResponse
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
-    app = FastApiGateway([application.payments]).app()
+    app = RestGateway([application.payments]).app()
     app.get("/", response_class=HTMLResponse)(lambda: PAGE)
     app.get("/today")(
         lambda: datetime.now(UTC).isoformat()

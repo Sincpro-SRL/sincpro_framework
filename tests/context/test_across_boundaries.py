@@ -67,7 +67,7 @@ def test_rest_reads_the_identity_headers():
     pytest.importorskip("fastapi")
     from starlette.requests import Request
 
-    from sincpro_framework.entrypoints.adapters.fastapi.calling import request_context
+    from sincpro_framework.entrypoints.adapters.rest.calling import request_context
 
     request = Request(
         {

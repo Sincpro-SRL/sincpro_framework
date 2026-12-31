@@ -13,7 +13,6 @@ from google.protobuf.struct_pb2 import Struct
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, entrypoints
 from sincpro_framework.entrypoints import (
-    FastApiGateway,
     GrpcGateway,
     RestGateway,
     RpcGateway,
@@ -81,8 +80,8 @@ def _billing() -> UseFramework:
     return bus
 
 
-def test_fastapi_runs_a_good_token_and_refuses_an_expired_one_with_its_challenge() -> None:
-    api = FastApiGateway([_billing()])
+def test_rest_runs_a_good_token_and_refuses_an_expired_one_with_its_challenge() -> None:
+    api = RestGateway([_billing()])
     client = TestClient(api.app())
     ok = client.post(
         "/billing/invoices", json={"total": 7}, headers={"authorization": f"Bearer {GOOD}"}
@@ -147,8 +146,8 @@ def _rest_challenge(client: TestClient, path: str, token: str | None) -> tuple[i
 
 def test_rest_answers_each_refusal_with_its_own_challenge() -> None:
     client = TestClient(RestGateway([_billing()]).app())
-    issue, approve = "/billing/command-issue-invoice", "/billing/command-approve-payment"
-    assert _rest_challenge(client, issue, GOOD)[0] == 200
+    issue, approve = "/billing/invoices", "/billing/payments"
+    assert _rest_challenge(client, issue, GOOD)[0] == 201
     status, challenge = _rest_challenge(client, issue, EXPIRED)
     assert status == 401 and 'error="invalid_token"' in challenge
     status, challenge = _rest_challenge(client, issue, None)
@@ -202,7 +201,7 @@ def test_a_refusal_in_spanish_is_an_ascii_challenge_and_a_whole_sentence_in_the_
             return Issued(number="F-1", by=security.identity.subject)
 
     auth.on(bus)
-    client = TestClient(FastApiGateway([bus]).app())
+    client = TestClient(RestGateway([bus]).app())
 
     refused = client.post(
         "/billing/invoices", json={"total": 7}, headers={"authorization": f"Bearer {GOOD}"}

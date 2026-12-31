@@ -21,16 +21,15 @@ from sincpro_framework.ddd import (
     Get,
     ResponseRecord,
 )
-from sincpro_framework.entrypoints import FastApiGateway, RestGateway, RpcGateway, rest, rpc
-from sincpro_framework.entrypoints.adapters.fastapi import install_problem_handlers
+from sincpro_framework.entrypoints import RestGateway, RpcGateway, rest, rpc
+from sincpro_framework.entrypoints.adapters.rest import install_problem_handlers
 
 type Document = dict[str, Any]
 
 EVERY_DOCUMENT = pytest.mark.parametrize(
     "document_of",
     [
-        pytest.param(lambda buses: FastApiGateway(buses).app().openapi(), id="FastAPI"),
-        pytest.param(lambda buses: RestGateway(buses).openapi(), id="REST"),
+        pytest.param(lambda buses: RestGateway(buses).app().openapi(), id="REST"),
         pytest.param(lambda buses: RpcGateway(buses).discover(), id="JSON-RPC"),
     ],
 )
@@ -463,7 +462,7 @@ def test_a_class_named_like_one_of_the_framework_keeps_its_own_fields(
 
 
 def test_a_body_without_the_fields_of_its_path_points_at_the_class_it_is_sent() -> None:
-    document = FastApiGateway([accounts(), courses(planned=True)]).app().openapi()
+    document = RestGateway([accounts(), courses(planned=True)]).app().openapi()
 
     planned = _operation_of(document, "courses", "CommandPlanCourse")["requestBody"]
     sent = planned["content"]["application/json"]["schema"]
@@ -480,7 +479,7 @@ def test_a_route_the_project_writes_by_hand_keeps_its_own_class() -> None:
     def queue() -> dict[str, int]:
         return {"position": 1}
 
-    app.include_router(FastApiGateway([sales()]).router())
+    app.include_router(RestGateway([sales()]).router())
     document = app.openapi()
 
     assert _fields_of(document, _answer_of(document["paths"]["/queue"]["get"])) == {
@@ -496,7 +495,7 @@ def test_an_application_with_its_own_document_says_the_same_at_every_start() -> 
 
     def started() -> Document:
         app = FastAPI()
-        app.include_router(FastApiGateway([accounts(), courses()]).router())
+        app.include_router(RestGateway([accounts(), courses()]).router())
         return app.openapi()
 
     assert started() == started()
@@ -525,12 +524,11 @@ def test_a_class_two_contexts_describe_in_two_ways_is_published_once(
     ("document_of", "envelope", "said"),
     [
         pytest.param(
-            lambda bus: FastApiGateway([bus]).app().openapi(),
+            lambda bus: RestGateway([bus]).app().openapi(),
             "Problem",
             "status",
-            id="FastAPI",
+            id="REST",
         ),
-        pytest.param(lambda bus: RestGateway([bus]).openapi(), "Error", "error", id="REST"),
         pytest.param(
             lambda bus: RpcGateway([bus]).discover(), "ErrorData", "kind", id="JSON-RPC"
         ),

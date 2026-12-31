@@ -78,7 +78,7 @@ def test_a_photo_is_uploaded_stored_with_the_data_and_shown(tmp_path, monkeypatc
     monkeypatch.setenv("SINCPRO_DESKTOP_DATA_FOLDER", str(tmp_path))
     folder = desktop_folders().files
     files = ObjectStorage(LocalObjectStore(folder), secrets.token_hex())
-    gateway = entrypoints.FastApiGateway([catalog(files)])
+    gateway = entrypoints.RestGateway([catalog(files)])
     app = DesktopApplication(gateway=gateway, files=files).app(key="k3y")
 
     with TestClient(app, base_url="http://127.0.0.1", follow_redirects=False) as window:

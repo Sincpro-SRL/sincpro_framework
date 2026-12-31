@@ -13,7 +13,7 @@ from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import ContextKey, EntrypointKind
-from sincpro_framework.entrypoints import RestGateway
+from sincpro_framework.entrypoints import Profile, RestGateway
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.plugins.auth import (
     AccessControl,
@@ -442,9 +442,9 @@ def test_over_rest_the_header_chooses_the_tenant_and_its_permissions() -> None:
     shop = Shop(
         identity_tenant=IdentityTenant.DEFAULT, active_tenants=InMemoryActiveTenants()
     )
-    rest = RestGateway([shop.bus])
-    path = {one.rsplit("/", 1)[-1]: one for one in rest.openapi()["paths"]}
-    client = TestClient(rest.app(), headers={"authorization": f"Bearer {shop.token('acme')}"})
+    app = RestGateway([shop.bus], profile=Profile.RPC).app()
+    path = {one.rsplit("/", 1)[-1]: one for one in app.openapi()["paths"]}
+    client = TestClient(app, headers={"authorization": f"Bearer {shop.token('acme')}"})
 
     def post(use_case: str, body: dict | None = None, tenant: str | None = None):
         found = next(url for name, url in path.items() if use_case in name.lower())

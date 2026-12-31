@@ -24,7 +24,7 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
 from sincpro_framework.ddd.criteria import Condition, Criteria
 from sincpro_framework.entrypoints import (
-    FastApiGateway,
+    RestGateway,
     RpcGateway,
     client_contracts,
     export_client_contract,
@@ -170,9 +170,9 @@ def billing_service() -> UseFramework:
 
 
 @pytest.fixture(scope="module")
-def service() -> tuple[FastApiGateway, dict[str, Any]]:
+def service() -> tuple[RestGateway, dict[str, Any]]:
     billing = billing_service()
-    gateway = FastApiGateway([billing])
+    gateway = RestGateway([billing])
     return gateway, client_contracts([gateway, RpcGateway([billing])])["billing"]
 
 

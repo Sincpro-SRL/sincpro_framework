@@ -1,8 +1,8 @@
-"""The REST wire on FastAPI — what `FastApiGateway` builds on: one `APIRouter` per
-bounded context, one OpenAPI document for generated and hand-written routes together, the app
-around them and what its routes break together.
+"""The REST wire, on FastAPI — what `RestGateway` builds on: one `APIRouter` per bounded context,
+one OpenAPI document for generated and hand-written routes together, the app around them and what
+its routes break together.
 
-    FastApiWire(Profile.RESOURCE).build(surface)    ->  {"billing": APIRouter(prefix="/billing")}
+    RestWire(Profile.RESOURCE).build(surface)    ->  {"billing": APIRouter(prefix="/billing")}
     fastapi_app("sincpro", "1.0.0", router, is_healthy)
     app_problems(app)                         ->  []
 
@@ -38,34 +38,29 @@ from sincpro_framework.common.naming import kebab, qualified_name
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.query import MEDIA_TYPES, PARQUET, Streamed
 from sincpro_framework.ddd.reads.reads import Search, named_in_type, parquet_written
-from sincpro_framework.entrypoints.adapters.fastapi import exceptions
-from sincpro_framework.entrypoints.adapters.fastapi.calling import (
+from sincpro_framework.entrypoints.adapters.rest import exceptions
+from sincpro_framework.entrypoints.adapters.rest.calling import (
     bus_call,
     requires_idempotency_key,
 )
-from sincpro_framework.entrypoints.adapters.fastapi.contracts import (
+from sincpro_framework.entrypoints.adapters.rest.contracts import (
     CONTRACTS,
     DEFINITIONS,
     CarriedContracts,
 )
-from sincpro_framework.entrypoints.adapters.fastapi.problems import (
+from sincpro_framework.entrypoints.adapters.rest.problems import (
     BODY_EXTENSION,
     INSTALLED,
     SCHEMES_EXTENSION,
     install_problem_handlers,
     problem_response,
 )
-from sincpro_framework.entrypoints.adapters.fastapi.tagged import TaggedDocument
-from sincpro_framework.entrypoints.adapters.rest.openapi import (
+from sincpro_framework.entrypoints.adapters.rest.security import (
     operation_security,
     operation_tenancy,
     security_schemes,
 )
-from sincpro_framework.entrypoints.adapters.rest.routing import (
-    is_plain,
-    out_of_place,
-    payload_from_query,
-)
+from sincpro_framework.entrypoints.adapters.rest.tagged import TaggedDocument
 from sincpro_framework.entrypoints.domain.bindings import HttpMethod, RestBinding
 from sincpro_framework.entrypoints.domain.resources import resource_route
 from sincpro_framework.entrypoints.domain.surface import (
@@ -76,6 +71,11 @@ from sincpro_framework.entrypoints.domain.surface import (
     Wire,
 )
 from sincpro_framework.entrypoints.infrastructure.probes import health_route, ready_route
+from sincpro_framework.entrypoints.infrastructure.request_fields import (
+    is_plain,
+    out_of_place,
+    payload_from_query,
+)
 from sincpro_framework.introspection.entity_tags import role_of
 from sincpro_framework.introspection.schemas import inlined, schema_of
 from sincpro_framework.observability.metrics import metrics
@@ -428,14 +428,16 @@ def _documented(
     return extra
 
 
-class FastApiWire(Wire[RestBinding]):
-    """The REST wire's port on FastAPI: what it derives, what it refuses, what it builds."""
+class RestWire(Wire[RestBinding]):
+    """The REST wire: what it derives, what it refuses, what it builds."""
 
     binding = RestBinding
 
-    def __init__(self, profile: Profile) -> None:
-        """`profile` decides how a path is derived and whether a `Query` also answers `POST`."""
+    def __init__(self, profile: Profile, prefix: str = "") -> None:
+        """`profile` decides how a path is derived and whether a `Query` also answers `POST`;
+        `prefix` goes before the one of every bounded context — `/api/v1`."""
         self.profile: Profile = profile
+        self.prefix: str = _joined(prefix) if prefix.strip("/") else ""
         self._repeated: set[str] = set()
         self._carried: CarriedContracts = CarriedContracts()
 
@@ -483,9 +485,11 @@ class FastApiWire(Wire[RestBinding]):
         return derived.model_copy(update={"method": method, "path": path})
 
     def prefix_of(self, group: Group) -> str:
-        """`/{version}{prefix}` — the prefix is `/{alias}` unless the group says one."""
+        """`{prefix of the wire}/{version}{prefix}` — the group's is `/{alias}` unless it says one."""
         prefix = group.prefix if group.prefix is not None else f"/{group.alias}"
-        return _joined(group.version or "", prefix) if (group.version or prefix) else ""
+        if not (self.prefix or group.version or prefix):
+            return ""
+        return _joined(self.prefix, group.version or "", prefix)
 
     def name_of(self, resolved: Resolved[RestBinding]) -> str:
         """The `operationId`: the DTO's name, qualified by the group when two share it."""
@@ -932,7 +936,7 @@ def app_problems(app: FastAPI) -> list[str]:
         ->  ["rest: GET /v1/accounts/names is never reached — GET /v1/accounts/{id}
              (GetAccount) is added before it and takes every request of it"]
 
-    Context: the generated routes of one context are already ordered (`FastApiWire.ordered`);
+    Context: the generated routes of one context are already ordered (`RestWire.ordered`);
     what is left is a route of the project's own, or two contexts under one prefix.
 
     1. Each route the app serves, by its full path:

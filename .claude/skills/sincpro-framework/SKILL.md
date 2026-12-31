@@ -21,7 +21,7 @@ framework repo); they are not shipped with the package, and nothing here depends
 ## Read first: layers, components, decorators
 
 ```text
-entrypoint              FastApiGateway, RpcGateway, McpGateway, a queue, a cron
+entrypoint              RestGateway, RpcGateway, McpGateway, a queue, a cron
 application components  EntityReads · EntityEdits · EntityImports · EntityConversation · Interaction · Pipeline
 use cases               Feature (atomic) · ApplicationService (orchestrates Features)
 domain                  Entity, value objects, DomainEvent, the repository's port
@@ -73,7 +73,7 @@ What it is not:
 | `ClientError` / `DomainError` / `ServiceUnavailableError` + `failure_kind` | The base says who caused an expected error (the caller, a business rule, a dependency); a subclass declares `failure_kind = FailureKind.NOT_FOUND` (…) and every wire maps it to its code. | exception | `from sincpro_framework.ddd import exceptions` → `exceptions.DomainError`; `from sincpro_framework import exceptions` → `exceptions.FailureKind` |
 | Adapter | A class in `adapters/` that wraps an external system or a replaceable mechanism, registered as a dependency. | convention | — |
 | Port | A `typing.Protocol` the use cases call (a Feature, an ApplicationService or the domain), in `domain/`, when there are 2+ implementations or a test double is a real consumer. A contract only an adapter calls — the one a facade holds its implementations by — lives in that adapter's folder, not in `domain/`. | convention | `from typing import Protocol` |
-| Gateway / entrypoint | A wire that reads one or more buses and publishes their use cases (REST, JSON-RPC, gRPC, MCP, queue). Built in `entrypoints/`; never registers a use case. | class | `from sincpro_framework.entrypoints import FastApiGateway, RpcGateway, GrpcGateway, McpGateway, QueueGateway` |
+| Gateway / entrypoint | A wire that reads one or more buses and publishes their use cases (REST, JSON-RPC, gRPC, MCP, queue). Built in `entrypoints/`; never registers a use case. | class | `from sincpro_framework.entrypoints import RestGateway, RpcGateway, GrpcGateway, McpGateway, QueueGateway` |
 | Exposure decorators | `@rest.get(...)`, `@rest.resource("/orders")` (a component at one base), `@rpc()`, `@grpc()`, `@mcp()`, `@queue(...)`, `@internal` on the existing handler in `services/` — or a route on one DTO. Import no transport library. | decorator | `from sincpro_framework.entrypoints import rest, rpc, grpc, mcp, queue, internal` |
 
 ## Architecture
@@ -121,7 +121,7 @@ my_service/
       domain/invoice.py                  # only when there is vocabulary
       adapters/tax_authority.py          # only when it talks to its own system
   entrypoints/                           # optional: one process exposing the buses
-    http/app.py                          # FastApiGateway({...}).app()
+    http/app.py                          # RestGateway({...}).app()
     mcp_server.py
 ```
 
@@ -240,7 +240,7 @@ Anything that fits none of these: stop and ask. Do not invent a fourth kind of s
 | Cache a function or a Query's answer (`bus.cache`), idempotency (`bus.idempotency`) | `sincpro-framework-caching` |
 | Traces, errors, logs, metrics | `sincpro-framework-observability` |
 | Configuration, secrets, environment | `sincpro-framework-settings` |
-| REST / FastAPI / RPC / gRPC / MCP / queue, context map | `sincpro-framework-entrypoints` |
+| REST / RPC / gRPC / MCP / queue, context map | `sincpro-framework-entrypoints` |
 | A program on the customer's own machine: its installer, its updates, its data, its window | `sincpro-framework-desktop` |
 | Permissions, identity, providers | `sincpro-framework-auth` |
 | Several customers/companies in one service, data filtered by tenant, work per tenant, a global query filter | `sincpro-framework-tenancy` |

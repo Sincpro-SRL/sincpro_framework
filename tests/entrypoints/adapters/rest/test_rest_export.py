@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, Export, Streamed
-from sincpro_framework.entrypoints import FastApiGateway, rest
+from sincpro_framework.entrypoints import RestGateway, rest
 
 
 @dataclass(kw_only=True)
@@ -36,7 +36,7 @@ def _client(count: int) -> TestClient:
     bus = UseFramework("shop", log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.feature(QueryExportSales)(SaleReads)
-    return TestClient(FastApiGateway([bus]).app())
+    return TestClient(RestGateway([bus]).app())
 
 
 def test_an_export_streams_json_lines_with_the_name_to_save_it_under():
@@ -83,7 +83,7 @@ def test_the_client_contract_says_the_answer_is_streamed_bytes():
     bus.add_dependency("repository", repository)
     bus.feature(QueryExportSales)(SaleReads)
 
-    contract = client_contracts([FastApiGateway([bus])])["shop"]
+    contract = client_contracts([RestGateway([bus])])["shop"]
     operation = contract["operations"]["shop.QueryExportSales"]
     output = operation["output"]
 

@@ -10,8 +10,8 @@ from collections.abc import Callable
 from typing import Any
 
 STARLETTE_MISSING = (
-    "Starlette is not installed. Install with: pip install sincpro-framework[rest], "
-    "sincpro-framework[rpc] or sincpro-framework[fastapi]"
+    "Starlette is not installed. Install with: pip install sincpro-framework[rest] or "
+    "sincpro-framework[rpc]"
 )
 
 

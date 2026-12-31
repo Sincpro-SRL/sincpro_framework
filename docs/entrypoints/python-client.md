@@ -83,7 +83,7 @@ from fastapi.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import use_context
-from sincpro_framework.entrypoints import FastApiGateway, export_client_contract, rest
+from sincpro_framework.entrypoints import RestGateway, export_client_contract, rest
 from sincpro_framework.exceptions import ClientError, FailureKind
 
 
@@ -129,7 +129,7 @@ class CloseAccount(Feature):
         raise AccountNotFound(f"account {dto.account_id} does not exist")
 
 
-gateway = FastApiGateway([billing])
+gateway = RestGateway([billing])
 clients = Path(tempfile.mkdtemp())
 contract = export_client_contract([gateway], clients)["billing"]
 subprocess.run(

@@ -92,7 +92,7 @@ An instrument described outside a use case (the cache's outcomes, a queue's deli
 measured with `metrics.emit(instrument, value, labels)`, through the same shield.
 `metrics.declared_on(cls)` answers whether a use case declared a metric with a decorator.
 
-Prometheus: names become `context_use_case_field`, a counter ends `_total`; `FastApiGateway.app()`
+Prometheus: names become `context_use_case_field`, a counter ends `_total`; `RestGateway.app()`
 serves `/metrics` by itself when the process records to Prometheus. With several worker processes
 set `PROMETHEUS_MULTIPROC_DIR` before start.
 

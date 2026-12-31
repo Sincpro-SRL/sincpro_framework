@@ -6,7 +6,7 @@ without internet, and with its data beside it.
     database = DesktopDatabase("main.sqlite3")
 
     application = DesktopApplication(
-        gateway=FastApiGateway([sales]),
+        gateway=RestGateway([sales]),
         migrations=Migrations([sales_migrations]),
     )
 

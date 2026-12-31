@@ -29,7 +29,6 @@ from sincpro_framework.ddd import (
 )
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.entrypoints import (
-    FastApiGateway,
     GrpcGateway,
     Profile,
     RestGateway,
@@ -207,7 +206,7 @@ def test_openrpc_tags_each_method_with_the_entities_it_concerns():
 
 
 def test_openapi_tags_each_operation_with_the_entities_it_concerns():
-    document = FastApiGateway([a_desk()], profile=Profile.RPC).app().openapi()
+    document = RestGateway([a_desk()], profile=Profile.RPC).app().openapi()
     tags = {
         operation["operationId"]: operation["tags"]
         for item in document["paths"].values()
@@ -219,21 +218,9 @@ def test_openapi_tags_each_operation_with_the_entities_it_concerns():
     assert tags["CommandCloseMonth"] == ["desk"]
 
 
-def test_the_starlette_rest_document_tags_them_too():
-    document = RestGateway({"desk": a_desk()}).openapi()
-    tags = [
-        operation["tags"]
-        for item in document["paths"].values()
-        for operation in item.values()
-    ]
-
-    assert ["desk", "features", "Issue", "Project"] in tags
-
-
 def test_every_wire_says_what_each_operation_is_for_its_entity():
     rpc_methods = RpcGateway({"desk": a_desk()}).discover()["methods"]
-    fastapi = FastApiGateway([a_desk()], profile=Profile.RPC).app().openapi()
-    starlette = RestGateway({"desk": a_desk()}).openapi()
+    document = RestGateway([a_desk()], profile=Profile.RPC).app().openapi()
     described = GrpcGateway({"desk": a_desk()}).describe()
 
     assert {
@@ -245,14 +232,13 @@ def test_every_wire_says_what_each_operation_is_for_its_entity():
         "QueryGetIssue": "get",
         "CommandCloseMonth": "command",
     }
-    for document in (fastapi, starlette):
-        roles = {
-            operation["x-sincpro-dto"]: operation["x-sincpro-role"]
-            for item in document["paths"].values()
-            for operation in item.values()
-        }
-        assert roles["QueryGetIssue"] == "get"
-        assert roles["CommandMoveIssue"] == "command"
+    roles = {
+        operation["x-sincpro-dto"]: operation["x-sincpro-role"]
+        for item in document["paths"].values()
+        for operation in item.values()
+    }
+    assert roles["QueryGetIssue"] == "get"
+    assert roles["CommandMoveIssue"] == "command"
     assert {
         method["command"]: method["role"]
         for service in described["services"]

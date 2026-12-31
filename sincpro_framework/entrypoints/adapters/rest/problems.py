@@ -32,8 +32,8 @@ from starlette.responses import JSONResponse
 
 from sincpro_framework import problem
 from sincpro_framework.context import context_propagation, use_context
-from sincpro_framework.entrypoints.adapters.fastapi import exceptions
-from sincpro_framework.entrypoints.adapters.fastapi.contracts import (
+from sincpro_framework.entrypoints.adapters.rest import exceptions
+from sincpro_framework.entrypoints.adapters.rest.contracts import (
     contracted_document,
     referenced_document,
 )
@@ -347,7 +347,7 @@ def install_problem_handlers(app: FastAPI) -> FastAPI:
     3. `app.openapi` wrapped by `problem_document`, then by `contracted_document` — each entity
        a route answers described by its published contract — and `referenced_document`: what
        URL parameters share written once.
-    Final: the app marked as installed — what `FastApiGateway.verify` checks.
+    Final: the app marked as installed — what `RestGateway.verify` checks.
     """
     app.add_exception_handler(RequestValidationError, _handled)
     app.add_exception_handler(starlette.exceptions.HTTPException, _handled)

@@ -21,7 +21,7 @@ Use [tenancy](tenancy.md) for company and membership decisions and
 [repository access](../../core/persistence/access.md) for constraints on the data.
 
 [Access control implementation](../../../sincpro_framework/plugins/auth/access_control/entrypoint/access_control.py) ·
-[HTTP authentication and permission tests](../../../tests/entrypoints/adapters/fastapi/test_fastapi_call_path.py)
+[HTTP authentication and permission tests](../../../tests/entrypoints/adapters/rest/test_rest_call_path.py)
 
 ## Executable examples
 

@@ -24,7 +24,7 @@ from sincpro_framework.ddd import (
     ResponseRecord,
 )
 from sincpro_framework.entrypoints import McpGateway, RpcGateway, mcp, rest, rpc
-from sincpro_framework.entrypoints.adapters.fastapi.calling import requires_idempotency_key
+from sincpro_framework.entrypoints.adapters.rest.calling import requires_idempotency_key
 
 
 @dataclass(kw_only=True)
@@ -85,9 +85,9 @@ def _fastapi():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
-    return FastApiGateway, TestClient
+    return RestGateway, TestClient
 
 
 def test_a_get_bound_as_get_answers_the_record_read_from_the_url():

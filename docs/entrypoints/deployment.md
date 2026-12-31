@@ -78,12 +78,12 @@ its own class. Only failures of the network itself are new (`ContextUnavailable`
 ```mermaid
 flowchart LR
     subgraph One["Release 1 · one process"]
-        G1["FastApiGateway"] --> B1["billing bus"]
+        G1["RestGateway"] --> B1["billing bus"]
         G1 --> P1["payments bus"]
         B1 -- "payments(command)" --> P1
     end
     subgraph Split["Release 2 · payments on its own host"]
-        G2["FastApiGateway"] --> B2["billing bus"]
+        G2["RestGateway"] --> B2["billing bus"]
         G2 --> R2["payments reference"]
         B2 -- "payments(command)" --> R2
         R2 -- "gRPC · grpcs://payments.internal" --> H2["payments.serve(...)"]
@@ -204,7 +204,7 @@ stores the output as an artifact or diffs it between releases. The sibling comma
 
 ## Executable example
 
-The example composes Billing and Payments behind one FastAPI gateway and an Audit context that
+The example composes Billing and Payments behind one REST gateway and an Audit context that
 only listens to an event. It reads the map as a monolith, places Payments on another host with
 `hosted_by`, reads the map again, and probes the app. The blocks run top to bottom as one module.
 
@@ -217,7 +217,7 @@ from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.ddd import DomainEvent
-from sincpro_framework.entrypoints import FastApiGateway, Profile
+from sincpro_framework.entrypoints import RestGateway, Profile
 from sincpro_framework.entrypoints.__main__ import main
 
 
@@ -276,7 +276,7 @@ command's entry function exactly as `python -m sincpro_framework.entrypoints map
 what it prints.
 
 ```python
-gateway = FastApiGateway([billing, payments], profile=Profile.RPC)
+gateway = RestGateway([billing, payments], profile=Profile.RPC)
 everything = [gateway, audit]
 
 
@@ -365,7 +365,7 @@ path to the web; the second segment names the wire, never a business resource.
 
 ```text
 acme.example.com
-  /api/rest/v1/...      REST: FastApiGateway, discovery at /api/rest/v1/openapi.json
+  /api/rest/v1/...      REST: RestGateway, discovery at /api/rest/v1/openapi.json
   /api/mcp              MCP: McpGateway over Streamable HTTP
   /api/files/{token}    a record's file, by the signed link its answer carried
   /api/changes          change notices over server-sent events

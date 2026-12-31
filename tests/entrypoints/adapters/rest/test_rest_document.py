@@ -22,7 +22,7 @@ from sincpro_framework.ddd import (
     ResponsePaginatedQuery,
     Search,
 )
-from sincpro_framework.entrypoints import FastApiGateway, rest
+from sincpro_framework.entrypoints import RestGateway, rest
 
 
 @dataclass(kw_only=True)
@@ -130,7 +130,7 @@ def _unresolved(document: dict[str, Any]) -> list[str]:
 
 
 def _document(bus: UseFramework) -> dict[str, Any]:
-    return TestClient(FastApiGateway([bus]).app()).get("/openapi.json").json()
+    return TestClient(RestGateway([bus]).app()).get("/openapi.json").json()
 
 
 def test_a_criteria_parameter_points_at_one_definition_every_route_shares():
@@ -295,7 +295,7 @@ def _by_attributes(name: str, given: dict[str, str]) -> UseFramework:
 def test_classes_of_one_name_that_differ_in_a_default_keep_each_its_own():
     """`{"format": "decimal"}` as a default is a value, not what a schema says of a decimal."""
     given = {"plain": {}, "decimal": {"format": "decimal"}}
-    gateway = FastApiGateway([_by_attributes(name, one) for name, one in given.items()])
+    gateway = RestGateway([_by_attributes(name, one) for name, one in given.items()])
 
     document = TestClient(gateway.app()).get("/openapi.json").json()
     published = {}
@@ -313,7 +313,7 @@ def test_classes_of_one_name_that_differ_in_a_default_keep_each_its_own():
 
 
 def test_the_document_answers_its_etag_and_304_to_a_client_that_holds_it():
-    client = TestClient(FastApiGateway([_lists(2)]).app())
+    client = TestClient(RestGateway([_lists(2)]).app())
 
     first = client.get("/openapi.json")
     again = client.get("/openapi.json", headers={"If-None-Match": first.headers["etag"]})

@@ -1013,7 +1013,7 @@ MEDIA_TYPES = {
     ExportFormat.EXCEL: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 """The media type each export format travels as — both Arrow types are registered with IANA;
-`application/jsonl` is what FastAPI streams."""
+`application/jsonl` is what REST streams."""
 
 PARQUET_ABOVE = 1_000_000
 """Past how many records asked for a search answers Parquet instead of JSON, when its caller
