@@ -14,8 +14,8 @@
     types.py        a contract's schemas as Python classes
     names.py        the names of a generated module
 
-Context: a package of its own at the root — it reads a contract, and nothing of the framework
-imports it. `docs/entrypoints/python-client.md`.
+Context: it reads a contract, and nothing of the framework imports it.
+`docs/entrypoints/python-client.md`.
 """
 
 from sincpro_framework.entrypoints.service_client.client import ServiceClient

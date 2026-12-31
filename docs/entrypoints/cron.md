@@ -1,117 +1,160 @@
 # Invoke operations on a schedule
 
-A cron registers a trigger for work owned by one or more bounded contexts. The scheduler invokes the operation and records the run according to its configured mechanism. Timing and persistence belong to the trigger, while the Feature still owns its domain behavior.
+A cron is a clock that calls use cases: every night at two, every fifteen minutes. It is one more way
+in, as a route or a queue is. The class says when it runs and which use cases it calls; the use cases
+do the work, and never learn that a clock called them. Several replicas can look at the same clock, and
+each tick runs once.
 
-## A clock tick is a trigger
+## The problem: midnight on three replicas
 
-If two replicas both observe midnight, both can decide that a job is due. The schedule defines when work is eligible. Shared run coordination and the operation’s retry behavior determine what happens when multiple attempts target the same logical run. Include the scheduled period when identifying a business effect that may be retried.
+Every night the payments of the day have to be reconciled and invoiced. The function lives in a thread of the
+web service, and it works until the service grows to three replicas: at midnight the three of them
+invoice the same payments. Somebody moves it to the `crontab` of one server, and then a deployment at
+11:59 leaves a day without invoices and nobody is told. The night that has twice as many payments as
+usual, the run takes more than a day and the next one starts on top of it.
 
-When several replicas can schedule the same tick, verify which shared run store arbitrates it. Define replay behavior and recoverable effects if the process stops after it claimed a tick.
+## The engineering concept
 
-## Executable examples
+- A schedule is written as in [crontab](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/crontab.html):
+  minute, hour, day of the month, month and day of the week.
+- What makes it dependable are three questions that the expression does not answer: who runs each tick,
+  what happens while the last run has not finished, and what happens to the ticks that nobody was there
+  to run. Kubernetes asks them as `concurrencyPolicy` and `startingDeadlineSeconds` of a
+  [CronJob](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/).
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+## How the industry solves it, and the alternatives
 
-### The buses it orchestrates
+| Approach | How | Trade-off |
+|---|---|---|
+| `crontab` of a server | The operating system starts a program | Nothing to install. One machine, and what it missed is lost |
+| Kubernetes `CronJob` | A container per run | Overlap and lateness are declared. A process from nothing at each tick, and a container per job |
+| [Celery beat](https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html) | A process that puts tasks in a queue | Needs a broker and workers. Two of them put each task twice |
+| Scheduled actions of Odoo | Rows of a table that the workers claim | Editable from a screen. What they run is a method of a model |
+
+## How Sincpro does it, and why
+
+- **A cron orchestrates, a use case does.** `run` calls the buses that were given to it, each with its
+  permissions, its trace and its transaction. The same use case is still a route or a tool.
+- **A tick runs once, on any number of replicas.** Before running, each replica claims the tick in a
+  shared record, and only the first one gets it. `tick.once(key)` claims a step in the same way, so a
+  run that is started again does not invoice the same payment twice.
+- **Overlap and lateness are said, with a safe default.** While the last run goes on, the tick is
+  skipped. After an outage only the latest tick runs, unless the cron says that all of them do, or none.
+- **An hour is somewhere.** An expression needs its timezone. The hour that does not exist when the clock
+  goes forward runs after the gap, and the one that happens twice runs once.
+- **A process of its own.** `CronProcess` starts one beside the service and ends with it, however it
+  ends, finishing what was running. A night of invoices takes neither the threads nor the memory of the
+  requests.
+- **A failure is told once.** It is logged, reported and recorded, and the next tick runs anyway.
+
+```mermaid
+sequenceDiagram
+    participant A as Replica A
+    participant Runs as Record of runs (shared)
+    participant B as Replica B
+    participant Bus as payments, invoicing
+    A->>Runs: claim reconcile, 02:00
+    B->>Runs: claim reconcile, 02:00
+    Runs-->>A: yours
+    Runs-->>B: taken
+    loop each payment
+        A->>Runs: once(payment)
+        A->>Bus: CommandIssueInvoice(payment)
+    end
+    A->>Runs: finished, succeeded
+```
+
+## Executable example
+
+### The use cases it calls
 
 ```python
 from datetime import UTC, datetime, timedelta
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
 
 
-class QueryPending(DataTransferObject):
+class QueryPending(ReadOnly):
     day: datetime
 
 
 class ResponsePending(DataTransferObject):
-    transactions: list[str]
+    payments: list[str]
 
 
 class CommandIssueInvoice(DataTransferObject):
-    transaction_id: str
+    payment_id: str
 
 
-cybersource = UseFramework("cybersource", log_after_execution=False)
-siat_soap_sdk = UseFramework("siat-soap-sdk", log_after_execution=False)
+payments = UseFramework("payments", log_after_execution=False)
+invoicing = UseFramework("invoicing", log_after_execution=False)
 issued: list[tuple[str, str]] = []
 
 
-@cybersource.feature(QueryPending)
+@payments.feature(QueryPending)
 class Pending(Feature):
     def execute(self, dto: QueryPending) -> ResponsePending:
-        return ResponsePending(transactions=["tx-1", "tx-2"])
+        return ResponsePending(payments=["p-1", "p-2"])
 
 
-@siat_soap_sdk.feature(CommandIssueInvoice)
+@invoicing.feature(CommandIssueInvoice)
 class IssueInvoice(Feature):
     def execute(self, dto: CommandIssueInvoice) -> None:
-        issued.append((dto.transaction_id, self.context["cron"]))
+        issued.append((dto.payment_id, self.context["cron"]))
 ```
 
-### A registry per bounded context, a class per cron
+### A class per cron
+
+The crons of a bounded context share a registry, as its use cases share a bus. What a cron calls is
+injected by its name.
 
 ```python
-from sincpro_framework.entrypoints.adapters.cron import (
-    Cron as _Cron,
-    Crons,
-    Missed,
-    Overlap,
-    Tick,
-)
+from sincpro_framework.entrypoints.adapters.cron import Cron, Crons, Missed, Overlap, Tick
 
 
-class CronDependencyContextType:                             # dependencies.py
-    cybersource: UseFramework
-    siat_soap_sdk: UseFramework
+class NightlyDependencies:
+    payments: UseFramework
+    invoicing: UseFramework
 
 
-class Cron(_Cron, CronDependencyContextType):                # framework.py
-    """Base cron of this bounded context — typed dependencies included."""
+nightly = Crons[NightlyDependencies]("nightly")             # its name in the logs and the traces
+nightly.add_dependency("payments", payments)
+nightly.add_dependency("invoicing", invoicing)
 
 
-cron_payments = Crons[CronDependencyContextType]("cron-payments")   # its logger and trace identity
-cron_payments.add_dependency("cybersource", cybersource)            # the real buses, by their name
-cron_payments.add_dependency("siat_soap_sdk", siat_soap_sdk)
-
-
-@cron_payments.cron(
+@nightly.cron(
     "0 2 * * *",
     timezone="America/La_Paz",
-    overlap=Overlap.SKIP,            # the previous run still going: skip this tick
-    missed=Missed.RUN_LATEST,        # ticks missed while down: run only the latest
+    overlap=Overlap.SKIP,            # the last run goes on: this tick is skipped
+    missed=Missed.RUN_LATEST,        # ticks nobody ran: only the latest
     missed_window=timedelta(days=1),
 )
-class ReconcileTransactions(Cron):
+class ReconcilePayments(Cron, NightlyDependencies):
     def run(self, tick: Tick) -> None:
-        pending = self.cybersource(QueryPending(day=tick.scheduled_for), ResponsePending)
-        for transaction in pending.transactions:
-            if tick.once(transaction):                      # this one, once per tick
-                self.siat_soap_sdk(CommandIssueInvoice(transaction_id=transaction))
+        pending = self.payments(QueryPending(day=tick.scheduled_for), ResponsePending)
+        for payment in pending.payments:
+            if tick.once(payment):                          # this one, once per tick
+                self.invoicing(CommandIssueInvoice(payment_id=payment))
 ```
 
-### Run them
+### Run them beside the service
 
 ```python
 from sincpro_framework.entrypoints.adapters.cron import CronGateway, CronProcess
 
 
-def build_crons() -> CronGateway:        # a module-level function: it runs in the child
-    return CronGateway([cron_payments])
+def build_crons() -> CronGateway:        # at module level: the new process imports it
+    return CronGateway([nightly])
 
 
-# crons = CronProcess(build_crons).start()      at service startup
-# crons.stop()                                   at shutdown: finishes the runs in progress
+# crons = CronProcess(build_crons).start()      when the service starts
+# crons.stop()                                   when it stops: what was running finishes
 ```
 
-The crons end with their service, however it ends, and the runs in progress finish first:
+On several replicas, give the gateway a record they share:
+`CronGateway([nightly], runs=KeyValueRuns(RedisKeyValue(redis)))`.
 
-| The service | Its crons |
-|---|---|
-| calls `stop()` | Look no more, finish and exit; terminated after `timeout` |
-| gets a Ctrl+C in a terminal, which signals both | Ignore it: the service is who stops them |
-| is killed: out of memory, `kill -9` | Notice it is gone, finish and exit. The service started again finds none running |
-| outlives them: the crons were killed | `is_alive()` answers `False`, `stop()` returns at once and `start()` spawns new ones |
+### Prove it without waiting for the night
 
 ```python
 from sincpro_framework.entrypoints.adapters.cron import RunOutcome
@@ -119,50 +162,111 @@ from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import 
 from sincpro_framework.test_environment.unit import ManualClock
 
 clock = ManualClock(datetime(2026, 9, 26, 5, 59, tzinfo=UTC))       # 01:59 in La Paz
-gateway = CronGateway([cron_payments], clock=clock, runs=InMemoryRuns())
+gateway = CronGateway([nightly], clock=clock, runs=InMemoryRuns())
 gateway.run()
+
+plan = gateway.plan(until=datetime(2026, 9, 28, 12, tzinfo=UTC))
+assert [moment.day for _, moment in plan] == [26, 27, 28]           # what will run, before it does
 
 clock.advance(minutes=2)                                             # 02:01 in La Paz
 gateway.wait()
 
-assert issued == [("tx-1", "cron-payments.ReconcileTransactions"), ("tx-2", "cron-payments.ReconcileTransactions")]
-assert gateway.status()["cron-payments.ReconcileTransactions"].last_run.outcome == RunOutcome.SUCCEEDED
+assert issued == [("p-1", "nightly.ReconcilePayments"), ("p-2", "nightly.ReconcilePayments")]
+status = gateway.status()["nightly.ReconcilePayments"]
+assert status.last_run is not None and status.last_run.outcome is RunOutcome.SUCCEEDED
+assert status.next_tick.day == 27
 ```
 
-### Seeing it
+### Replace one, and run one now
+
+A module that comes later can take the place of a cron. The name and the history of runs go on.
 
 ```python
-plan = gateway.plan(until=datetime(2026, 9, 29, tzinfo=UTC))
-assert [tick.day for _, tick in plan] == [27, 28]              # the next ticks, before they run
-
-status = gateway.status()["cron-payments.ReconcileTransactions"]
-assert status.last_success is not None and status.next_tick.day == 27
-```
-
-### Replacing one, switching one off, running one now
-
-```python
-extended = Crons("cron-extended")
+extended = Crons("extended")
 extended.add_dependency("reconciled", [])
 
 
-@extended.cron("0 2 * * *", timezone="UTC")
-class Reconcile(_Cron):
-    reconciled: list
+class Reconciling(Cron):
+    reconciled: list[str]
 
+
+@extended.cron("0 2 * * *", timezone="UTC")
+class Reconcile(Reconciling):
     def run(self, tick: Tick) -> None:
         self.reconciled.append("ledger")
 
 
 @extended.cron("0 3 * * *", timezone="UTC", replaces=Reconcile)
-class ReconcileWithTheBank(_Cron):
-    reconciled: list
-
+class ReconcileWithTheBank(Reconciling):
     def run(self, tick: Tick) -> None:
         self.reconciled.append("bank")
 
 
 manual = CronGateway([extended], clock=ManualClock(datetime(2026, 9, 27, tzinfo=UTC)))
-assert manual.run_now(ReconcileWithTheBank) == RunOutcome.SUCCEEDED
-assert list(manual.status()) == ["cron-extended.Reconcile"]  # the replaced one's name and history
+assert manual.run_now(ReconcileWithTheBank) is RunOutcome.SUCCEEDED
+assert list(manual.status()) == ["extended.Reconcile"]
 ```
+
+## Reference
+
+### `@crons.cron(…)`
+
+| Option | Default | Effect |
+|---|---|---|
+| `"0 2 * * *"`, `timezone=` | | Five fields, with `*`, lists, ranges, steps and names (`MON-FRI`). The timezone is required |
+| `every=timedelta(minutes=15)` | | Instead of an expression: at :00, :15, :30 and :45, the same ticks on every replica |
+| `overlap=` | `Overlap.SKIP` | While the last run goes on: skip this tick, or run both with `ALLOW` |
+| `missed=` | `Missed.RUN_LATEST` | The ticks nobody ran: only the latest, every one with `RUN_ALL`, none with `SKIP` |
+| `missed_window=` | one day | A tick older than this never runs |
+| `stale_after=` | one hour | A run that never finished is given up for dead, and holds the cron no more |
+| `name=` | `<registry>.<Class>` | Its name in the runs, the logs and the status |
+| `replaces=` | | The cron whose place it takes, with its name and its history |
+
+### The registry and the gateway
+
+| Name | What it does |
+|---|---|
+| `Crons("nightly")` | The crons of a bounded context. Closed once a gateway builds it. The type of its dependencies goes in brackets, as in a bus |
+| `.add_dependency(name, value)` | Given to every cron as `self.<name>`. One that a cron declares and nobody added is refused when it is built |
+| `.without(CronClass)` | Switches one off |
+| `Cron.run(tick)` | What happens at each tick. One instance serves every tick: keep nothing on `self` |
+| `Tick` | `cron`, `scheduled_for`, `once(key)` |
+| `CronGateway([crons, …], runs=, workers=, look_every=, jitter=, clock=)` | Runs what is due. It looks every five seconds; `workers` is the most that run at once |
+| `.run()`, `.stop()`, `.wait()` | Look until stopped; stop looking and finish; wait for what is running |
+| `.run_now(CronClass)` | This one now, recorded as any other |
+| `.plan(until)`, `.status()` | What will run; the last run, the last that went well and the next tick |
+| `interaction_sweeps(bus)` | One registry more: the sweep of each [interaction](../application_components/interactions.md) the bus has |
+
+| Record of runs | For |
+|---|---|
+| `InMemoryRuns()` | One process, and tests. The default |
+| `KeyValueRuns(store, retention=timedelta(days=30))` | Every replica over one Redis, Valkey, Memcached or DynamoDB |
+| A `CronRuns` of the project's | `claim`, `finish`, `running`, `last` and `last_success` |
+
+### Its process
+
+| The service | Its crons |
+|---|---|
+| calls `stop()` | Look no more, finish and exit; terminated after `timeout` |
+| gets a Ctrl+C in a terminal, which signals both | Ignore it: the service is who stops them |
+| is killed: out of memory, `kill -9` | Notice it is gone, finish and exit. The service started again finds none running |
+| outlives them: the crons were killed | `is_alive()` answers `False`, `stop()` returns at once and `start()` begins new ones |
+
+A deployment that is only crons calls `CronGateway(…).run()`, with no other process.
+
+## What it does not do
+
+- **It does not repeat a run that failed.** The next tick runs. What has to be tried again is a
+  [message](queue.md), or a use case that finds what is still pending, as the example does.
+- **`once` is at most once.** A step that fails after being claimed is not repeated by the same tick. The
+  effect itself is protected by its own
+  [idempotency](../application_components/reliability/cache-idempotency.md).
+- **It has no seconds.** The clock looks every five; for a loop that never rests, use a
+  [worker](workers.md).
+- **It is not edited from a screen.** The schedule is code, and moves with a deployment. A sequence of
+  steps that a person starts and follows is a [pipeline](../application_components/pipelines.md).
+
+[Gateway](../../sincpro_framework/entrypoints/adapters/cron/entrypoint/gateway.py) ·
+[Schedules](../../sincpro_framework/entrypoints/adapters/cron/domain/schedule.py) ·
+[Tests](../../tests/entrypoints/adapters/cron/test_crons.py) · [Workers](workers.md) ·
+[Entrypoints](README.md)

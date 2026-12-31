@@ -166,6 +166,7 @@ def _failing_line(error: Exception, path: Path) -> int:
         RESOURCES,
         READINESS,
         ROOT / "docs" / "entrypoints" / "custom-transport.md",
+        ROOT / "docs" / "entrypoints" / "python-client.md",
         METRICS,
         SPAN_ATTRIBUTES,
     ],

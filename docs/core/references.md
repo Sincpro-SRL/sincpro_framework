@@ -65,6 +65,7 @@ it.
 |---|---|
 | Martin Fowler, [*Patterns of Enterprise Application Architecture*](https://martinfowler.com/eaaCatalog/) (2002) | The catalog the persistence layer follows. |
 | [Service Layer](https://martinfowler.com/eaaCatalog/serviceLayer.html) | `Feature` and `ApplicationService` as the application boundary ([use cases](features.md)). |
+| [Gateway](https://martinfowler.com/eaaCatalog/gateway.html) | The generated client of a service, the one object that knows how it is reached ([Python client](../entrypoints/python-client.md)). |
 | [Remote Facade](https://martinfowler.com/eaaCatalog/remoteFacade.html) | A route translates a request into a use case and adds no rule ([FastAPI](../entrypoints/fastapi.md)). |
 | [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) | The transaction a use case opens and the writes that commit together ([transactions](persistence/transactions.md)). |
 | [Repository](https://martinfowler.com/eaaCatalog/repository.html), [Data Mapper](https://martinfowler.com/eaaCatalog/dataMapper.html) | Repository contracts over entities mapped by the SQLAlchemy adapter ([persistence](persistence/README.md)). |
@@ -131,6 +132,7 @@ it.
 | Martin Fowler, [Circuit Breaker](https://martinfowler.com/bliki/CircuitBreaker.html); Chris Richardson, [Circuit Breaker](https://microservices.io/patterns/reliability/circuit-breaker.html) | `CircuitBreaker` and `hosted_by(..., circuit_breaker=...)` ([circuit breakers](../application_components/reliability/circuit-breaker.md)). |
 | Cary Gray and David Cheriton, [Leases: an efficient fault-tolerant mechanism for distributed file cache consistency](https://doi.org/10.1145/74851.74870) (SOSP 1989) | Time-bounded ownership of a key ([leases](../application_components/reliability/leases.md)). |
 | [The Twelve-Factor App](https://12factor.net/) | Configuration in the environment, `APP_RELEASE` as the release identity, disposable processes ([settings](settings.md), [deploy a service](../entrypoints/deployment.md)). |
+| POSIX, [crontab](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/crontab.html); Kubernetes, [CronJob](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/) | The five fields of a schedule, and what a tick does when the last run goes on or nobody was there ([cron](../entrypoints/cron.md)). |
 | Kubernetes, [liveness, readiness and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/); Chris Richardson, [Health Check API](https://microservices.io/patterns/observability/health-check-api.html) | `/healthz` and `/readyz` ([readiness](../entrypoints/readiness.md)). |
 | Amazon Builders' Library, [Implementing health checks](https://aws.amazon.com/builders-library/implementing-health-checks/) | Which dependencies a readiness check should ask ([readiness](../entrypoints/readiness.md)). |
 

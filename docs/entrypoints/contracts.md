@@ -154,7 +154,7 @@ assert newer == CommandIssueInvoice(customer="ACME", amount=60)
 | Name | What it does |
 |---|---|
 | `client_contracts(gateways, events=False)` | Each context's contract, by alias (`sincpro_framework.entrypoints`) |
-| `export_client_contract(gateways, out_dir, events=False)` | Writes `<alias>.contract.json` files; answers their paths |
+| `export_client_contract(gateways, out_dir, events=False)` | Writes `<alias>.contract.json` files; answers the path of each one, by its alias |
 | `python -m sincpro_framework.entrypoints export-client-contract <module:gateways> <out_dir> [--events]` | The same from the command line |
 | `python -m sincpro_framework.entrypoints map <module:targets>` | Where each operation runs and what each context hears ([deployment](deployment.md#map-the-service)) |
 | Contract keys | `bounded_context`, `alias`, `format`, `version`, `operations`, `models`, `bindings`, `$defs`, and `events` when asked |
