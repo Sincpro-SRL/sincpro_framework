@@ -242,7 +242,7 @@ implementations selected at composition time.
 | [Interactions](application_components/interactions.md) | How do clients drive shared, versioned state across several calls? |
 | [Pipelines](application_components/pipelines.md) | How does the server run, resume and retry an ordered sequence of steps? |
 | [Domain events and delivery](application_components/events.md) | How is a committed fact recorded and delivered exactly as often as needed? |
-| [Deliver events over a broker](application_components/brokers.md) | How do publishers and subscribers meet over a broker such as Kafka or RabbitMQ? |
+| [Publish over a broker](application_components/brokers.md) | How do the events of a service reach another through Kafka, RabbitMQ, Redis or NATS? |
 | [Record conversations](application_components/conversations.md) | How are messages and activity attached to a business record? |
 | [Authentication and authorization](application_components/identity/README.md) | Who is calling, and may they run this operation? |
 | [Inbound authentication](application_components/identity/authentication.md) | Which credentials does the service accept, and how do they become an actor? |

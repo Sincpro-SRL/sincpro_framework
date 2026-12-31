@@ -84,7 +84,7 @@ and the specific component's guarantees.
 | [Interactions](interactions.md) | Clients drive a shared state through several operations. |
 | [Pipelines](pipelines.md) | The server owns step order, retries and waiting. |
 | [Domain events and delivery](events.md) | A committed fact must reach other contexts or systems. |
-| [Deliver events over a broker](brokers.md) | Events cross a process through Kafka, RabbitMQ or another broker. |
+| [Publish over a broker](brokers.md) | Events cross a process through Kafka, RabbitMQ, Redis or NATS. |
 | [Record conversations](conversations.md) | A record carries messages, followers and an activity timeline. |
 | [Authentication and authorization](identity/README.md) | Any operation needs an identity or a permission. |
 | [Inbound authentication](identity/authentication.md) | The service accepts JWTs, API keys or service tokens. |
