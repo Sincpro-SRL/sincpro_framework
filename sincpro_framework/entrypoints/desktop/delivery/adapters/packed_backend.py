@@ -132,11 +132,11 @@ def packed_modules(program: Path) -> list[str]:
 
 
 def _source_of(module: str, roots: Iterable[Path]) -> bytes | None:
-    """The source of a module, in the first folder that has it; `None` for one that has none, as those
-    written in C."""
+    """The source of a module, in the first folder that has it and, with both, of the package, as Python
+    imports it; `None` for one that has none, as those written in C."""
     for root in roots:
         place = root.joinpath(*module.split("."))
-        for file in (place.with_name(f"{place.name}.py"), place / "__init__.py"):
+        for file in (place / "__init__.py", place.with_name(f"{place.name}.py")):
             if file.is_file():
                 return file.read_bytes()
     return None

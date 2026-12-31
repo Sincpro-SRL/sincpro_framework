@@ -107,9 +107,16 @@ missing module named winreg - imported by shop.sales (delayed)
 
 
 def test_the_conditions_of_what_is_packed_travel_and_nothing_else_of_its_code(shop):
-    """Also of a module that was not loaded: one imported inside a function is packed too."""
+    """Also of a module that was not loaded: one imported inside a function is packed too. Of a package
+    beside a module of the same name, what Python imports."""
+    prices = shop / "backend/shop/prices"
+    prices.mkdir()
+    (prices / "__init__.py").write_text(
+        "from __future__ import annotations\n\nDEAR = lambda sale: sale.total > 900  # «caro»\n",
+        encoding="utf-8",
+    )
     (shop / "backend/shop/prices.py").write_text(
-        "from __future__ import annotations\n\nDEAR = lambda sale: sale.total > 900  # «caro»\n"
+        "CHEAP = lambda sale: sale.total < 1\n", "utf-8"
     )
 
     carried = written_functions(
