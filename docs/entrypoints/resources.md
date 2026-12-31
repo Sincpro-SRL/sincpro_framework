@@ -66,7 +66,7 @@ from dataclasses import dataclass
 
 from pydantic import Field
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -113,7 +113,7 @@ class CommandEditCustomer(Edit[Customer, ResponseEditCustomer]):
     pass
 
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 sales.store_context_in(InMemoryContexts())
 sales.add_dependency("repository", MemoryRepository())
 
@@ -152,7 +152,7 @@ class QuoteSeats(InteractionQuery):
     pass
 
 
-tickets = UseFramework("tickets", log_after_execution=False)
+tickets = BoundedContext("tickets", log_after_execution=False)
 tickets.store_context_in(InMemoryContexts())
 
 
@@ -233,7 +233,7 @@ assert ("GET", "/tickets/purchases/{id}/price") in served(api)
 it: the gateway says so.
 
 ```python
-hidden = UseFramework("hidden", log_after_execution=False)
+hidden = BoundedContext("hidden", log_after_execution=False)
 hidden.store_context_in(InMemoryContexts())
 hidden.add_dependency("repository", MemoryRepository())
 

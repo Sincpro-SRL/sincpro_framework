@@ -41,7 +41,7 @@ class AsyncBus:
         """Wrap whatever runs a DTO synchronously — nothing else is stored, so one instance
         serves any number of concurrent awaits."""
         self._run = run
-        """What runs a DTO on an async thread: the `UseFramework` itself — which builds on first
+        """What runs a DTO on an async thread: the `BoundedContext` itself — which builds on first
         use, opens the call's scope and forwards a context hosted elsewhere —, and whose async
         threads it runs on."""
 

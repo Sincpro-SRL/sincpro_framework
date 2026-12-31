@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import MetaData
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.data_layer.orm import (
@@ -79,7 +79,7 @@ def test_a_notice_is_saved_and_read_by_topic():
 
 def test_the_context_saves_notices_where_it_saves_everything_else():
     store = InMemoryKeyValue()
-    bus = UseFramework("sales", log_after_execution=False)
+    bus = BoundedContext("sales", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(store))
 
     with bus.context({}):
@@ -91,7 +91,7 @@ def test_the_context_saves_notices_where_it_saves_everything_else():
 def test_the_channel_is_named_where_the_context_is_saved():
     """The bus's channel, else the process's, else this process's memory."""
     channel = InMemoryNoticeChannel()
-    bus = UseFramework("sales", log_after_execution=False)
+    bus = BoundedContext("sales", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(InMemoryKeyValue()), notice_channel=channel)
 
     with bus.context({}):
@@ -185,10 +185,10 @@ class PickSeats(InteractionCommand):
     seats: list[str]
 
 
-def _replica(store: KeyValueStore, channel: NoticeChannel) -> UseFramework:
+def _replica(store: KeyValueStore, channel: NoticeChannel) -> BoundedContext:
     """One replica of the sales service: its own process, the store and the channel the others
     share."""
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.store_context_in(KeyValueContexts(store), notice_channel=channel)
 
     @sales.interaction
@@ -248,8 +248,8 @@ class ResponseRow(DataTransferObject):
     topic: str
 
 
-def _rows() -> UseFramework:
-    warehouse = UseFramework("warehouse", log_after_execution=False)
+def _rows() -> BoundedContext:
+    warehouse = BoundedContext("warehouse", log_after_execution=False)
     warehouse.store_context_in(InMemoryContexts())
 
     @warehouse.feature(QueryRow)

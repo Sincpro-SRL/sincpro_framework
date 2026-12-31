@@ -67,7 +67,7 @@ from datetime import timedelta
 
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.entrypoints import RestGateway
 
 
@@ -79,7 +79,7 @@ class ResponseScan(DataTransferObject):
     pages: int
 
 
-ocr = UseFramework("ocr", log_after_execution=False)
+ocr = BoundedContext("ocr", log_after_execution=False)
 
 
 @ocr.feature(CommandScan)

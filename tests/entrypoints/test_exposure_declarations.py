@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.entrypoints import (
     HttpMethod,
     declare,
@@ -147,7 +147,7 @@ def test_queue_consumes_and_hears_are_one_queue_binding():
 
 def test_a_replaced_handler_inherits_the_bindings_it_declares_none_for():
     """Replacing a handler never moves or drops a public operation — wire by wire."""
-    bus = UseFramework("replacing-exposure", log_after_execution=False)
+    bus = BoundedContext("replacing-exposure", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @rest.post("/invoices", status=201)
@@ -200,14 +200,14 @@ for name in ("starlette", "fastapi", "uvicorn", "grpc", "google.protobuf", "fast
              "faststream", "sqlalchemy", "opentelemetry", "sentry_sdk"):
     sys.modules[name] = None
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.entrypoints import grpc, mcp, queue, rest, rpc
 from sincpro_framework.entrypoints.infrastructure.registry import entrypoint_bindings
 
 class CommandPing(DataTransferObject):
     n: int
 
-bus = UseFramework("exposure-without-extras", log_after_execution=False)
+bus = BoundedContext("exposure-without-extras", log_after_execution=False)
 
 @bus.feature(CommandPing)
 @rest.post("/pings")

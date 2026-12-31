@@ -107,7 +107,7 @@ def routes(
         method (`rpc.discover`, a typo, not an object): nothing of a bus runs for it."""
         method = request.get("method") if isinstance(request, dict) else None
         resolved = surface.methods.get(method) if isinstance(method, str) else None
-        return resolved.operation.bus if resolved is not None else None
+        return resolved.operation.bounded_context if resolved is not None else None
 
     def answered(reply: Reply) -> Response:
         """The reply as an HTTP response — `http_status` gives its status and headers; no

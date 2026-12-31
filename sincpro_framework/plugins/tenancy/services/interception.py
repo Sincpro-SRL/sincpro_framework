@@ -28,7 +28,7 @@ from sincpro_framework.plugins.tenancy.services.discrimination import Discrimina
 from sincpro_framework.plugins.tenancy.services.resolution import Resolution
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 UNDECLARED = {
     WhenUndeclared.ISOLATE: "undeclared: isolated by the bus",
@@ -48,20 +48,20 @@ class TenantInterceptor:
 
     def __init__(
         self,
-        bus: "UseFramework",
+        bounded_context: "BoundedContext",
         resolution: Resolution,
         discriminators: Discriminators,
         when_undeclared: WhenUndeclared,
         warned: set[tuple[str, type]],
     ) -> None:
-        self.bus = bus
+        self.bounded_context = bounded_context
         self.resolution = resolution
         self.discriminators = discriminators
         self.when_undeclared = when_undeclared
         self.warned = warned
         """The undecided use cases already logged, with the aggregate each touched — shared by
         every bus and generation of one `Tenancy`."""
-        self.__qualname__ = f"Tenancy.interceptor[{bus.name}]"
+        self.__qualname__ = f"Tenancy.interceptor[{bounded_context.name}]"
         """What the build log and the introspection call the interceptor."""
 
     def run_declared(
@@ -133,7 +133,7 @@ class TenantInterceptor:
         try:
             self.resolution.resolved(context, identity=identity, entering=entering)
         except exceptions.TenantNotAllowed as refusal:
-            declared = TenantDeclaration.of(self.bus.handler_of(command))
+            declared = TenantDeclaration.of(self.bounded_context.handler_of(command))
             if declared is None or (declared.across is None and declared.each is None):
                 raise
             self.resolution.dropped(context, refusal)
@@ -152,8 +152,8 @@ class TenantInterceptor:
         3. Declared: run as the use case declared, what it declared on its span.
         Final: undeclared — inherited inside an execution that decided, else as the bus says.
         """
-        use_case = registered_name(type(dto), self.bus.name)
-        declared = TenantDeclaration.of(self.bus.handler_of(type(dto)))
+        use_case = registered_name(type(dto), self.bounded_context.name)
+        declared = TenantDeclaration.of(self.bounded_context.handler_of(type(dto)))
         self._resolve(type(dto), use_context(), None, True)
         with isolation.extended(self.discriminators):
             if declared is not None:

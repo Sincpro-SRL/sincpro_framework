@@ -3,7 +3,7 @@ generation of the bus — a dependency replaced in `fresh()` reaches it."""
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, Interceptor, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, Interceptor
 from sincpro_framework.bus_pipeline.interceptors import CallNext
 
 
@@ -24,8 +24,8 @@ class Credit:
             raise NoCredit(customer)
 
 
-def billing() -> tuple[UseFramework, type[Interceptor]]:
-    bus = UseFramework("billing-interceptor-classes", log_after_execution=False)
+def billing() -> tuple[BoundedContext, type[Interceptor]]:
+    bus = BoundedContext("billing-interceptor-classes", log_after_execution=False)
     bus.add_dependency("credit", Credit({"acme"}))
 
     @bus.feature(CommandIssueInvoice)

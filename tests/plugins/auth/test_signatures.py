@@ -13,7 +13,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.entrypoints import RpcGateway
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
@@ -138,9 +138,9 @@ class Notified(DataTransferObject):
     paid: int
 
 
-def guarded() -> tuple[UseFramework, AccessControl[PaymentsPermission]]:
+def guarded() -> tuple[BoundedContext, AccessControl[PaymentsPermission]]:
     auth = AccessControl[PaymentsPermission](providers=[webhook()])
-    payments = UseFramework("signed-payments", log_after_execution=False)
+    payments = BoundedContext("signed-payments", log_after_execution=False)
 
     @payments.feature(CommandNotify)
     @auth.requires(PaymentsPermission.NOTIFY)

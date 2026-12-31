@@ -9,7 +9,7 @@ billing's `AccessControl` held no provider of that name and answered a `Programm
 
 from structlog.testing import capture_logs
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd.criteria import Condition, Criteria
 from sincpro_framework.plugins.auth import (
     AccessControl,
@@ -60,9 +60,9 @@ class TenantScoped(StaticProvider):
         return Criteria(selection=Condition(field="tenant", value=identity.tenant or ""))
 
 
-def _sales_calling_billing(billing_providers: list[AuthProvider]) -> UseFramework:
-    billing = UseFramework("billing-in-process", log_after_execution=False)
-    sales = UseFramework("sales-in-process", log_after_execution=False)
+def _sales_calling_billing(billing_providers: list[AuthProvider]) -> BoundedContext:
+    billing = BoundedContext("billing-in-process", log_after_execution=False)
+    sales = BoundedContext("sales-in-process", log_after_execution=False)
     sales_auth = AccessControl[SalesPermission](
         providers=[TenantScoped({"ana": ANA}, "sales")]
     )
@@ -81,7 +81,7 @@ def _sales_calling_billing(billing_providers: list[AuthProvider]) -> UseFramewor
     @sales.app_service(CommandSell)
     @sales_auth.requires(SalesPermission.SELL)
     class Sell(ApplicationService):
-        billing: UseFramework
+        billing: BoundedContext
 
         def execute(self, dto: CommandSell) -> Issued:
             issued = self.billing(CommandIssue(total=dto.total), Issued)
@@ -94,7 +94,7 @@ def _sales_calling_billing(billing_providers: list[AuthProvider]) -> UseFramewor
     return sales
 
 
-def _sell(sales: UseFramework) -> Issued:
+def _sell(sales: BoundedContext) -> Issued:
     with security.authenticated_as(sales, BEARER):
         issued = sales(CommandSell(total=10), Issued)
     assert isinstance(issued, Issued)
@@ -118,8 +118,8 @@ class OwnKeys(StaticProvider):
 
 
 def test_providers_of_different_kinds_under_one_name_are_said_once():
-    sales_bus = UseFramework("sales-named-alike", log_after_execution=False)
-    billing_bus = UseFramework("billing-named-alike", log_after_execution=False)
+    sales_bus = BoundedContext("sales-named-alike", log_after_execution=False)
+    billing_bus = BoundedContext("billing-named-alike", log_after_execution=False)
     for bus in (sales_bus, billing_bus):
 
         @bus.feature(CommandIssue)
@@ -150,8 +150,8 @@ def test_providers_of_different_kinds_under_one_name_are_said_once():
 
 
 def test_one_kind_of_provider_in_every_context_never_clashes():
-    first = UseFramework("first-same-kind", log_after_execution=False)
-    second = UseFramework("second-same-kind", log_after_execution=False)
+    first = BoundedContext("first-same-kind", log_after_execution=False)
+    second = BoundedContext("second-same-kind", log_after_execution=False)
     for bus in (first, second):
 
         @bus.feature(CommandIssue)

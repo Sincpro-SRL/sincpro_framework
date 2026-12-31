@@ -14,7 +14,7 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.ddd.query import Query
 from sincpro_framework.entrypoints import Profile, RestGateway, rest
 from sincpro_framework.entrypoints.adapters.rest import (
@@ -72,8 +72,8 @@ class CommandReconcile(DataTransferObject):
     """Never declared for REST — it stays off the resource profile."""
 
 
-def _billing(auth: AccessControl[BillingPermission] | None = None) -> UseFramework:
-    bus = UseFramework("billing", log_after_execution=False)
+def _billing(auth: AccessControl[BillingPermission] | None = None) -> BoundedContext:
+    bus = BoundedContext("billing", log_after_execution=False)
 
     def access(cls: type) -> type:
         return auth.requires(BillingPermission.ISSUE)(cls) if auth else cls
@@ -152,7 +152,7 @@ def test_the_resource_profile_publishes_only_what_is_declared(api: RestGateway) 
 
 
 def test_the_rpc_profile_is_the_catalog_on_todays_paths() -> None:
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     class IssueInvoice(Feature):
@@ -226,7 +226,7 @@ def test_a_query_reads_its_path_and_its_criteria_as_json(client: TestClient) -> 
 
 
 def test_two_operations_on_one_method_and_path_are_refused() -> None:
-    bus = UseFramework("clash", log_after_execution=False)
+    bus = BoundedContext("clash", log_after_execution=False)
 
     @bus.feature(QueryInvoice)
     @rest.get("/invoices/{invoice_id}")
@@ -262,18 +262,18 @@ class Answered(DataTransferObject):
     by: str
 
 
-def _accounts(parameter_first: bool) -> UseFramework:
+def _accounts(parameter_first: bool) -> BoundedContext:
     """`/cuentas/{id}` and `/cuentas/nombres` on one context, registered in either order."""
-    bus = UseFramework("cuentas", log_after_execution=False)
+    bus = BoundedContext("cuentas", log_after_execution=False)
 
-    def one(bus: UseFramework) -> None:
+    def one(bus: BoundedContext) -> None:
         @bus.feature(QueryAccount)
         @rest.get("/{id}")
         class GetAccount(Feature):
             def execute(self, dto: QueryAccount) -> Answered:
                 return Answered(by=f"account {dto.id}")
 
-    def names(bus: UseFramework) -> None:
+    def names(bus: BoundedContext) -> None:
         @bus.feature(QueryAccountNames)
         @rest.get("/nombres")
         class AccountNames(Feature):
@@ -331,7 +331,7 @@ def test_a_wire_of_the_projects_own_decides_the_order_of_its_routes() -> None:
 
 
 def test_one_name_on_two_contexts_is_qualified_by_its_group() -> None:
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
 
     @sales.feature(CommandIssueInvoice)
     class IssueSalesInvoice(Feature):
@@ -352,7 +352,7 @@ def test_wrap_is_refused_because_this_wire_never_calls_the_wrapped_run() -> None
 def test_verify_finds_a_hand_written_route_colliding_with_a_generated_one(
     api: RestGateway,
 ) -> None:
-    bus = api.buses()[0]
+    bus = api.bounded_contexts()[0]
     app = FastAPI(separate_input_output_schemas=False)
     install_problem_handlers(app)
     app.include_router(api.router(bus))
@@ -494,7 +494,7 @@ def test_the_body_omits_what_the_path_carries_and_both_are_documented() -> None:
 
 def test_a_hand_written_route_documents_itself_like_a_generated_one() -> None:
     api = _guarded_api()
-    bus = api.buses()[0]
+    bus = api.bounded_contexts()[0]
     extra = operation_extra(bus, CommandIssueInvoice)
     assert extra["x-sincpro-requires"] == ["billing.invoice.issue"]
     assert {401, 403, 422, 500} <= set(problem_responses(bus, CommandIssueInvoice))
@@ -521,8 +521,8 @@ class CommandRenameCustomer(DataTransferObject):
     name: str
 
 
-def _customers() -> UseFramework:
-    bus = UseFramework("crm", log_after_execution=False)
+def _customers() -> BoundedContext:
+    bus = BoundedContext("crm", log_after_execution=False)
 
     @bus.feature(ListCustomers)
     class List(Feature):

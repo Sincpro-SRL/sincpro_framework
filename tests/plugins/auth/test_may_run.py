@@ -3,7 +3,7 @@ guard takes, so a catalog lists exactly what its caller may call."""
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.store import StoreUnavailable
 from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
@@ -29,9 +29,9 @@ class CommandPing(DataTransferObject):
     pass
 
 
-def sales() -> tuple[UseFramework, AccessControl[SalesPermission]]:
+def sales() -> tuple[BoundedContext, AccessControl[SalesPermission]]:
     auth = AccessControl[SalesPermission]()
-    bus = UseFramework("sales-may-run", log_after_execution=False)
+    bus = BoundedContext("sales-may-run", log_after_execution=False)
 
     @bus.feature(CommandCreateQuote)
     @auth.requires(SalesPermission.QUOTE)
@@ -81,15 +81,15 @@ def test_what_declares_nothing_may_be_run_by_anyone():
 def test_the_requirements_of_a_command_on_one_bus():
     bus, auth = sales()
 
-    declaration = auth.requirements_of(CommandCreateQuote, bus=bus)
+    declaration = auth.requirements_of(CommandCreateQuote, bounded_context=bus)
 
     assert declaration is not None and SalesPermission.QUOTE in declaration.requirements
-    assert auth.requirements_of(CommandPing, bus=bus) is None
+    assert auth.requirements_of(CommandPing, bounded_context=bus) is None
 
 
 def test_a_bus_nobody_guards_runs_anything_it_is_asked_about():
     _, auth = sales()
-    other = UseFramework("sales-unguarded", log_after_execution=False)
+    other = BoundedContext("sales-unguarded", log_after_execution=False)
 
     assert auth.may_run(other, CommandCreateQuote, GUEST)
     assert auth.refusal_of(other, CommandCreateQuote, GUEST) is None
@@ -110,7 +110,7 @@ def test_a_rule_whose_store_is_down_is_never_read_as_a_refusal():
     """The incident: a catalog asked `may_run` while the rule's store was down, and the use case
     vanished from it as if refused — a 503 to retry became "you may not"."""
     auth = AccessControl[SalesPermission]()
-    bus = UseFramework("sales-rule-store-down", log_after_execution=False)
+    bus = BoundedContext("sales-rule-store-down", log_after_execution=False)
 
     def store_down(call: AccessCall) -> bool:
         raise StoreUnavailable("the rule's store did not answer")
@@ -128,7 +128,7 @@ def test_a_rule_whose_store_is_down_is_never_read_as_a_refusal():
 
 def test_a_rule_that_reads_the_command_is_refused_without_one():
     auth = AccessControl[SalesPermission]()
-    bus = UseFramework("sales-rule-reads-command", log_after_execution=False)
+    bus = BoundedContext("sales-rule-reads-command", log_after_execution=False)
 
     @bus.feature(CommandCreateQuote)
     @auth.requires(auth.rule("small quote", lambda call: call.dto.total < 100))

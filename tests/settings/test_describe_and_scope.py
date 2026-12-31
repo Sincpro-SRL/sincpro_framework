@@ -121,7 +121,7 @@ def scope_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 def test_a_context_reading_another_contexts_section_is_reported(scope_project: str):
     found = settings_scope_violations(scope_project, PaymentsSettings)
 
-    assert [(one.module, one.line, one.context, one.section) for one in found] == [
+    assert [(one.module, one.line, one.bounded_context, one.section) for one in found] == [
         ("scope_project.apps.qr.adapters.linkser", 4, "qr", "cybersource")
     ]
     assert "reads the section 'cybersource'" in repr(found[0])

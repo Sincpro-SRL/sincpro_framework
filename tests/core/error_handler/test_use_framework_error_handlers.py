@@ -1,8 +1,8 @@
-"""End-to-end error handler tests using UseFramework."""
+"""End-to-end error handler tests using BoundedContext."""
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 
 
 class BrokenCommand(DataTransferObject):
@@ -29,8 +29,8 @@ class FatalError(Exception):
     pass
 
 
-def _make_framework() -> UseFramework:
-    return UseFramework("test-error-handlers", log_after_execution=False)
+def _make_framework() -> BoundedContext:
+    return BoundedContext("test-error-handlers", log_after_execution=False)
 
 
 class TestImplicitHandlerChain:
@@ -76,7 +76,7 @@ class TestImplicitHandlerChain:
 
 def test_with_no_handler_the_error_simply_propagates():
     """The baseline. Nothing is registered, so the caller sees what went wrong."""
-    bus = UseFramework("plain", log_after_execution=False)
+    bus = BoundedContext("plain", log_after_execution=False)
 
     @bus.feature(BrokenCommand)
     class Breaks(Feature):
@@ -90,7 +90,7 @@ def test_with_no_handler_the_error_simply_propagates():
 def test_what_a_handler_returns_becomes_the_answer_and_the_error_is_gone():
     """The documented contract, pinned because it is load-bearing: a handler that answers has
     handled it, and the bus returns what it said."""
-    bus = UseFramework("answers", log_after_execution=False)
+    bus = BoundedContext("answers", log_after_execution=False)
     bus.add_feature_error_handler(lambda error: Answer(ok=False))
 
     @bus.feature(BrokenCommand)
@@ -112,7 +112,7 @@ def test_a_handler_that_only_watches_must_re_raise_or_the_failure_disappears():
         seen.append(str(error))
         # no raise: the failure is now this handler's answer
 
-    swallowing = UseFramework("swallows", log_after_execution=False)
+    swallowing = BoundedContext("swallows", log_after_execution=False)
     swallowing.add_feature_error_handler(only_watches)
 
     @swallowing.feature(BrokenCommand)
@@ -127,7 +127,7 @@ def test_a_handler_that_only_watches_must_re_raise_or_the_failure_disappears():
         seen.append(str(error))
         raise error
 
-    passing = UseFramework("passes", log_after_execution=False)
+    passing = BoundedContext("passes", log_after_execution=False)
     passing.add_feature_error_handler(watches_and_passes_it_on)
 
     @passing.feature(BrokenCommand)

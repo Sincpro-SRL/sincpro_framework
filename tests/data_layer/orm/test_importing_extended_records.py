@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import Preview, UseFramework
+from sincpro_framework import BoundedContext, Preview
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.data_layer.orm import (
     Orphans,
@@ -202,8 +202,8 @@ def store(request) -> MemoryRepository | Repository:
 
 
 @pytest.fixture
-def stock(store: MemoryRepository | Repository) -> UseFramework:
-    bus = UseFramework("stock", log_after_execution=False)
+def stock(store: MemoryRepository | Repository) -> BoundedContext:
+    bus = BoundedContext("stock", log_after_execution=False)
     bus.add_dependency("repository", store)
 
     @bus.feature(
@@ -401,7 +401,7 @@ def test_a_store_in_memory_reads_what_a_module_adds_as_a_database_does():
         format: ImportFormat = ImportFormat.JSON
 
     store = MemoryRepository().extended(Crate, CrateDelivery)
-    stock = UseFramework("stock", log_after_execution=False)
+    stock = BoundedContext("stock", log_after_execution=False)
     stock.add_dependency("repository", store)
     stock.feature(CommandImportCrates)(EntityImports[Crate])
     rows = [{"number": "C-1", "route": "R7", "stops": [{"street": "north"}]}]
@@ -432,7 +432,7 @@ def test_a_header_names_the_value_of_a_module_and_not_the_list_of_another():
         format: ImportFormat = ImportFormat.CSV
 
     store = MemoryRepository().extended(Parcel, ParcelDelivery, ParcelTour)
-    stock = UseFramework("stock", log_after_execution=False)
+    stock = BoundedContext("stock", log_after_execution=False)
     stock.add_dependency("repository", store)
     stock.feature(CommandImportParcels)(EntityImports[Parcel])
 

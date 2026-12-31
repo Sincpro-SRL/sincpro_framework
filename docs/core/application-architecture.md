@@ -68,13 +68,22 @@ What the framework is not:
 - **Not a place for transport logic.** No status codes or exception handlers in a use case: a
   `DomainError` declares its kind once and every wire maps it ([failures](failures.md)).
 
-### One bus per bounded context
+### One object per bounded context
 
-The bus (`UseFramework`) **is** the application layer of one bounded context and its only door.
-A route, an MCP tool, a cron, a test and another context all execute the same DTO on it, and
-every execution gets the same validation, context, access checks, interceptors, span and error
-report. A `Feature` answers one use case; an `ApplicationService` composes Features of the same
-bus that succeed or fail together ([Features and ApplicationServices](features.md)).
+A `BoundedContext` **is** the application layer of one bounded context and its only door. A route,
+an MCP tool, a cron, a test and another context all execute the same DTO on it, and its **bus** —
+what takes each DTO to the use case that answers it — gives every execution the same validation,
+context, access checks, interceptors, span and error report. A `Feature` answers one use case; an
+`ApplicationService` composes Features of the same bounded context that succeed or fail together
+([Features and ApplicationServices](features.md)).
+
+Three words, one thing each:
+
+| Word | What it is | In the code |
+|---|---|---|
+| Bounded context | A part of the business with its own vocabulary, rules and data | `BoundedContext("billing")`; `bounded_context` where one is received, or its name |
+| Context | What is known of what is running, and where what outlives it is saved ([the context](context.md)) | `use_context()`, `self.context`, `billing.context(...)` |
+| Bus | What takes a DTO to the use case that answers it, inside a bounded context | `self.feature_bus` |
 
 ### The layers and the direction of dependencies
 
@@ -84,7 +93,7 @@ bus that succeed or fail together ([Features and ApplicationServices](features.m
 | `adapters/` | One module per external system or replaceable mechanism: a client, a repository, a classifier | `domain/`; never a different adapter module |
 | `services/` | One file per use case: its Command, its Response and its handler | `domain/`, the context package (its bus and bases), other services' **DTOs only** |
 | `infrastructure/` | Wiring: `framework.py`, `dependencies.py`, tables, logger | Everything inside the context |
-| `<context>/settings.py` | The context's typed settings ([settings](settings.md)) | `common/settings.py`, the framework |
+| `<bounded_context>/settings.py` | The context's typed settings ([settings](settings.md)) | `common/settings.py`, the framework |
 | `entrypoints/` | Gateways over the buses | The buses and their DTOs; nothing imports `entrypoints/` |
 
 Dependencies point inward: `entrypoints → bus → services → domain`. Adapters implement what the
@@ -94,7 +103,7 @@ gets. Contexts form an acyclic graph and `common/` imports no sibling.
 ```mermaid
 flowchart LR
     Callers["HTTP · MCP · RPC · gRPC · queue · cron · test · another context"] --> Gateway["entrypoints/: gateways"]
-    Gateway -->|"bus(Command, Response)"| Bus["UseFramework: context · access · interceptors · span · errors"]
+    Gateway -->|"billing(Command, Response)"| Bus["BoundedContext: context · access · interceptors · span · errors"]
     Bus --> Feature["services/: Feature"]
     Bus --> AppService["services/: ApplicationService"]
     AppService -->|"self.feature_bus(...)"| Feature
@@ -190,8 +199,8 @@ use-case folder is always `services/`.
 
 | Variant | When | Layout |
 |---|---|---|
-| Several contexts (primary) | A service with several vocabularies | `my_service/domains/<context>/`, `domains/common/`, `entrypoints/` at the root |
-| Several contexts, SDK | A library other services import in-process | `my_sdk/apps/<context>/`, `apps/common/`, no entrypoints |
+| Several contexts (primary) | A service with several vocabularies | `my_service/domains/<bounded_context>/`, `domains/common/`, `entrypoints/` at the root |
+| Several contexts, SDK | A library other services import in-process | `my_sdk/apps/<bounded_context>/`, `apps/common/`, no entrypoints |
 | One context | Truly one vocabulary | `my_sdk/{infrastructure,adapters,domain,services}/` with one bus |
 
 ```text
@@ -234,10 +243,10 @@ Write each `record_rule` / `field_rule` call out in `access.py` rather than behi
 shared by every context: the architecture map points at the line that declares each rule
 (`declared_at`), and that line should read as the rule.
 
-**The bootstrap order is load-bearing:** the bus is created and its dependencies registered;
-then `services` is imported, so each decorator registers against that instance; then what needs
-the handlers (access rules, interceptors, error handlers); gateways last. A built bus refuses a
-later registration with `BusAlreadyBuilt`.
+**The bootstrap order is load-bearing:** the bounded context is created and its dependencies
+registered; then `services` is imported, so each decorator registers against that instance; then
+what needs the handlers (access rules, interceptors, error handlers); gateways last. A registration
+made after its bus was built answers from the next execution, and a mistake in it waits until then.
 
 ### The non-negotiables
 
@@ -345,7 +354,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.ddd import DomainError
 from sincpro_framework.test_environment.unit import override_dependencies
 
@@ -359,7 +368,7 @@ class ResponseResolveCustomer(DataTransferObject):
     credit_limit: Decimal
 
 
-common = UseFramework("common")
+common = BoundedContext("common")
 
 
 @common.feature(CommandResolveCustomer)
@@ -403,10 +412,10 @@ class CyberSourceProcessor:
 # domains/payments/infrastructure/dependencies.py and framework.py
 class PaymentsDependencyContextType:
     processor: CardProcessor
-    common: UseFramework
+    common: BoundedContext
 
 
-payments = UseFramework[PaymentsDependencyContextType]("payments")
+payments = BoundedContext[PaymentsDependencyContextType]("payments")
 payments.add_dependency("processor", CyberSourceProcessor())
 payments.add_dependency("common", common)  # a lower context, reached through its bus
 
@@ -497,16 +506,15 @@ The logs of that call share one `correlation_id` across `payments` and `common`:
 
 | Name | Import | What it does |
 |---|---|---|
-| `UseFramework` | `sincpro_framework` | The bus of one bounded context: registers handlers by DTO, holds dependencies, executes `bus(dto, Response)` |
+| `BoundedContext` | `sincpro_framework` | One bounded context: registers handlers by DTO, holds dependencies, executes `billing(dto, Response)` |
 | `Feature`, `ApplicationService` | `sincpro_framework` | One use case; a composition of Features through `self.feature_bus` |
 | `DataTransferObject` | `sincpro_framework` | Everything that crosses the bus: Commands, Queries, Responses |
-| `add_dependency(name, instance)` | on `UseFramework` | `self.<name>` in a handler, `bus.deps.<name>` outside; a name registered twice raises |
+| `add_dependency(name, instance)` | on `BoundedContext` | `self.<name>` in a handler, `billing.deps.<name>` outside; a name registered twice raises |
 | `DomainError` | `sincpro_framework.ddd` | An expected refusal of the business; every wire maps its kind ([failures](failures.md)) |
-| `BusAlreadyBuilt` | `sincpro_framework.exceptions` | A registration after the bus was built |
 | `layer_violations(package, ignore=())` | `sincpro_framework.test_environment.unit` | The import rules below, read from the source without importing it |
 | `import_cycles(package)` | `sincpro_framework.test_environment.unit` | Modules that import each other while loading |
-| `unregistered_dependencies(bus)` | `sincpro_framework.test_environment.unit` | Every declared dependency nobody registered, per handler |
-| `override_dependencies(bus, **adapters)` | `sincpro_framework.test_environment.unit` | Replaces named adapters for a block, in tests |
+| `unregistered_dependencies(billing)` | `sincpro_framework.test_environment.unit` | Every declared dependency nobody registered, per handler |
+| `override_dependencies(billing, **adapters)` | `sincpro_framework.test_environment.unit` | Replaces named adapters for a block, in tests |
 
 The rules `layer_violations` checks:
 
@@ -532,4 +540,4 @@ They are conventions, not a cage: a project passes the ones it does not follow i
 - **It does not make a cross-context call atomic.** Contexts on different databases or services
   commit separately; design recovery at the boundary (see above).
 
-[Bus](../../sincpro_framework/use_bus.py) · [Layer checks](../../sincpro_framework/test_environment/unit/analysis/architecture.py) · [Example test](../../tests/docs/test_persistence_guide.py)
+[Bus](../../sincpro_framework/bounded_context.py) · [Layer checks](../../sincpro_framework/test_environment/unit/analysis/architecture.py) · [Example test](../../tests/docs/test_persistence_guide.py)

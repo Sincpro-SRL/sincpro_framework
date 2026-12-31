@@ -9,7 +9,7 @@ tenant the call chose.
     select_tenants(billing, ByCompanyHeader())
 
 Context: auth knows who calls; which tenants they may work in, and where they said which, is
-tenancy's. `Tenancy.on(bus)` answers this port by itself; a project with a tenancy of its own
+tenancy's. `Tenancy.on(billing)` answers this port by itself; a project with a tenancy of its own
 answers it, or leaves it: with none, an identity of a tenant acts in that one alone, and one of no
 tenant where its call says.
 """
@@ -20,7 +20,7 @@ from weakref import WeakKeyDictionary
 from sincpro_framework.plugins.auth.common.domain.identity import Identity
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
 class TenantSelection(Protocol):
@@ -33,11 +33,11 @@ class TenantSelection(Protocol):
         ...
 
 
-tenant_selections: "WeakKeyDictionary[UseFramework, TenantSelection]" = WeakKeyDictionary()
+tenant_selections: "WeakKeyDictionary[BoundedContext, TenantSelection]" = WeakKeyDictionary()
 """What selects the tenant on each bus of the process — weak: a bus that goes away takes its entry
 with it."""
 
 
-def select_tenants(bus: "UseFramework", selection: TenantSelection) -> None:
-    """`selection` decides the tenant of every call the guard of `bus` lets in."""
-    tenant_selections[bus] = selection
+def select_tenants(bounded_context: "BoundedContext", selection: TenantSelection) -> None:
+    """`selection` decides the tenant of every call the guard of `bounded_context` lets in."""
+    tenant_selections[bounded_context] = selection

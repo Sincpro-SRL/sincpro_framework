@@ -3,7 +3,7 @@ and name, with its methods, their types and the errors it raises.
 
     found = DependencyIntrospection(configuration)
     found.dependencies["payments.payment_gateway"].methods["charge_payment"].response  ->  ChargeResponse
-    found.by_context["payments"]["payment_gateway"]                          ->  the same one
+    found.by_bounded_context["payments"]["payment_gateway"]                          ->  the same one
     found.reference_of(gateway.charge_payment)   ->  payments.payment_gateway.charge_payment
     found.untyped_methods()                      ->  what stops a client from being generated
 
@@ -32,7 +32,7 @@ from sincpro_framework.test_environment.domain.monkey_patches import (
 from sincpro_framework.test_environment.infrastructure.carried import carried_as_json
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 ERRORS_OF_ANY_DEPENDENCY: dict[str, Callable[[str], Exception]] = {
     ErrorKind.TIMEOUT.value: TimeoutError,
@@ -97,11 +97,11 @@ def is_wrappable(instance: Any) -> bool:
     """Whether its calls can be recorded and patched: not a plain value, a class, a bounded context
     — whose executions are recorded already — nor what SQLAlchemy asks for by its exact type.
     """
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
     found = _itself(instance)
     return not (
-        isinstance(found, (*PLAIN_VALUES, type, UseFramework))
+        isinstance(found, (*PLAIN_VALUES, type, BoundedContext))
         or type(found).__module__.partition(".")[0] == "sqlalchemy"
     )
 
@@ -271,7 +271,9 @@ class DependencyIntrospection:
     def __init__(self, configuration: TestEnvironmentConfiguration) -> None:
         self.configuration = configuration
         self.dependencies: dict[str, DependencyDescription] = self._found()
-        self.by_context: dict[str, dict[str, DependencyDescription]] = self._by_context()
+        self.by_bounded_context: dict[str, dict[str, DependencyDescription]] = (
+            self._by_bounded_context()
+        )
         self.additional: dict[str, DependencyDescription] = {
             one.registered_name: one
             for one in self.dependencies.values()
@@ -283,46 +285,48 @@ class DependencyIntrospection:
         seen: set[int] = set()
         found = []
         registered = [
-            (context.name, name, instance)
-            for context in self.configuration.bounded_contexts
-            for name, instance in context.dynamic_dep_registry.items()
+            (bounded_context.name, name, instance)
+            for bounded_context in self.configuration.bounded_contexts
+            for name, instance in bounded_context.dynamic_dep_registry.items()
             if name not in self.configuration.excluded_dependencies
         ]
         added = [
             (ADDITIONAL, name, instance)
             for name, instance in self.configuration.additional_dependencies.items()
         ]
-        for context_name, name, instance in (*registered, *added):
+        for bounded_context, name, instance in (*registered, *added):
             itself = _itself(instance)
             if id(itself) in seen or not is_wrappable(itself):
                 continue
             seen.add(id(itself))
-            found.append((context_name, name, itself))
+            found.append((bounded_context, name, itself))
         return found
 
     def _found(self) -> dict[str, DependencyDescription]:
         """By where a test reads it: its context, in snake_case as `executions` names it, and its
         name — `payments.payment_gateway`."""
         found: dict[str, DependencyDescription] = {}
-        for context_name, name, instance in self._registered():
-            path = name if context_name == ADDITIONAL else f"{snake(context_name)}.{name}"
-            description = DependencyDescription(path, context_name, name, instance)
+        for bounded_context, name, instance in self._registered():
+            path = (
+                name if bounded_context == ADDITIONAL else f"{snake(bounded_context)}.{name}"
+            )
+            description = DependencyDescription(path, bounded_context, name, instance)
             description.methods = _methods(description)
             description.errors = _errors(instance, self.configuration.dependency_errors)
             found[path] = description
         return found
 
-    def _by_context(self) -> dict[str, dict[str, DependencyDescription]]:
+    def _by_bounded_context(self) -> dict[str, dict[str, DependencyDescription]]:
         """What each context registers, by the names it uses: one that several share is in each."""
         described = {id(one.instance): one for one in self.dependencies.values()}
         found = {
-            snake(context.name): {
+            snake(bounded_context.name): {
                 name: described[id(_itself(instance))]
-                for name, instance in context.dynamic_dep_registry.items()
+                for name, instance in bounded_context.dynamic_dep_registry.items()
                 if name not in self.configuration.excluded_dependencies
                 and id(_itself(instance)) in described
             }
-            for context in self.configuration.bounded_contexts
+            for bounded_context in self.configuration.bounded_contexts
         }
         both = sorted(set(found) & set(self.configuration.additional_dependencies))
         if both:
@@ -418,8 +422,8 @@ class DependencyIntrospection:
         ]
 
     def _wrapped(self, found: DependencyDescription, patches: Any) -> RecordedDependency:
-        for context in self.configuration.bounded_contexts:
-            for one in context.dynamic_dep_registry.values():
+        for bounded_context in self.configuration.bounded_contexts:
+            for one in bounded_context.dynamic_dep_registry.values():
                 if one is not found.instance and _itself(one) is found.instance:
                     return one
         return RecordedDependency(
@@ -429,10 +433,10 @@ class DependencyIntrospection:
             frozenset(self.configuration.sensitive_fields),
         )
 
-    def wrap(self, context: "UseFramework", recorder: Any, patches: Any) -> None:
+    def wrap(self, bounded_context: "BoundedContext", recorder: Any, patches: Any) -> None:
         """Put each dependency of `context` behind its wrapper: the same one in every context
         that shares it. `patches` answers what a method does in place of its own."""
-        for name, registered in list(context.dynamic_dep_registry.items()):
+        for name, registered in list(bounded_context.dynamic_dep_registry.items()):
             itself = _itself(registered)
             found = next(
                 (one for one in self.dependencies.values() if one.instance is itself), None
@@ -441,7 +445,7 @@ class DependencyIntrospection:
                 continue
             if registered is itself:
                 wrapped = self._wrapped(found, patches)
-                context.add_dependency(name, wrapped, replaces=registered)
+                bounded_context.add_dependency(name, wrapped, replaces=registered)
                 registered = wrapped
             else:
                 before = object.__getattribute__(registered, "_patches")

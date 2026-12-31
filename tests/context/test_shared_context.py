@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import ContextLevel, store_context_in, use_context
 from sincpro_framework.context.adapters.propagation import extract
 from sincpro_framework.context.adapters.stores import InMemoryContexts
@@ -58,9 +58,9 @@ class CommandPriceOrder(DataTransferObject):
     pass
 
 
-def _orders(store: InMemoryContexts, sent: list[dict[str, str]]) -> UseFramework:
+def _orders(store: InMemoryContexts, sent: list[dict[str, str]]) -> BoundedContext:
     """Service A: places an order with a discount and hands it on to a queue."""
-    orders = UseFramework("shared-context-orders", log_after_execution=False)
+    orders = BoundedContext("shared-context-orders", log_after_execution=False)
     orders.store_context_in(store)
 
     @orders.app_service(CommandPlaceOrder)
@@ -78,9 +78,9 @@ def _orders(store: InMemoryContexts, sent: list[dict[str, str]]) -> UseFramework
     return orders
 
 
-def _billing(store: InMemoryContexts, read: list[dict[str, Any]]) -> UseFramework:
+def _billing(store: InMemoryContexts, read: list[dict[str, Any]]) -> BoundedContext:
     """Service B: bills what the queue brings, reading the context it was handed."""
-    billing = UseFramework("shared-context-billing", log_after_execution=False)
+    billing = BoundedContext("shared-context-billing", log_after_execution=False)
     billing.store_context_in(store)
 
     @billing.feature(CommandBill)
@@ -113,7 +113,7 @@ def _in_a_new_thread(work: Callable[[], object]) -> None:
 
 
 def _received(
-    billing: UseFramework, headers: Mapping[str, str], command: CommandBill
+    billing: BoundedContext, headers: Mapping[str, str], command: CommandBill
 ) -> None:
     """What a queue consumer of service B does with a message of service A."""
 
@@ -129,7 +129,7 @@ def _received(
 
 def test_a_bus_without_a_context_store_keeps_nothing_and_works_as_always():
     store = InMemoryContexts()
-    bus = UseFramework("shared-context-none", log_after_execution=False)
+    bus = BoundedContext("shared-context-none", log_after_execution=False)
     seen: list[Any] = []
 
     @bus.feature(CommandReadGlobal)
@@ -152,7 +152,7 @@ def test_a_bus_without_a_context_store_keeps_nothing_and_works_as_always():
 
 def test_two_concurrent_executions_on_a_sharing_bus_each_read_their_own_context():
     store = InMemoryContexts()
-    bus = UseFramework("shared-context-concurrent", log_after_execution=False)
+    bus = BoundedContext("shared-context-concurrent", log_after_execution=False)
     bus.store_context_in(store)
     found: dict[str, tuple[Any, Any]] = {}
     barrier = threading.Barrier(2)
@@ -241,7 +241,7 @@ def test_service_a_nodes_are_read_by_service_b_and_never_written():
     sent: list[dict[str, str]] = []
     refused: list[Exception] = []
     _orders(store, sent)(CommandPlaceOrder())
-    reader = UseFramework("shared-context-reader", log_after_execution=False)
+    reader = BoundedContext("shared-context-reader", log_after_execution=False)
     reader.store_context_in(store)
 
     @reader.feature(CommandBill)
@@ -279,9 +279,9 @@ def test_what_service_b_writes_never_lands_on_service_a_nodes():
 # --- handed on by the remote bus ----------------------------------------------------------------
 
 
-def _pricing(store: InMemoryContexts) -> UseFramework:
+def _pricing(store: InMemoryContexts) -> BoundedContext:
     """Service B's `pricing` context, as every service builds it from the same code."""
-    pricing = UseFramework("shared-context-pricing", log_after_execution=False)
+    pricing = BoundedContext("shared-context-pricing", log_after_execution=False)
     pricing.store_context_in(store)
 
     @pricing.feature(CommandPrice)
@@ -292,15 +292,15 @@ def _pricing(store: InMemoryContexts) -> UseFramework:
     return pricing
 
 
-def _sales(store: InMemoryContexts, pricing: UseFramework) -> UseFramework:
+def _sales(store: InMemoryContexts, pricing: BoundedContext) -> BoundedContext:
     """Service A: writes a discount, then asks `pricing` — hosted elsewhere — for a price."""
-    sales = UseFramework("shared-context-sales", log_after_execution=False)
+    sales = BoundedContext("shared-context-sales", log_after_execution=False)
     sales.store_context_in(store)
     sales.add_dependency("pricing", pricing)
 
     @sales.app_service(CommandPriceOrder)
     class PriceOrder(ApplicationService):
-        pricing: UseFramework
+        pricing: BoundedContext
 
         def execute(self, dto: CommandPriceOrder) -> ResponsePrice:
             self.context["discount"] = 10
@@ -314,7 +314,7 @@ def _sales(store: InMemoryContexts, pricing: UseFramework) -> UseFramework:
 @pytest.fixture(params=TRANSPORTS)
 def remote_pricing(
     request: pytest.FixtureRequest,
-) -> Iterator[tuple[UseFramework, InMemoryContexts]]:
+) -> Iterator[tuple[BoundedContext, InMemoryContexts]]:
     """Service A's `pricing` — a reference to service B's, hosted over the transport — and the
     store both services share."""
     store = InMemoryContexts()
@@ -343,7 +343,7 @@ def test_the_process_and_the_global_levels_live_on_the_processs_store():
     process = InMemoryContexts()
     store_context_in(process)
     read: list[Any] = []
-    bus = UseFramework("shared-context-process", log_after_execution=False)
+    bus = BoundedContext("shared-context-process", log_after_execution=False)
 
     @bus.feature(CommandReadGlobal)
     class ReadGlobal(Feature):
@@ -366,7 +366,7 @@ def test_the_process_and_the_global_levels_live_on_the_processs_store():
 def test_a_bounded_context_with_a_store_of_its_own_never_holds_the_process_level():
     process, billing_store = InMemoryContexts(), InMemoryContexts()
     store_context_in(process)
-    billing = UseFramework("shared-context-own-store", log_after_execution=False)
+    billing = BoundedContext("shared-context-own-store", log_after_execution=False)
     billing.store_context_in(billing_store)
 
     @billing.feature(CommandReadGlobal)
@@ -387,7 +387,7 @@ def test_a_bounded_context_with_a_store_of_its_own_never_holds_the_process_level
 
 def test_a_bounded_context_alone_shares_its_own_level_and_not_the_process():
     billing_store = InMemoryContexts()
-    billing = UseFramework("shared-context-alone", log_after_execution=False)
+    billing = BoundedContext("shared-context-alone", log_after_execution=False)
     billing.store_context_in(billing_store)
 
     @billing.feature(CommandReadGlobal)
@@ -407,7 +407,7 @@ def test_a_bounded_context_alone_shares_what_its_feature_wrote_on_its_own_level(
     store = InMemoryContexts()
     sent: list[dict[str, str]] = []
     read: list[dict[str, Any]] = []
-    orders = UseFramework("shared-context-feature-level", log_after_execution=False)
+    orders = BoundedContext("shared-context-feature-level", log_after_execution=False)
     orders.store_context_in(store)
 
     @orders.feature(CommandPublishOrder)
@@ -416,7 +416,7 @@ def test_a_bounded_context_alone_shares_what_its_feature_wrote_on_its_own_level(
             use_context().set("shipper", "dhl")
             sent.append(inject(use_context()))
 
-    shipping = UseFramework(
+    shipping = BoundedContext(
         "shared-context-feature-level-receiver", log_after_execution=False
     )
     shipping.store_context_in(store)
@@ -436,9 +436,9 @@ def test_a_bounded_context_alone_shares_what_its_feature_wrote_on_its_own_level(
 # --- a bounded context's own level, across its pods ---------------------------------------------
 
 
-def _pod(store: InMemoryContexts, read: list[Any]) -> UseFramework:
+def _pod(store: InMemoryContexts, read: list[Any]) -> BoundedContext:
     """One pod of the bounded context `shared-context-pods`, sharing its context through `store`."""
-    pod = UseFramework("shared-context-pods", log_after_execution=False)
+    pod = BoundedContext("shared-context-pods", log_after_execution=False)
     pod.store_context_in(store, every=timedelta(0))
 
     @pod.feature(CommandReadGlobal)
@@ -497,7 +497,7 @@ class SpyContexts(InMemoryContexts):
 def test_every_node_is_kept_for_the_ttl_the_bus_was_given():
     spy = SpyContexts()
     sent: list[dict[str, str]] = []
-    orders = UseFramework("shared-context-ttl", log_after_execution=False)
+    orders = BoundedContext("shared-context-ttl", log_after_execution=False)
     orders.store_context_in(spy, ttl=timedelta(minutes=5))
 
     @orders.feature(CommandPublishOrder)
@@ -540,7 +540,7 @@ def _nodes(spy: SpyContexts) -> list[str]:
 
 def test_an_execution_that_hands_nothing_on_writes_nothing_in_the_store():
     spy = SpyContexts()
-    orders = UseFramework("shared-context-quiet", log_after_execution=False)
+    orders = BoundedContext("shared-context-quiet", log_after_execution=False)
     orders.store_context_in(spy)
 
     @orders.feature(CommandPublishOrder)
@@ -564,7 +564,7 @@ def test_the_chain_is_saved_once_and_a_later_hand_off_saves_only_what_is_new():
     spy = SpyContexts()
     sent: list[dict[str, str]] = []
     counted: list[int] = []
-    orders = UseFramework("shared-context-once", log_after_execution=False)
+    orders = BoundedContext("shared-context-once", log_after_execution=False)
     orders.store_context_in(spy)
 
     @orders.feature(CommandPublishOrder)
@@ -614,7 +614,7 @@ def test_what_another_thread_writes_while_the_context_is_handed_on_is_not_lost(s
 
     store = WrittenMeanwhile()
     sent: list[dict[str, str]] = []
-    orders = UseFramework("shared-context-meanwhile", log_after_execution=False)
+    orders = BoundedContext("shared-context-meanwhile", log_after_execution=False)
     orders.store_context_in(store)
 
     @orders.feature(CommandPublishOrder)

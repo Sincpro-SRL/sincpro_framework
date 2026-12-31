@@ -12,7 +12,7 @@ from sqlalchemy import Column, MetaData, Numeric
 from sqlalchemy.orm import registry
 from starlette.testclient import TestClient
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.orm import Database, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -59,8 +59,8 @@ class CommandWhere(DataTransferObject):
     pass
 
 
-def _where_bus(tenancy: Tenancy) -> UseFramework:
-    bus = UseFramework("tenancy-modes", log_after_execution=False)
+def _where_bus(tenancy: Tenancy) -> BoundedContext:
+    bus = BoundedContext("tenancy-modes", log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature(CommandWhere)
@@ -73,7 +73,7 @@ def _where_bus(tenancy: Tenancy) -> UseFramework:
     return bus
 
 
-def _arrived(bus: UseFramework, headers: dict[str, str], context: dict | None = None):
+def _arrived(bus: BoundedContext, headers: dict[str, str], context: dict | None = None):
     """A call as a wire hands it: what arrived, and the caller's context."""
     with security.authenticated_as(bus, Credentials(transport="http", headers=headers)):
         with bus.context(context or {}, kind=EntrypointKind.REST):
@@ -162,7 +162,7 @@ def test_a_tenant_refused_stays_refused_on_the_node_that_asked():
     tenancy = Tenancy(
         memberships=InMemoryMemberships({"ana": ["acme"]}), identifiers=[ByHeader()]
     )
-    bus = UseFramework("tenancy-refused-twice", log_after_execution=False)
+    bus = BoundedContext("tenancy-refused-twice", log_after_execution=False)
     arrived = Credentials(transport="http", headers={"x-tenant-id": "globex"})
     with security.authenticated_as(bus, arrived):
         with bus.context({"user_id": "ana"}, kind=EntrypointKind.REST):
@@ -374,7 +374,7 @@ def test_a_database_per_customer_through_one_repository_the_bus_is_given():
     )
     tenancy = Tenancy(catalog=catalog)
     repositories = tenancy.per_tenant(repository_of)
-    bus = UseFramework("tenancy-silo", log_after_execution=False)
+    bus = BoundedContext("tenancy-silo", log_after_execution=False)
     bus.add_dependency("repository", repositories.routed())
     tenancy.on(bus)
 
@@ -671,7 +671,7 @@ def test_entity_reads_read_the_active_customer_s_database_through_the_routed_rep
         return stores[tenant.id]
 
     repositories = tenancy.per_tenant(repository_of)
-    bus = UseFramework("tenancy-silo-reads", log_after_execution=False)
+    bus = BoundedContext("tenancy-silo-reads", log_after_execution=False)
     bus.add_dependency("repository", repositories.routed())
     tenancy.on(bus)
 
@@ -814,7 +814,7 @@ def test_a_resource_per_tenant_is_handed_only_for_a_tenant_the_caller_may_use():
         catalog=InMemoryTenantCatalog.of("acme", "globex"),
     )
     clients = tenancy.per_tenant(lambda t: Client(t.id))
-    bus = UseFramework("tenancy-unattached", log_after_execution=False)
+    bus = BoundedContext("tenancy-unattached", log_after_execution=False)
     with bus.context({"user_id": "ana", "tenant_id": "acme"}, kind=EntrypointKind.REST):
         assert clients.current.url == "acme"
     with bus.context({"user_id": "ana", "tenant_id": "globex"}, kind=EntrypointKind.REST):

@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import (
     ContextLevel,
     context_propagation,
@@ -50,9 +50,9 @@ class ResponseSeen(DataTransferObject):
 KEYS = ("org", "lang", "plan", "tenant_id", "discount", "shipper", "late")
 
 
-def _orders(store: InMemoryContexts, sent: list[dict[str, str]]) -> UseFramework:
+def _orders(store: InMemoryContexts, sent: list[dict[str, str]]) -> BoundedContext:
     """The sender: its bounded context publishes `plan`, its use cases write the flow."""
-    orders = UseFramework("rules-orders", log_after_execution=False)
+    orders = BoundedContext("rules-orders", log_after_execution=False)
     orders.store_context_in(store)
 
     @orders.app_service(CommandPlace)
@@ -71,9 +71,9 @@ def _orders(store: InMemoryContexts, sent: list[dict[str, str]]) -> UseFramework
     return orders
 
 
-def _billing(store: InMemoryContexts, read: list[dict[str, Any]]) -> UseFramework:
+def _billing(store: InMemoryContexts, read: list[dict[str, Any]]) -> BoundedContext:
     """The receiver: another bounded context, reading every key."""
-    billing = UseFramework("rules-billing", log_after_execution=False)
+    billing = BoundedContext("rules-billing", log_after_execution=False)
     billing.store_context_in(store)
 
     @billing.feature(CommandRead)
@@ -84,7 +84,7 @@ def _billing(store: InMemoryContexts, read: list[dict[str, Any]]) -> UseFramewor
     return billing
 
 
-def _sent(orders: UseFramework, sent: list[dict[str, str]]) -> dict[str, str]:
+def _sent(orders: BoundedContext, sent: list[dict[str, str]]) -> dict[str, str]:
     """What orders hands on when a request of tenant acme places an order."""
     with orders.context({"plan": "pro"}, global_scope=True):
         with orders.context({"tenant_id": "acme"}):
@@ -92,7 +92,7 @@ def _sent(orders: UseFramework, sent: list[dict[str, str]]) -> dict[str, str]:
     return sent[-1]
 
 
-def _received(billing: UseFramework, headers: Mapping[str, str]) -> None:
+def _received(billing: BoundedContext, headers: Mapping[str, str]) -> None:
     """A queue consumer of billing, in a thread that starts with no context."""
 
     def consume() -> None:
@@ -129,7 +129,7 @@ def test_a_plain_mapping_is_carried_as_given():
 
 def test_with_nothing_given_the_flow_in_play_is_carried():
     use_context().root.set("lang", "es")
-    bus = UseFramework("rules-default", log_after_execution=False)
+    bus = BoundedContext("rules-default", log_after_execution=False)
     sent: list[dict[str, str]] = []
 
     @bus.feature(CommandRead)
@@ -146,7 +146,7 @@ def test_with_nothing_given_the_flow_in_play_is_carried():
 
 
 def test_a_value_the_flow_took_away_is_not_carried_and_the_other_side_reads_its_own():
-    bus = UseFramework("rules-removed", log_after_execution=False)
+    bus = BoundedContext("rules-removed", log_after_execution=False)
     sent: list[dict[str, str]] = []
 
     @bus.feature(CommandRead)
@@ -181,7 +181,7 @@ def test_the_receiver_reads_its_own_process_and_bounded_context_never_the_sender
 
 def test_a_value_of_the_flow_wins_over_the_receivers_own_level():
     use_context().root.set("lang", "es")
-    bus = UseFramework("rules-flow-wins", log_after_execution=False)
+    bus = BoundedContext("rules-flow-wins", log_after_execution=False)
     sent: list[dict[str, str]] = []
     read: list[dict[str, Any]] = []
 
@@ -256,7 +256,7 @@ def test_the_global_is_read_from_the_process_store_never_from_a_message():
 
 def test_the_frontend_holds_the_flow_never_what_the_backend_owns():
     use_context().root.set("lang", "es")
-    bus = UseFramework("rules-frontend", log_after_execution=False)
+    bus = BoundedContext("rules-frontend", log_after_execution=False)
     held: list[dict[str, Any]] = []
 
     @bus.feature(CommandRead)
@@ -276,8 +276,8 @@ def test_the_frontend_holds_the_flow_never_what_the_backend_owns():
 # --- another service, by the remote bus ---------------------------------------------------------
 
 
-def _pricing(read: list[dict[str, Any]]) -> UseFramework:
-    pricing = UseFramework("rules-pricing", log_after_execution=False)
+def _pricing(read: list[dict[str, Any]]) -> BoundedContext:
+    pricing = BoundedContext("rules-pricing", log_after_execution=False)
 
     @pricing.feature(CommandRead)
     class Read(Feature):
@@ -290,7 +290,7 @@ def _pricing(read: list[dict[str, Any]]) -> UseFramework:
 
 
 @pytest.fixture(params=TRANSPORTS)
-def remote_pricing(request: pytest.FixtureRequest) -> Iterator[UseFramework]:
+def remote_pricing(request: pytest.FixtureRequest) -> Iterator[BoundedContext]:
     """A reference to `rules-pricing`, hosted over the transport."""
     for address in host_over(request.param, [_pricing([])]):
         reference = _pricing([])
@@ -299,12 +299,12 @@ def remote_pricing(request: pytest.FixtureRequest) -> Iterator[UseFramework]:
 
 
 def test_another_service_receives_the_flow_never_the_callers_bounded_context(remote_pricing):
-    sales = UseFramework("rules-sales", log_after_execution=False)
+    sales = BoundedContext("rules-sales", log_after_execution=False)
     sales.add_dependency("pricing", remote_pricing)
 
     @sales.app_service(CommandPlace)
     class Price(ApplicationService):
-        pricing: UseFramework
+        pricing: BoundedContext
 
         def execute(self, dto: CommandPlace) -> ResponseSeen:
             use_context().set("discount", 10)

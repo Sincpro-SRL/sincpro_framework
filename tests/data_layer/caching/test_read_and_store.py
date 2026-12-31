@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 import fakeredis
 import pytest
 
-from sincpro_framework import DataTransferObject, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject
 from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.data_layer.caching import (
     CacheOutcome,
@@ -44,9 +44,9 @@ MERGED = JsonCodec(Merged)
 MISSING = Merged(text="<nothing cached>")
 
 
-def replica(server: fakeredis.FakeServer) -> UseFramework:
+def replica(server: fakeredis.FakeServer) -> BoundedContext:
     """One replica of the same service, on the Redis every one shares."""
-    bus = UseFramework("read-and-store", log_after_execution=False)
+    bus = BoundedContext("read-and-store", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(RedisKeyValue(fakeredis.FakeRedis(server=server))))
     return bus
 
@@ -93,7 +93,9 @@ def test_storing_replaces_what_was_there_and_invalidating_removes_it():
 
 
 def test_a_default_tells_a_cached_none_from_nothing_cached():
-    cache = UseFramework("read-none", log_after_execution=False).cache.ttl(timedelta(hours=1))
+    cache = BoundedContext("read-none", log_after_execution=False).cache.ttl(
+        timedelta(hours=1)
+    )
     cache.set("k", None)
 
     assert cache.get("k", default=MISSING) is None
@@ -101,7 +103,7 @@ def test_a_default_tells_a_cached_none_from_nothing_cached():
 
 
 def test_two_configured_caches_share_a_key_unless_each_has_a_namespace():
-    cache = UseFramework("read-namespaces", log_after_execution=False).cache
+    cache = BoundedContext("read-namespaces", log_after_execution=False).cache
     merges = cache.ttl(timedelta(days=30), namespace="merges")
     held_off = cache.ttl(timedelta(hours=6), namespace="held-off")
 
@@ -113,7 +115,7 @@ def test_two_configured_caches_share_a_key_unless_each_has_a_namespace():
 
 
 def test_a_function_handed_to_get_is_refused_rather_than_never_called():
-    cache = UseFramework("read-misuse", log_after_execution=False).cache.ttl(
+    cache = BoundedContext("read-misuse", log_after_execution=False).cache.ttl(
         timedelta(hours=1)
     )
 
@@ -198,7 +200,7 @@ def test_reading_renews_a_sliding_value():
 
 def test_a_versioned_value_stored_for_a_version_is_not_read_once_the_source_moves():
     current = ["v1"]
-    cache = UseFramework("read-versioned", log_after_execution=False).cache.versioned(
+    cache = BoundedContext("read-versioned", log_after_execution=False).cache.versioned(
         lambda key: current[0]
     )
     cache.set("k", "computed at v1")
@@ -289,7 +291,7 @@ def test_a_cache_switched_off_stores_and_reads_nothing():
 
 
 def test_a_cache_says_where_it_caches_and_what():
-    alone = UseFramework("read-describe", log_after_execution=False).cache.describe()
+    alone = BoundedContext("read-describe", log_after_execution=False).cache.describe()
     assert (alone.name, alone.shared, alone.bypassed) == ("read-describe", False, False)
     assert alone.queries == {}
 

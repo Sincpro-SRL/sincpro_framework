@@ -4,7 +4,7 @@ Nothing changes unless a circuit is asked for: every call is made, as before. It
 two ways an address is given — written in the address the configuration holds (`?circuit_breaker=on`),
 or handed in code (`hosted_by(..., circuit_breaker=True)`, or a `CircuitBreaker` of the project's own), the code
 winning. Once on, after the calls in a row that did not reach the context the calls fail at once
-with the same `ContextUnavailable` — the seconds left as its `retry_after` — until one is let
+with the same `BoundedContextUnavailable` — the seconds left as its `retry_after` — until one is let
 through to try. An answer of the hosting service, however it failed, is an answer: it is up.
 """
 
@@ -15,7 +15,7 @@ from datetime import timedelta
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.common.failures import retry_after
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.exceptions import DomainError
@@ -45,8 +45,8 @@ class ResponsePing(DataTransferObject):
 
 def _caller(
     name: str, address: str, circuit_breaker: CircuitBreaker | bool | None = None
-) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandPing)
     class Ping(Feature):
@@ -63,11 +63,11 @@ def _nobody() -> str:
     return f"http://127.0.0.1:{next(FIRST_PORTS)}?timeout=2"
 
 
-def _calls(caller: UseFramework, times: int) -> list[bool]:
+def _calls(caller: BoundedContext, times: int) -> list[bool]:
     """For each call, whether it was refused by an open circuit — not made."""
     refused: list[bool] = []
     for _ in range(times):
-        with pytest.raises(exceptions.ContextUnavailable) as unavailable:
+        with pytest.raises(exceptions.BoundedContextUnavailable) as unavailable:
             caller(CommandPing(), ResponsePing)
         refused.append(isinstance(unavailable.value.__cause__, CircuitOpen))
     return refused
@@ -84,7 +84,7 @@ def test_the_address_asks_for_one_and_an_open_one_says_what_is_left():
     )
 
     assert _calls(caller, 2) == [False, False]
-    with pytest.raises(exceptions.ContextUnavailable) as stopped:
+    with pytest.raises(exceptions.BoundedContextUnavailable) as stopped:
         caller(CommandPing(), ResponsePing)
 
     assert isinstance(stopped.value.__cause__, CircuitOpen)
@@ -132,13 +132,13 @@ def test_only_a_context_not_reached_counts_never_what_the_service_answered():
         HostedAt(Scheme.GRPC, "billing:50051", circuit_breaker=True)
     )
     assert circuit is not None
-    nobody = exceptions.ContextUnavailable("nobody answered", unreached=True)
-    late = exceptions.ContextTimeout("no answer before the deadline", unreached=True)
-    lost = exceptions.ContextOutcomeUnknown("lost after it was sent", unreached=True)
+    nobody = exceptions.BoundedContextUnavailable("nobody answered", unreached=True)
+    late = exceptions.BoundedContextTimeout("no answer before the deadline", unreached=True)
+    lost = exceptions.BoundedContextOutcomeUnknown("lost after it was sent", unreached=True)
 
     assert circuit.counts(nobody) and circuit.counts(late) and circuit.counts(lost)
     assert not circuit.counts(DomainError("the invoice does not balance"))
-    assert not circuit.counts(exceptions.ContextFailed("KeyError", "raised there"))
+    assert not circuit.counts(exceptions.BoundedContextFailed("KeyError", "raised there"))
     assert not circuit.counts(_from_the_host(CircuitOpen("siat", timedelta(seconds=25))))
     assert not circuit.counts(_from_the_host(OutcomeUnknownError("the signer was lost")))
     assert not circuit.counts(_from_the_host(nobody))  # its own callee did not answer it
@@ -148,7 +148,7 @@ def test_only_a_context_not_reached_counts_never_what_the_service_answered():
 @pytest.fixture(params=TRANSPORTS)
 def host_with_its_own_circuit_open(request: pytest.FixtureRequest) -> Iterator[str]:
     """A service hosting `CommandPing` whose own dependency is down: its circuit is open."""
-    host = UseFramework("remote-host-open", log_after_execution=False)
+    host = BoundedContext("remote-host-open", log_after_execution=False)
 
     @host.feature(CommandPing)
     class Ping(Feature):
@@ -193,7 +193,7 @@ def test_a_hosts_own_outage_reaches_the_caller_as_itself_and_never_opens_its_cir
 @pytest.fixture(params=TRANSPORTS)
 def host_with_a_bug(request: pytest.FixtureRequest) -> Iterator[str]:
     """A service hosting `CommandPing`, whose use case reads a key that is not there."""
-    host = UseFramework("remote-host-bug", log_after_execution=False)
+    host = BoundedContext("remote-host-bug", log_after_execution=False)
 
     @host.feature(CommandPing)
     class Ping(Feature):
@@ -307,7 +307,7 @@ def test_a_circuit_that_could_not_work_is_refused_saying_what_to_write(written, 
 
 
 def test_a_retry_after_that_travelled_as_text_is_read_as_the_time_it_says():
-    unavailable = exceptions.ContextUnavailable("the host's circuit is open")
+    unavailable = exceptions.BoundedContextUnavailable("the host's circuit is open")
     unavailable.__dict__["retry_after"] = "PT25S"  # what a `timedelta` travels as
 
     assert retry_after(unavailable, FailureKind.UNAVAILABLE) == timedelta(seconds=25)

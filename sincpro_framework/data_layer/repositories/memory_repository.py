@@ -2,7 +2,7 @@
 memory.
 
     accounts = MemoryRepository(Account(code="1010", …), Account(code="2010", …))
-    bus.add_dependency("repository", accounts)
+    billing.add_dependency("repository", accounts)
 
 What it is for is testing a Feature without a database and without a fake: the filter is
 answered by `Evaluation.matches`, the same evaluator the SQL translator is checked against, so

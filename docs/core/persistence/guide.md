@@ -152,9 +152,9 @@ assert again.parcels[1].weight == Decimal("1")                # the type, never 
 Composition registers the repository. The Feature chooses which aggregate operation to perform, while the DTO remains independent of SQLAlchemy. This registration is also the place to exchange the adapter for tests.
 
 ```python
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 
-billing_bus = UseFramework("billing", log_after_execution=False)
+billing_bus = BoundedContext("billing", log_after_execution=False)
 billing_bus.add_dependency("repository", repository)
 
 
@@ -402,7 +402,7 @@ class NumberNewInvoices(Hook):
             invoice.number = self.numbering.next()
 
 
-accounting = UseFramework("accounting", log_after_execution=False)
+accounting = BoundedContext("accounting", log_after_execution=False)
 accounting.add_dependency("numbering", Numbering())
 invoicing_hooks.inject(accounting)
 numbered = Repository(database, invoicing_hooks)
@@ -441,7 +441,7 @@ class InvoicePosted(BillingEvent):
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
-notifications = UseFramework("notifications", log_after_execution=False)
+notifications = BoundedContext("notifications", log_after_execution=False)
 sent: list[str] = []
 
 
@@ -628,7 +628,7 @@ class InvoiceSent(DeliverableEventMixin, BillingEvent):    # heard beyond the co
     invoice_id: str = ""
 
 
-shipping = UseFramework("shipping", log_after_execution=False)
+shipping = BoundedContext("shipping", log_after_execution=False)
 shipped: list[str] = []
 
 
@@ -753,7 +753,7 @@ The saved working values have a draft revision. The business record has its own 
 from decimal import Decimal
 
 from sincpro_framework.context.adapters.stores import InMemoryContexts
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Edit,
@@ -804,7 +804,7 @@ class CommandEditQuote(Edit[Quote, ResponseEditQuote]):
     pass
 
 
-quotes_bus = UseFramework("quotes", log_after_execution=False)
+quotes_bus = BoundedContext("quotes", log_after_execution=False)
 quotes = MemoryRepository()
 quotes_bus.add_dependency("repository", quotes)
 quotes_bus.store_context_in(InMemoryContexts())          # a KeyValueContexts over Redis in production

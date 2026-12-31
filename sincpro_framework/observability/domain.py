@@ -63,7 +63,7 @@ class ObservabilityIdentity(ImmutableDataTransferObject):
 
     artifact: str = UNKNOWN
     version: str = ""
-    bus: str = DEFAULT_BUS
+    bounded_context: str = DEFAULT_BUS
 
     def _split(self) -> tuple[str, str]:
         """Name and version out of a release, read as an image reference or ``name@version``.
@@ -105,7 +105,7 @@ class ObservabilityIdentity(ImmutableDataTransferObject):
         artifact resolves does the bus stand in, so buses stay separable. Values are never
         normalized: ``-`` stays ``-``.
         """
-        return self.service if self.artifact != UNKNOWN else self.bus
+        return self.service if self.artifact != UNKNOWN else self.bounded_context
 
     @property
     def release(self) -> str:
@@ -115,7 +115,7 @@ class ObservabilityIdentity(ImmutableDataTransferObject):
         release and are told apart by the ``sincpro.instance`` tag. Only when there
         is no artifact at all does the bus stand in, so events stay separable.
         """
-        artifact = self.artifact if self.artifact != UNKNOWN else self.bus
+        artifact = self.artifact if self.artifact != UNKNOWN else self.bounded_context
         return ":".join(part for part in (artifact, self.version) if part)
 
     @property
@@ -260,14 +260,16 @@ def framework_version() -> str:
     return installed_version(FRAMEWORK_ARTIFACT) or UNKNOWN
 
 
-def framework_identity(bus: str = DEFAULT_BUS) -> ObservabilityIdentity:
+def framework_identity(bounded_context: str = DEFAULT_BUS) -> ObservabilityIdentity:
     """Identity of errors raised by the framework itself, not by a bounded context.
 
     The bus is preserved so the event still says which one hit it; only the artifact and
     version change, because the bug belongs to the framework's release.
     """
     return ObservabilityIdentity(
-        artifact=FRAMEWORK_ARTIFACT, version=framework_version(), bus=bus or DEFAULT_BUS
+        artifact=FRAMEWORK_ARTIFACT,
+        version=framework_version(),
+        bounded_context=bounded_context or DEFAULT_BUS,
     )
 
 
@@ -323,11 +325,11 @@ def _from_deployment() -> tuple[str, str]:
 def caller_module() -> str:
     """Module of the first frame outside the framework — whoever built the bus.
 
-    Must be read while that frame is still on the stack (at ``UseFramework``
+    Must be read while that frame is still on the stack (at ``BoundedContext``
     construction). Resolved later, from a request, the stack belongs to the host
     application and this would name Odoo instead of the library.
 
-        # in sincpro_siat_soap/bus.py:  UseFramework("siat") -> Observability(...)
+        # in sincpro_siat_soap/bus.py:  BoundedContext("siat") -> Observability(...)
         caller_module()   ->  "sincpro_siat_soap.bus"
         caller_module()   ->  ""                        # only framework frames on the stack
 
@@ -406,15 +408,15 @@ def _identity_sources(module_name: str) -> Iterator[tuple[str, str]]:
 
 
 def resolve_identity(
-    bus: str, package: str = "", version: str = "", module_name: str = ""
+    bounded_context: str, package: str = "", version: str = "", module_name: str = ""
 ) -> ObservabilityIdentity:
     """Resolve who is emitting. The first source that names an artifact wins.
 
         resolve_identity("siat", module_name="sincpro_siat_soap.bus")
             ->  ObservabilityIdentity(artifact="sincpro-siat-soap", version="8.0.4",
-                                      bus="siat")
+                                      bounded_context="siat")
         resolve_identity("")   ->  ObservabilityIdentity(artifact="unknown", version="",
-                                                         bus="sincpro_framework")
+                                                         bounded_context="sincpro_framework")
                                    # nothing installed, no APP_RELEASE, no OTEL_SERVICE_NAME
 
     1. What the caller declared explicitly — rarely used, an escape hatch.
@@ -432,7 +434,7 @@ def resolve_identity(
         return ObservabilityIdentity(
             artifact=explicit_artifact,
             version=explicit_version or installed_version(explicit_artifact),
-            bus=bus or DEFAULT_BUS,
+            bounded_context=bounded_context or DEFAULT_BUS,
         )
 
     for artifact, resolved in _identity_sources(module_name):
@@ -440,7 +442,9 @@ def resolve_identity(
             return ObservabilityIdentity(
                 artifact=artifact,
                 version=explicit_version or resolved,
-                bus=bus or DEFAULT_BUS,
+                bounded_context=bounded_context or DEFAULT_BUS,
             )
 
-    return ObservabilityIdentity(version=explicit_version, bus=bus or DEFAULT_BUS)
+    return ObservabilityIdentity(
+        version=explicit_version, bounded_context=bounded_context or DEFAULT_BUS
+    )

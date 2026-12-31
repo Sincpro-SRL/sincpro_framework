@@ -183,18 +183,18 @@ class ApplicationExecutions(BoundedContextExecutions[str]):
     ) -> None:
         every_one = frozenset(one for names in use_cases.values() for one in names)
         super().__init__(operations, current, None, every_one if use_cases else None)
-        self._contexts = {
+        self._bounded_contexts = {
             snake(name): BoundedContextExecutions(operations, current, name, names)
             for name, names in use_cases.items()
         }
 
     def __getattr__(self, name: str) -> BoundedContextExecutions[str]:
-        contexts = self.__dict__.get("_contexts", {})
-        if name not in contexts:
+        bounded_contexts = self.__dict__.get("_bounded_contexts", {})
+        if name not in bounded_contexts:
             raise AttributeError(
-                f"no bounded context is named {name!r}: there are {', '.join(contexts)}"
+                f"no bounded context is named {name!r}: there are {', '.join(bounded_contexts)}"
             )
-        return contexts[name]
+        return bounded_contexts[name]
 
 
 class ContextProxy:

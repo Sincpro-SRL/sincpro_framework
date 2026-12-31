@@ -14,9 +14,9 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.plugins.auth import AccessControl, Permission
@@ -58,8 +58,8 @@ class ShopPermission(Permission):
     PRICE = "shop.price"
 
 
-def _bus(name: str = "generations") -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def _bus(name: str = "generations") -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandPing)
     class Ping(Feature):
@@ -74,7 +74,7 @@ def _bus(name: str = "generations") -> UseFramework:
     return bus
 
 
-def _late_feature(bus: UseFramework) -> None:
+def _late_feature(bus: BoundedContext) -> None:
     @bus.feature(CommandLate)
     class Late(Feature):
         def execute(self, dto: CommandLate) -> str:
@@ -131,7 +131,7 @@ def test_nothing_registered_after_the_build_builds_nothing_again():
 
 
 def test_each_generation_wraps_a_pipeline_with_one_recorder():
-    bus = UseFramework("generations-pipeline", log_after_execution=False)
+    bus = BoundedContext("generations-pipeline", log_after_execution=False)
 
     @bus.feature(CommandStep)
     class Step(Feature):
@@ -189,7 +189,7 @@ def test_an_extension_after_the_build_answers_whole_and_says_so_once():
         seen.append("shout")
         return call_next(dto)
 
-    def module(target: UseFramework) -> None:
+    def module(target: BoundedContext) -> None:
         target.add_dependency("volume", 11)
         target.interceptor(CommandPing)(shout)
         _late_feature(target)
@@ -218,7 +218,7 @@ def test_each_registration_after_the_build_is_said_once():
 
 
 def test_an_error_handler_registered_after_the_build_answers_from_the_next_execution():
-    bus = UseFramework("generations-errors", log_after_execution=False)
+    bus = BoundedContext("generations-errors", log_after_execution=False)
 
     @bus.feature(CommandPing)
     class Fails(Feature):
@@ -289,7 +289,7 @@ def test_a_bus_hosted_elsewhere_never_builds():
 
 
 def test_a_request_running_keeps_its_handler_while_a_replacement_comes_in():
-    bus = UseFramework("generations-in-flight", log_after_execution=False)
+    bus = BoundedContext("generations-in-flight", log_after_execution=False)
     entered, release = threading.Event(), threading.Event()
 
     @bus.feature(CommandPing)
@@ -317,7 +317,7 @@ def test_a_request_running_keeps_its_handler_while_a_replacement_comes_in():
 
 
 def test_executions_never_see_half_of_an_extension_installed_meanwhile():
-    bus = UseFramework("generations-threads", log_after_execution=False)
+    bus = BoundedContext("generations-threads", log_after_execution=False)
 
     @bus.feature(CommandCount)
     class Count(Feature):
@@ -327,7 +327,7 @@ def test_executions_never_see_half_of_an_extension_installed_meanwhile():
     def hit(dto: Any, call_next: Any) -> Any:
         return call_next(dto.model_copy(update={"hits": dto.hits + 1}))
 
-    def module(target: UseFramework) -> None:
+    def module(target: BoundedContext) -> None:
         for _ in range(50):
             target.interceptor(CommandCount)(
                 lambda dto, call_next: hit(dto, call_next)  # a distinct function each time

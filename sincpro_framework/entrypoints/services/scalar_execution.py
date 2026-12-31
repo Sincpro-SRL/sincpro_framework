@@ -1,6 +1,6 @@
-"""Execute a Scalar payload against a UseFramework instance — dict in, dict out.
+"""Execute a Scalar payload on a bounded context — dict in, dict out.
 
-UseFramework's own contract stays typed (DTO in, DTO out); it never learns about
+BoundedContext's own contract stays typed (DTO in, DTO out); it never learns about
 dicts or JSON. This module is the boundary that does that marshalling, so any
 wire host (MCP, JSON-RPC, gRPC, REST) can call a Feature/ApplicationService
 with a plain Scalar instead of constructing the DTO itself.
@@ -17,12 +17,12 @@ from typing import Any
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.entrypoints.domain.layers import TRACE_KEYS, RunFn, Scalar
 from sincpro_framework.introspection.schemas import adapter
 from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.use_bus import UseFramework
 
 
 class ScalarExecution:
@@ -35,9 +35,9 @@ class ScalarExecution:
         ScalarExecution.dump(None)                                  ->  {}
     """
 
-    def __init__(self, framework_instance: UseFramework):
+    def __init__(self, bounded_context: BoundedContext):
         """The bus every `runner` calls and every `execute` opens its context on."""
-        self.framework_instance = framework_instance
+        self.bounded_context = bounded_context
 
     @staticmethod
     def dump(result: Any) -> Scalar:
@@ -92,10 +92,10 @@ class ScalarExecution:
         1. Validate the payload as the DTO (Value Objects run here). A dataclass
            Command validates through a TypeAdapter and raises the same
            `ValidationError` the wires already map to an invalid-params status.
-        2. Execute through UseFramework.
+        2. Execute through BoundedContext.
         3. Final: dump the response as a Scalar.
         """
-        framework_instance = self.framework_instance
+        bounded_context = self.bounded_context
         validate = (
             dto_type.model_validate
             if isinstance(dto_type, type) and issubclass(dto_type, BaseModel)
@@ -110,7 +110,7 @@ class ScalarExecution:
 
             A payload that does not validate raises the `ValidationError` before the bus runs.
             """
-            return ScalarExecution.dump(framework_instance(validate(payload)))
+            return ScalarExecution.dump(bounded_context(validate(payload)))
 
         return run
 
@@ -145,9 +145,9 @@ class ScalarExecution:
             if value is not None:
                 trace_kwargs[key] = value
 
-        with self.framework_instance.context(extra, kind=kind):
+        with self.bounded_context.context(extra, kind=kind):
             if trace_kwargs:
-                with self.framework_instance.with_trace(**trace_kwargs):
+                with self.bounded_context.with_trace(**trace_kwargs):
                     return run(payload)
             return run(payload)
 
@@ -169,5 +169,5 @@ class ScalarExecution:
            identity the bus's `AccessControl` authenticated — none, and nothing changes, when
            no credentials were handed or nothing guards the bus.
         """
-        with security.authenticated_as(self.framework_instance, credentials):
+        with security.authenticated_as(self.bounded_context, credentials):
             return self._within_context(run, payload, context, kind)

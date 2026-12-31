@@ -1,6 +1,6 @@
 from typing import assert_type
 
-from sincpro_framework import ApplicationService, DataTransferObject, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject
 
 
 class Command(DataTransferObject):
@@ -11,7 +11,7 @@ class Response(DataTransferObject):
     total: int
 
 
-framework = UseFramework("feature-bus-call")
+framework = BoundedContext("feature-bus-call")
 
 
 @framework.app_service(Command)

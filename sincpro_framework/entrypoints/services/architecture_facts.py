@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import Any
 
 from sincpro_framework import exceptions
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.naming import qualified_name, registered_name, type_name
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.events.domain_event import DomainEvent
@@ -33,7 +34,7 @@ from sincpro_framework.ddd.repositories.capabilities import (
     WritesInBulk,
 )
 from sincpro_framework.ddd.repositories.repository import IRepository
-from sincpro_framework.entrypoints.domain.surface import PublishesBuses
+from sincpro_framework.entrypoints.domain.surface import PublishesBoundedContexts
 from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.class_source import (
     Method,
@@ -72,7 +73,6 @@ from sincpro_framework.plugins.conversations.entrypoint.entity_conversation impo
     ReceiveMessage,
 )
 from sincpro_framework.plugins.tenancy.entrypoint.tenancy import Tenancy
-from sincpro_framework.use_bus import UseFramework
 
 
 class UseCaseKind(StrEnum):
@@ -169,11 +169,11 @@ def _repository(repository: IRepository) -> dict[str, Any]:
     }
 
 
-def _dependencies(bus: UseFramework) -> dict[str, dict[str, Any]]:
-    """Each dependency of `bus` by name, said as what it is to the design."""
+def _dependencies(bounded_context: BoundedContext) -> dict[str, dict[str, Any]]:
+    """Each dependency of `bounded_context` by name, said as what it is to the design."""
     described: dict[str, dict[str, Any]] = {}
-    for name, dependency in sorted(bus.dynamic_dep_registry.items()):
-        if isinstance(dependency, UseFramework):
+    for name, dependency in sorted(bounded_context.dynamic_dep_registry.items()):
+        if isinstance(dependency, BoundedContext):
             described[name] = {
                 "kind": DependencyKind.BOUNDED_CONTEXT,
                 "context": dependency.name,
@@ -188,18 +188,20 @@ def _dependencies(bus: UseFramework) -> dict[str, dict[str, Any]]:
     return described
 
 
-def _models_by_context(buses: Iterable[UseFramework]) -> dict[type, str]:
+def _models_by_context(bounded_contexts: Iterable[BoundedContext]) -> dict[type, str]:
     """Every Active Record model, with the context whose repository it is bound to — a model
     bound to a repository no bus holds is left out."""
-    buses = list(buses)
+    bounded_contexts = list(bounded_contexts)
     configured: dict[type, str] = {
-        mixin: bus.name for bus in buses for mixin in bus.active_record_mixins
+        mixin: bounded_context.name
+        for bounded_context in bounded_contexts
+        for mixin in bounded_context.active_record_mixins
     }
     owners: dict[int, str] = {}
-    for bus in buses:
-        for dependency in bus.dynamic_dep_registry.values():
+    for bounded_context in bounded_contexts:
+        for dependency in bounded_context.dynamic_dep_registry.values():
             if isinstance(dependency, IRepository):
-                owners.setdefault(id(dependency), bus.name)
+                owners.setdefault(id(dependency), bounded_context.name)
     models: dict[type, str] = {}
     for model in _every_subclass(ActiveRecordMixin):
         bound = getattr(model, "_bound_repository", None)
@@ -290,7 +292,7 @@ class _Composition:
     """What the whole composition knows before one context is written: every model bound,
     every event handled, and the source facts of every class read once."""
 
-    buses: tuple[UseFramework, ...]
+    bounded_contexts: tuple[BoundedContext, ...]
     models: dict[type, str]
     handled: dict[str, list[dict[str, str]]]
     """By wire name — what dispatch selects a receiving bus by, whatever class each side
@@ -440,20 +442,20 @@ class _Composition:
 
 
 def _declared_access(
-    access: AccessControl[Any] | None, dto: type, bus: UseFramework
+    access: AccessControl[Any] | None, dto: type, bounded_context: BoundedContext
 ) -> dict[str, str]:
     """What a use case declared to the guard of its bus — `open` for nothing —, and nothing at
     all of a bus no guard holds."""
     if access is None:
         return {}
-    declared = access.requirements_of(dto, bus)
+    declared = access.requirements_of(dto, bounded_context)
     if declared is None:
         return {"access": "open", "access_kind": "open"}
     return {"access": str(declared), "access_kind": str(declared.kind)}
 
 
 def _generated_entry(
-    bus: UseFramework,
+    bounded_context: BoundedContext,
     dto: type,
     handler: type,
     step: Any,
@@ -470,20 +472,24 @@ def _generated_entry(
         "command": _shape(dto),
         "response": _shape(step.answer),
         "location": location_of(handler),
-        **_declared_access(access, dto, bus),
+        **_declared_access(access, dto, bounded_context),
     }
 
 
 def _calls(
-    bus: UseFramework, module: Mapping[str, Any], facts: SourceFacts
+    bounded_context: BoundedContext, module: Mapping[str, Any], facts: SourceFacts
 ) -> list[dict[str, str]]:
     """The messages a use case sends: to another context's bus or through `self.feature_bus` —
     each with the context it reaches and the Command's identity there, when the name resolves
     to a class in `module`, the names its source sees."""
     found: list[dict[str, str]] = []
     for through, names in facts.calls.items():
-        reached = bus if through == "feature_bus" else bus.dynamic_dep_registry.get(through)
-        if not isinstance(reached, UseFramework):
+        reached = (
+            bounded_context
+            if through == "feature_bus"
+            else bounded_context.dynamic_dep_registry.get(through)
+        )
+        if not isinstance(reached, BoundedContext):
             continue
         for name in names:
             message = name if isinstance(name, type) else module.get(name)
@@ -624,7 +630,7 @@ class _Effects:
 
 
 def _effects(
-    bus: UseFramework,
+    bounded_context: BoundedContext,
     dto: type,
     handler: type,
     facts: SourceFacts,
@@ -642,7 +648,7 @@ def _effects(
     """
     repositories = {
         name
-        for name, dependency in bus.dynamic_dep_registry.items()
+        for name, dependency in bounded_context.dynamic_dep_registry.items()
         if isinstance(dependency, IRepository)
     }
     by_active_record = composition.models_read(source, facts.model_calls)
@@ -686,9 +692,11 @@ def _effects(
 
 
 def _use_cases(
-    bus: UseFramework, composition: _Composition, access: AccessControl[Any] | None
+    bounded_context: BoundedContext,
+    composition: _Composition,
+    access: AccessControl[Any] | None,
 ) -> dict[str, dict[str, Any]]:
-    """Every use case `bus` answers, by its Command's identity.
+    """Every use case `bounded_context` answers, by its Command's identity.
 
     1. Each DTO the bus answers, its handler and its kind; its role (`role_of`) and the
        entities it concerns (`entities_of`) — read off the registrations, never building the
@@ -703,19 +711,24 @@ def _use_cases(
     def told(models: Iterable[type]) -> list[dict[str, str]]:
         """Each entity with the context it is bound to — this one when none holds it."""
         return [
-            {"context": composition.models.get(model, bus.name), "entity": model.__name__}
+            {
+                "context": composition.models.get(model, bounded_context.name),
+                "entity": model.__name__,
+            }
             for model in models
         ]
 
-    app_services = bus.app_service_handlers()
-    dependencies = {*bus.dynamic_dep_registry, "feature_bus"}
+    app_services = bounded_context.app_service_handlers()
+    dependencies = {*bounded_context.dynamic_dep_registry, "feature_bus"}
     use_cases: dict[str, dict[str, Any]] = {}
-    for dto, handler in bus.handlers().items():
-        identity = registered_name(dto, bus.name)
+    for dto, handler in bounded_context.handlers().items():
+        identity = registered_name(dto, bounded_context.name)
         kind = _kind(handler, dto, dto in app_services)
         step = handler.declaration.steps.get(dto) if kind is UseCaseKind.INTERACTION else None
         if step is not None and step.method is None:
-            use_cases[identity] = _generated_entry(bus, dto, handler, step, access)
+            use_cases[identity] = _generated_entry(
+                bounded_context, dto, handler, step, access
+            )
             continue
         if step is not None:
             facts = composition.facts_of(handler, step.member)
@@ -728,7 +741,7 @@ def _use_cases(
             )
             purposes = (composition.facts_of(dto), facts)
         source = module_names(facts.read_from or (handler,))
-        effects = _effects(bus, dto, handler, facts, source, composition)
+        effects = _effects(bounded_context, dto, handler, facts, source, composition)
         composition.of_use_case[identity] = facts
         composition.emitted[identity] = effects.emitted
         entry: dict[str, Any] = {
@@ -742,15 +755,15 @@ def _use_cases(
             "writes": effects.writes,
             "writes_models": told(effects.written),
             "records": sorted({event.name for event in effects.emitted}),
-            "calls": _calls(bus, source, facts),
+            "calls": _calls(bounded_context, source, facts),
             "command": _shape(dto),
             "response": _shape(response_of(handler, dto)),
-            "replaces": list(bus.replaced_for(dto)),
+            "replaces": list(bounded_context.replaced_for(dto)),
             "as_system": facts.as_system,
             "purpose": next((one.purpose for one in purposes if one.purpose), None),
             "location": facts.location,
             "source_read": facts.readable,
-            **_declared_access(access, dto, bus),
+            **_declared_access(access, dto, bounded_context),
         }
         if kind is UseCaseKind.EVENT_HANDLER:
             entry["reacts_to"] = dto.name
@@ -815,7 +828,7 @@ def _fields_of(entity: type) -> dict[str, dict[str, str | None]]:
 
 
 def _hooked(
-    bus: UseFramework, found: dict[str, type], composition: "_Composition"
+    bounded_context: BoundedContext, found: dict[str, type], composition: "_Composition"
 ) -> dict[str, set[str]]:
     """Each aggregate's hooks in force, by aggregate name — a hook runs on every record that is
     an instance of what it is registered on (`HookChain.fire`), so one registered on a base
@@ -830,7 +843,7 @@ def _hooked(
         @hooks.on(object)   ->  {"Invoice": {"Audit"}, "Payment": {"Audit"}}
     """
     placed: list[tuple[str, type, IRepository]] = []
-    for dependency in bus.dynamic_dep_registry.values():
+    for dependency in bounded_context.dynamic_dep_registry.values():
         hooks = dependency.hooks if isinstance(dependency, IRepository) else None
         if hooks is None:
             continue
@@ -849,7 +862,11 @@ def _hooked(
                 leaf = not any(
                     other is not one and issubclass(other, one) for other in inheriting
                 )
-                if leaf and composition.models.get(one, bus.name) == bus.name:
+                if (
+                    leaf
+                    and composition.models.get(one, bounded_context.name)
+                    == bounded_context.name
+                ):
                     found.setdefault(one.__name__, one)
             continue
         covers_another = any(
@@ -876,7 +893,9 @@ def _rule_home(
         rule on Payment, guard shared by billing and payments, Payment bound to payments
             ->  "payments"
     """
-    guarded = [one.name for one in composition.buses if AccessControl.of(one) is access]
+    guarded = [
+        one.name for one in composition.bounded_contexts if AccessControl.of(one) is access
+    ]
     owner = composition.models.get(entity)
     candidates = [owner] if owner is not None else sorted(composition.tagged.get(entity, ()))
     sharing = [name for name in candidates if name in guarded]
@@ -928,26 +947,26 @@ def _rules(
 
 
 def _entities(
-    bus: UseFramework,
+    bounded_context: BoundedContext,
     use_cases: Mapping[str, Mapping[str, Any]],
     composition: _Composition,
     access: AccessControl[Any] | None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, type]]:
-    """Every aggregate of `bus`: the models bound to its repositories, the entities its use
-    cases are tagged with, those its hooks run on and those its rules name — each with its
-    fields, its Active Record binding, its hooks, its record and field rules and the events its
-    source records —, and each class by name. A rule on another context's entity — one guard
+    """Every aggregate of `bounded_context`: the models bound to its repositories, the entities
+    its use cases are tagged with, those its hooks run on and those its rules name — each with
+    its fields, its Active Record binding, its hooks, its record and field rules and the events
+    its source records —, and each class by name. A rule on another context's entity — one guard
     shared by every bus — is that context's, and is told there alone."""
     found: dict[str, type] = {
         model.__name__: model
         for model, owner in composition.models.items()
-        if owner == bus.name
+        if owner == bounded_context.name
     }
     tagged: dict[str, list[str]] = {}
     for identity, entry in use_cases.items():
         for name in entry.get("entities", ()):
             tagged.setdefault(name, []).append(identity)
-    for dto, handler in bus.handlers().items():
+    for dto, handler in bounded_context.handlers().items():
         for entity in [*entities_of(handler, dto), *_framework_writes(handler, dto)]:
             found.setdefault(entity.__name__, entity)
     record_rules = access.record_rules if access is not None else {}
@@ -955,16 +974,16 @@ def _entities(
     ruled_here = {
         entity
         for entity in {*record_rules, *field_rules}
-        if _rule_home(entity, access, composition) == bus.name
+        if _rule_home(entity, access, composition) == bounded_context.name
     }
     for entity in sorted(ruled_here, key=qualified_name):
         found.setdefault(entity.__name__, entity)
-    hooked = _hooked(bus, found, composition)
+    hooked = _hooked(bounded_context, found, composition)
     entities: dict[str, dict[str, Any]] = {}
     own: dict[str, type] = {}
     for name, entity in sorted(found.items()):
-        owner = composition.models.get(entity, bus.name)
-        if owner != bus.name:
+        owner = composition.models.get(entity, bounded_context.name)
+        if owner != bounded_context.name:
             entities[name] = {
                 "foreign": True,
                 "context": owner,
@@ -1006,7 +1025,7 @@ def _entities(
 
 
 def _events(
-    bus: UseFramework, classes: Mapping[str, type], composition: _Composition
+    bounded_context: BoundedContext, classes: Mapping[str, type], composition: _Composition
 ) -> dict[str, dict[str, Any]]:
     """The events this context records, by wire name: deliverable or not, the aggregates whose
     own methods record it (`recorded_by`), the use cases that record it on a record they hold
@@ -1031,12 +1050,14 @@ def _events(
             },
         )
 
-    identities = [registered_name(dto, bus.name) for dto in bus.handlers()]
+    identities = [
+        registered_name(dto, bounded_context.name) for dto in bounded_context.handlers()
+    ]
     for name, entity in classes.items():
         for event in composition.emits_of(entity, identities):
             held(event)["recorded_by"].append(name)
-    for dto, handler in bus.handlers().items():
-        identity = registered_name(dto, bus.name)
+    for dto, handler in bounded_context.handlers().items():
+        identity = registered_name(dto, bounded_context.name)
         emitted = composition.emitted.get(identity)
         for event in (
             emitted if emitted is not None else composition.facts_of(handler).records
@@ -1054,22 +1075,24 @@ def is_generated(use_case: Mapping[str, Any]) -> bool:
     return bool(use_case.get("operation", {}).get("generated"))
 
 
-def composition_of(targets: Any) -> tuple[list[UseFramework], list[PublishesBuses]]:
+def composition_of(
+    targets: Any,
+) -> tuple[list[BoundedContext], list[PublishesBoundedContexts]]:
     """The buses and gateways `targets` names — a bus, a gateway, a registry (`.all()`), or
     any collection mixing them —, every bus a gateway was given included, each once, in order.
 
         composition_of([api, billing])   ->  ([billing, payments], [api])
     """
-    buses: dict[int, UseFramework] = {}
-    gateways: dict[int, PublishesBuses] = {}
+    bounded_contexts: dict[int, BoundedContext] = {}
+    gateways: dict[int, PublishesBoundedContexts] = {}
     waiting: list[Any] = [targets]
     while waiting:
         one = waiting.pop(0)
-        if isinstance(one, UseFramework):
-            buses.setdefault(id(one), one)
-        elif isinstance(one, PublishesBuses):
+        if isinstance(one, BoundedContext):
+            bounded_contexts.setdefault(id(one), one)
+        elif isinstance(one, PublishesBoundedContexts):
             gateways.setdefault(id(one), one)
-            waiting[:0] = list(one.buses())
+            waiting[:0] = list(one.bounded_contexts())
         elif callable(getattr(one, "all", None)):
             waiting[:0] = list(one.all())
         elif isinstance(one, Iterable) and not isinstance(one, (str, bytes, Mapping)):
@@ -1078,10 +1101,12 @@ def composition_of(targets: Any) -> tuple[list[UseFramework], list[PublishesBuse
             raise exceptions.ProgrammingError(
                 f"{one!r} is no bus, gateway, registry or collection of them"
             )
-    return list(buses.values()), list(gateways.values())
+    return list(bounded_contexts.values()), list(gateways.values())
 
 
-def _exposure(gateways: Iterable[PublishesBuses]) -> dict[str, list[dict[str, Any]]]:
+def _exposure(
+    gateways: Iterable[PublishesBoundedContexts],
+) -> dict[str, list[dict[str, Any]]]:
     """By Command identity, how a client outside reaches each use case: the gateway, and what
     its wire says (`addresses`: REST's method and path, another wire's name). A gateway that
     names no wire publishes no declared surface, and says nothing here."""
@@ -1108,19 +1133,19 @@ def _exposure(gateways: Iterable[PublishesBuses]) -> dict[str, list[dict[str, An
     }
 
 
-def integrations_of(contexts: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
+def integrations_of(facts: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
     """How the contexts meet, each edge once with the use cases that make it: a use case that
     calls another context's bus — with the messages it sends —, that reads a model bound to
     another context, or that handles an event another one records."""
     made_by: dict[tuple[str, str, str], set[str]] = {}
     received: dict[tuple[str, str, str], set[str]] = {}
-    for name, context in contexts.items():
+    for name, described in facts.items():
         others = {
             dependency: one["context"]
-            for dependency, one in context["dependencies"].items()
+            for dependency, one in described["dependencies"].items()
             if one["kind"] == DependencyKind.BOUNDED_CONTEXT
         }
-        for identity, use_case in context["use_cases"].items():
+        for identity, use_case in described["use_cases"].items():
             if is_generated(use_case):
                 continue
             for dependency in use_case["uses"]:
@@ -1135,7 +1160,7 @@ def integrations_of(contexts: Mapping[str, Mapping[str, Any]]) -> list[dict[str,
                 if model["context"] != name:
                     key = (name, model["context"], IntegrationKind.ACTIVE_RECORD)
                     made_by.setdefault(key, set()).add(identity)
-        for event in context["events"].values():
+        for event in described["events"].values():
             for handler in event["handled_by"]:
                 if handler["context"] != name:
                     key = (name, handler["context"], IntegrationKind.EVENT)
@@ -1154,34 +1179,37 @@ def integrations_of(contexts: Mapping[str, Mapping[str, Any]]) -> list[dict[str,
     return edges
 
 
-def _read_composition(buses: tuple[UseFramework, ...]) -> _Composition:
+def _read_composition(bounded_contexts: tuple[BoundedContext, ...]) -> _Composition:
     """What every context is written from: the models bound, the events handled and by whom, the
     identities each class answers, and the contexts whose use cases concern each entity."""
     handled: dict[str, list[dict[str, str]]] = {}
     identities: dict[type, list[str]] = {}
     tagged: dict[type, set[str]] = {}
-    for bus in buses:
-        for dto, handler in bus.handlers().items():
+    for bounded_context in bounded_contexts:
+        for dto, handler in bounded_context.handlers().items():
             for entity in entities_of(handler, dto):
-                tagged.setdefault(entity, set()).add(bus.name)
-            identity = registered_name(dto, bus.name)
+                tagged.setdefault(entity, set()).add(bounded_context.name)
+            identity = registered_name(dto, bounded_context.name)
             identities.setdefault(dto, []).append(identity)
             identities.setdefault(handler, []).append(identity)
             if isinstance(dto, type) and issubclass(dto, DomainEvent):
                 handled.setdefault(dto.name, []).append(
                     {
-                        "context": bus.name,
+                        "context": bounded_context.name,
                         "use_case": identity,
                         "handler": qualified_name(handler),
                     }
                 )
-    return _Composition(buses, _models_by_context(buses), handled, identities, tagged)
+    return _Composition(
+        bounded_contexts, _models_by_context(bounded_contexts), handled, identities, tagged
+    )
 
 
-def contexts_of(
-    buses: tuple[UseFramework, ...], gateways: Sequence[PublishesBuses]
+def facts_of(
+    bounded_contexts: tuple[BoundedContext, ...], gateways: Sequence[PublishesBoundedContexts]
 ) -> dict[str, dict[str, Any]]:
-    """What each bounded context of `buses` is made of, by its name, in the order given.
+    """What each bounded context of `bounded_contexts` is made of, by its name, in the order
+    given.
 
         contexts_of((billing, payments), [])
             ->  {"billing": {"use_cases": {…}, "entities": {…}, "events": {…},
@@ -1195,34 +1223,34 @@ def contexts_of(
     each —, its aggregates, the events they record, its dependencies, and the `AccessControl`
     and the `Tenancy` that guard it, when any does.
     """
-    named = Counter(bus.name for bus in buses)
+    named = Counter(bounded_context.name for bounded_context in bounded_contexts)
     repeated = sorted(name for name, count in named.items() if count > 1)
     if repeated:
         raise exceptions.ProgrammingError(
             f"two buses are named {', '.join(repeated)}: a map names each bounded context "
             "once — pass one of them"
         )
-    for bus in buses:
-        for dependency in bus.dynamic_dep_registry.values():
+    for bounded_context in bounded_contexts:
+        for dependency in bounded_context.dynamic_dep_registry.values():
             if isinstance(dependency, IRepository) and dependency.hooks is not None:
                 dependency.hooks.in_force()  # walks the hook package: what it imports counts
     exposed = _exposure(gateways)
-    composition = _read_composition(buses)
-    contexts: dict[str, dict[str, Any]] = {}
-    for bus in buses:
-        access = AccessControl.of(bus)
-        use_cases = _use_cases(bus, composition, access)
+    composition = _read_composition(bounded_contexts)
+    facts: dict[str, dict[str, Any]] = {}
+    for bounded_context in bounded_contexts:
+        access = AccessControl.of(bounded_context)
+        use_cases = _use_cases(bounded_context, composition, access)
         if gateways:
             for identity, entry in use_cases.items():
                 entry["exposed"] = exposed.get(identity, [])
-        entities, classes = _entities(bus, use_cases, composition, access)
-        tenancy = Tenancy.of(bus)
-        contexts[bus.name] = {
+        entities, classes = _entities(bounded_context, use_cases, composition, access)
+        tenancy = Tenancy.of(bounded_context)
+        facts[bounded_context.name] = {
             "use_cases": use_cases,
             "entities": entities,
-            "events": _events(bus, classes, composition),
-            "dependencies": _dependencies(bus),
+            "events": _events(bounded_context, classes, composition),
+            "dependencies": _dependencies(bounded_context),
             "guarded": access is not None,
             "tenancy": tenancy.describe().model_dump(mode="json") if tenancy else None,
         }
-    return contexts
+    return facts

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import (
     Orphans,
@@ -287,9 +287,9 @@ class CommandEditParcel(Edit[Parcel, ResponseEditParcel]):
 type Store = MemoryRepository | Repository
 
 
-def sales_desk(store: Store) -> UseFramework:
+def sales_desk(store: Store) -> BoundedContext:
     """The forms of orders and parcels over `store`, their drafts in memory."""
-    desk = UseFramework("sales_desk", log_after_execution=False)
+    desk = BoundedContext("sales_desk", log_after_execution=False)
     desk.add_dependency("repository", store)
     desk.store_context_in(InMemoryContexts())
 

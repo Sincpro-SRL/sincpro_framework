@@ -296,11 +296,11 @@ class OtlpProtocol(StrEnum):
     HTTP = "http/protobuf"
 
 
-class ContextAddress(BaseModel, frozen=True, extra="forbid"):
+class BoundedContextAddress(BaseModel, frozen=True, extra="forbid"):
     """One entry of `context_map`, as it is written: a bounded context and where it is hosted."""
 
-    context: Annotated[str, Field(min_length=1)]
-    """The name of its bus — the one given to `UseFramework("billing")`."""
+    bounded_context: Annotated[str, Field(min_length=1)]
+    """Its name — the one given to `BoundedContext("billing")`."""
     at: str
     """Its address, `grpc://billing-service:50051?timeout=5`: `remote_execution` reads it, and
     refuses one it cannot reach when the first bus is created."""
@@ -364,7 +364,8 @@ class FrameworkSettings(SincproConfig):
     REST, JSON-RPC, MCP, a queue, a hosted context and `get_async_bus()` share them, as many calls
     at once as there are threads; the next ones wait their turn (`docs/core/async.md`)."""
 
-    context_map: list[ContextAddress] = []
-    """Where bounded contexts are hosted by another service — `[{context: billing, at: grpc://…}]`."""
+    context_map: list[BoundedContextAddress] = []
+    """Where bounded contexts are hosted by another service — `[{bounded_context: billing, at:
+    grpc://…}]`."""
     context_map_override: str | None = None
     """`$ENV:SINCPRO_CONTEXT_MAP` — `billing=grpc://host:port?timeout=5,…`, winning per context."""

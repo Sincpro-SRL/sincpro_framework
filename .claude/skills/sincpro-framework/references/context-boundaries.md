@@ -40,7 +40,7 @@ dependency — never by importing its `services/` or `adapters/`:
 # infrastructure/dependencies.py of `sales`
 from my_service.domains.common import common
 
-framework.add_dependency("common", common)
+bounded_context.add_dependency("common", common)
 
 # a Feature of `sales`
 connection = self.common(CommandResolveTenant(access_token=dto.access_token), ResponseResolveTenant)

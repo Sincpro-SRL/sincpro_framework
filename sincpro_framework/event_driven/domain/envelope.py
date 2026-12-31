@@ -202,7 +202,7 @@ class Envelope(ImmutableDataTransferObject):
         type: str | None = None,
         id: str | None = None,
         subject: str | None = None,
-        context: str = "",
+        bounded_context: str = "",
     ) -> dict[str, str]:
         """The headers a producer publishes a message with — what the gateway checks
         `producers=` against (`source`) and keys the inbox by (`source` + `id`).
@@ -212,14 +212,14 @@ class Envelope(ImmutableDataTransferObject):
                      "ce_type": "billing.InvoicePaid", "ce_subject": "F-7", "ce_time": "2026-…",
                      "traceparent": "00-…", "sincpro-context": "…",
                      "sincpro-event": "billing.InvoicePaid"}
-            Envelope.headers_for(CommandPay(…), source="sales", context="billing")
+            Envelope.headers_for(CommandPay(…), source="sales", bounded_context="billing")
                 ->  {…, "ce_id": "<fresh hex>", "ce_type": "billing.CommandPay", …}
 
         1. A DomainEvent gives its own id, wire name, entity, time and chain.
-        2. A Command gives its identity in `context` — the bus that answers it — as the type
-           (`registered_name`), and a fresh id — publish the same headers
-           again when retrying, so the inbox recognises the retry — and the chain of the execution
-           sending it: caused by it, in its flow.
+        2. A Command gives its identity in `bounded_context` — the one that answers it — as the
+           type (`registered_name`), and a fresh id — publish the same headers again when
+           retrying, so the inbox recognises the retry — and the chain of the execution sending
+           it: caused by it, in its flow.
         3. Final: the running trace, the execution's context (`sincpro-context`), and the
            `sincpro-event` header for a DomainEvent, so `subscribe()` routes it as well.
         """
@@ -239,7 +239,11 @@ class Envelope(ImmutableDataTransferObject):
                 id=id or uuid4().hex,
                 source=source,
                 type=type
-                or (None if message is None else registered_name(message.__class__, context)),
+                or (
+                    None
+                    if message is None
+                    else registered_name(message.__class__, bounded_context)
+                ),
                 subject=subject,
                 correlationid=chain.get(ContextKey.CORRELATION_ID),
                 causationid=chain.get(ContextKey.CAUSATION_ID),

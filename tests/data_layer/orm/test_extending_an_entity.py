@@ -36,7 +36,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import column_property, registry
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import BoundedContext, Feature
 from sincpro_framework.data_layer.orm import TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
@@ -441,7 +441,7 @@ def distribution_world() -> tuple[Any, Any, list[Criteria], Any]:
     class ResponseSearchDeliveries(ResponsePaginatedQuery):
         deliveries: list[Delivery]
 
-    bus = UseFramework("distribution", log_after_execution=False)
+    bus = BoundedContext("distribution", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandSearchDeliveries)

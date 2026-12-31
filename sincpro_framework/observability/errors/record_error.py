@@ -48,7 +48,7 @@ def _tag_correlation(
         "service_version": identity.service_version,
         "release": identity.release if identity.artifact != UNKNOWN else "",
         "sincpro.version": identity.service_version,
-        "sincpro.context": identity.bus,
+        "sincpro.context": identity.bounded_context,
         "sincpro.use_case": use_case,
         "sincpro.outcome": outcome,
         "error.type": type(error).__name__,
@@ -136,7 +136,7 @@ def record_error(
         ):
             return
         if kind == ErrorKind.FRAMEWORK:
-            identity = framework_identity(identity.bus)
+            identity = framework_identity(identity.bounded_context)
 
         import sentry_sdk
 
@@ -155,8 +155,8 @@ def record_error(
             scope.set_tag("sincpro.layer", layer)
             if dto_name:
                 scope.set_tag("sincpro.dto", dto_name)
-            if identity.bus:
-                scope.set_tag("sincpro.instance", identity.bus)
+            if identity.bounded_context:
+                scope.set_tag("sincpro.instance", identity.bounded_context)
             if identity.artifact and identity.artifact != UNKNOWN:
                 scope.set_tag("sincpro.package", identity.artifact)
             if details:

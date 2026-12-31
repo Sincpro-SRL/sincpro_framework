@@ -3,11 +3,11 @@
     billing.serve("0.0.0.0:50051")                      # its own server: the open host and health
     open_host([billing]).mount(server)                  # or on a server of the caller's, on purpose
 
-Context: the internal door — the project's own services reaching a context that runs here. It is
-never mounted as a side effect: a public `GrpcGateway` publishes its declared surface only, and a
-deployment that wants both on one port mounts this one explicitly. The execution is the one both
-Open Hosts share (`services.hosted_execution.execute_hosted`); the wire is the caller's
-(`adapters.grpc`).
+Context: the internal door — the project's own services reaching a bounded context that runs
+here. It is never mounted as a side effect: a public `GrpcGateway` publishes its declared
+surface only, and a deployment that wants both on one port mounts this one explicitly. The
+execution is the one both Open Hosts share (`services.hosted_execution.execute_hosted`); the
+wire is the caller's (`adapters.grpc`).
 """
 
 from collections.abc import Iterator, Mapping, Sequence
@@ -23,7 +23,7 @@ from sincpro_framework.observability import process
 from sincpro_framework.plugins.auth import Credentials
 from sincpro_framework.remote_execution.adapters.grpc import (
     ACCEPTED_HEADER,
-    CONTEXT_HEADER,
+    BOUNDED_CONTEXT_HEADER,
     ERROR_DETAILS,
     ERROR_KIND,
     ERROR_MODULE,
@@ -37,11 +37,11 @@ from sincpro_framework.remote_execution.services.hosted_execution import execute
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
-def open_host_handler(contexts: "Mapping[str, UseFramework]") -> Any:
-    """`/sincpro.Contexts/Execute` for `contexts`, keyed by their names.
+def open_host_handler(bounded_contexts: "Mapping[str, BoundedContext]") -> Any:
+    """`/sincpro.Contexts/Execute` for `bounded_contexts`, keyed by their names.
 
         server.add_generic_rpc_handlers((open_host_handler({"billing": billing}),))
         <call, sp-bounded-context "billing", a CommandPay>  ->  the answer, in chunks
@@ -49,9 +49,9 @@ def open_host_handler(contexts: "Mapping[str, UseFramework]") -> Any:
 
     1. `execute`, the stream-stream method for one call:
        1.1 `sp-accepted` sent first, before the DTO is read;
-       1.2 the context, trace and credentials from the metadata; the chunks joined and run
+       1.2 the bounded context, trace and credentials from the metadata; the chunks joined and run
            (`execute_hosted`);
-       1.3 a context not hosted: aborted NOT_FOUND;
+       1.3 a bounded context not hosted: aborted NOT_FOUND;
        1.4 any other failure: its module, class and details as trailing metadata, aborted
            UNKNOWN — logged unless already reported;
        1.5 the answer in chunks.
@@ -62,9 +62,9 @@ def open_host_handler(contexts: "Mapping[str, UseFramework]") -> Any:
         """One call from a calling service, answered as a stream of chunks.
 
         1. `sp-accepted` sent first, before the DTO is read — a call lost after it may have
-           run, and the caller says so (`ContextOutcomeUnknown`).
-        2. The context from the metadata, the chunks joined into the message, the trace and
-           the credentials taken from the metadata; executed (`execute_hosted`).
+           run, and the caller says so (`BoundedContextOutcomeUnknown`).
+        2. The bounded context from the metadata, the chunks joined into the message, the trace
+           and the credentials taken from the metadata; executed (`execute_hosted`).
         3. `BoundedContextNotHosted`: aborted `NOT_FOUND`.
         4. Any other failure: logged unless already reported, its module, class and details as
            trailing metadata, aborted `UNKNOWN` — the caller raises it as itself.
@@ -72,11 +72,14 @@ def open_host_handler(contexts: "Mapping[str, UseFramework]") -> Any:
         """
         call.send_initial_metadata(((ACCEPTED_HEADER, "1"),))
         metadata = call.invocation_metadata()
-        name = next((value for key, value in metadata if key == CONTEXT_HEADER), None) or ""
+        name = (
+            next((value for key, value in metadata if key == BOUNDED_CONTEXT_HEADER), None)
+            or ""
+        )
         answer = b""
         try:
             answer = execute_hosted(
-                contexts,
+                bounded_contexts,
                 name,
                 b"".join(requests),
                 {key: value for key, value in metadata if key in TRACE_HEADERS},
@@ -103,27 +106,27 @@ def open_host_handler(contexts: "Mapping[str, UseFramework]") -> Any:
 
 
 class OpenHostDoor:
-    """The internal door for `contexts`, to mount on a gRPC server — its own, or one shared with
-    a public gateway on purpose. The contexts it hosts run in this process, whatever the context
-    map says."""
+    """The internal door for `bounded_contexts`, to mount on a gRPC server — its own, or one
+    shared with a public gateway on purpose. The bounded contexts it hosts run in this process,
+    whatever the context map says."""
 
     def __init__(
-        self, contexts: "Sequence[UseFramework] | Mapping[str, UseFramework]"
+        self, bounded_contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]"
     ) -> None:
-        """The contexts by name — as given, or each under its own name — each told to run in
-        this process (`run_here`), whatever the context map says — a service whose map names
-        itself never calls itself."""
-        self.contexts: "dict[str, UseFramework]" = (
-            dict(contexts)
-            if isinstance(contexts, Mapping)
-            else {one.name: one for one in contexts}
+        """The bounded contexts by name — as given, or each under its own name — each told to
+        run in this process (`run_here`), whatever the context map says — a service whose map
+        names itself never calls itself."""
+        self.bounded_contexts: "dict[str, BoundedContext]" = (
+            dict(bounded_contexts)
+            if isinstance(bounded_contexts, Mapping)
+            else {one.name: one for one in bounded_contexts}
         )
-        for bus in self.contexts.values():
-            bus.run_here()
+        for bounded_context in self.bounded_contexts.values():
+            bounded_context.run_here()
 
     def is_ready(self) -> bool:
-        """Whether every context it hosts is ready — what the health service answers."""
-        return all(one.is_ready for one in self.contexts.values())
+        """Whether every bounded context it hosts is ready — what the health service answers."""
+        return all(one.is_ready for one in self.bounded_contexts.values())
 
     def handlers(self, health: bool = True) -> tuple[Any, ...]:
         """`sincpro.Contexts/Execute` and, with `health`, `grpc.health.v1.Health` for it.
@@ -133,7 +136,7 @@ class OpenHostDoor:
 
         Without `grpcio-health-checking` there is no health handler to add.
         """
-        found: list[Any] = [open_host_handler(self.contexts)]
+        found: list[Any] = [open_host_handler(self.bounded_contexts)]
         probe = health_handler([SERVICE], self.is_ready) if health else None
         if probe is not None:
             found.append(probe)
@@ -151,15 +154,15 @@ class OpenHostDoor:
 
         Context: its port is its own. gRPC shares one by default (`SO_REUSEPORT`), and two hosts
         on one port would each be handed some of the connections meant for the other."""
-        for bus in self.contexts.values():
-            bus.build_root_bus()
+        for bounded_context in self.bounded_contexts.values():
+            bounded_context.build_root_bus()
         return self.mount(
             server(max_workers, options=[("grpc.so_reuseport", 0)]), health=True
         )
 
 
 def open_host(
-    contexts: "Sequence[UseFramework] | Mapping[str, UseFramework]",
+    bounded_contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]",
 ) -> OpenHostDoor:
-    """The internal door for `contexts` — see `OpenHostDoor`."""
-    return OpenHostDoor(contexts)
+    """The internal door for `bounded_contexts` — see `OpenHostDoor`."""
+    return OpenHostDoor(bounded_contexts)

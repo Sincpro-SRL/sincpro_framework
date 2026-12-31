@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.domain.bindings import (
@@ -23,7 +24,6 @@ from sincpro_framework.entrypoints.domain.bindings import (
 )
 from sincpro_framework.introspection import inspector
 from sincpro_framework.introspection.entity_tags import only_reads
-from sincpro_framework.use_bus import UseFramework
 
 TEMPLATE_FIELD = re.compile(r"\{([^{}]+)\}")
 
@@ -162,8 +162,11 @@ def stage_problems(command: type, handler: type) -> list[str]:
     return []
 
 
-def responses_of(bus: UseFramework) -> dict[type, Any]:
-    """What each handler of `bus` declares it answers, by Command — excluded and internal ones
-    included, since their declarations are validated too."""
-    described = {**inspector.features(bus), **inspector.app_services(bus)}
+def responses_of(bounded_context: BoundedContext) -> dict[type, Any]:
+    """What each handler of `bounded_context` declares it answers, by Command — excluded and
+    internal ones included, since their declarations are validated too."""
+    described = {
+        **inspector.features(bounded_context),
+        **inspector.app_services(bounded_context),
+    }
     return {metadata.dto: metadata.response for metadata in described.values()}

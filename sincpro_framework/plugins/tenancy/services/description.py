@@ -18,29 +18,30 @@ from sincpro_framework.plugins.tenancy.domain.discriminator import WhenUndeclare
 from sincpro_framework.plugins.tenancy.services.discrimination import Discriminators
 from sincpro_framework.plugins.tenancy.services.interception import UNDECLARED
 from sincpro_framework.plugins.tenancy.services.resolution import Resolution
-from sincpro_framework.plugins.tenancy.services.tenant_buses import tenant_buses
+from sincpro_framework.plugins.tenancy.services.tenancies import tenancies
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
-def decision_of(bus: "UseFramework", command: type) -> str | None:
-    """What tenancy does with `command` on `bus`, in `describe()`'s words — what a wire publishes
-    beside each operation (`x-sincpro-tenancy`); `None` when no `Tenancy` is on the bus.
+def decision_of(bounded_context: "BoundedContext", command: type) -> str | None:
+    """What tenancy does with `command` on `bounded_context`, in `describe()`'s words — what a
+    wire publishes beside each operation (`x-sincpro-tenancy`); `None` when no `Tenancy` is on
+    the bus.
 
         decision_of(billing, CommandIssueInvoice)   ->  "isolated"
         decision_of(billing, QueryHealth)           ->  "undeclared: isolated by the bus"
         decision_of(<a bus with no Tenancy>, X)     ->  None
     """
-    found = tenant_buses.get(bus)
+    found = tenancies.get(bounded_context)
     if found is None:
         return None
-    declared = TenantDeclaration.of(bus.handler_of(command))
+    declared = TenantDeclaration.of(bounded_context.handler_of(command))
     return str(declared) if declared is not None else UNDECLARED[found[1]]
 
 
 def describe(
-    buses: Sequence[tuple["UseFramework", WhenUndeclared]],
+    bounded_contexts: Sequence[tuple["BoundedContext", WhenUndeclared]],
     discriminators: Discriminators,
     resolution: Resolution,
 ) -> TenancyDescription:
@@ -56,15 +57,18 @@ def describe(
     """
     declared = discriminators.declared()
     return TenancyDescription(
-        buses={bus.name: when_undeclared for bus, when_undeclared in buses},
+        buses={
+            bounded_context.name: when_undeclared
+            for bounded_context, when_undeclared in bounded_contexts
+        },
         use_cases={
-            registered_name(command, bus.name): (
+            registered_name(command, bounded_context.name): (
                 str(found)
                 if (found := TenantDeclaration.of(handler)) is not None
                 else UNDECLARED[when_undeclared]
             )
-            for bus, when_undeclared in buses
-            for command, handler in bus.handlers().items()
+            for bounded_context, when_undeclared in bounded_contexts
+            for command, handler in bounded_context.handlers().items()
         },
         partitioned={
             aggregate.__name__: str(discriminator)
@@ -90,7 +94,7 @@ def describe(
 
 
 def find_problems(
-    buses: Sequence[tuple["UseFramework", WhenUndeclared]],
+    bounded_contexts: Sequence[tuple["BoundedContext", WhenUndeclared]],
     declared_classes: Iterable[type],
     discriminators: Discriminators,
     resolution: Resolution,
@@ -110,19 +114,19 @@ def find_problems(
     """
     problems = (
         []
-        if buses
+        if bounded_contexts
         else [
             "this Tenancy is on no bus: nothing resolves the tenant nor runs what is declared"
         ]
     )
     running: set[type] = set()
     replaced: set[str] = set()
-    for bus, _ in buses:
-        for command, handler in bus.handlers().items():
+    for bounded_context, _ in bounded_contexts:
+        for command, handler in bounded_context.handlers().items():
             running.add(handler)
-            replaced.update(bus.replaced_for(command))
+            replaced.update(bounded_context.replaced_for(command))
             declared = TenantDeclaration.of(handler)
-            name = registered_name(command, bus.name)
+            name = registered_name(command, bounded_context.name)
             if (
                 declared is not None
                 and declared.across is not None

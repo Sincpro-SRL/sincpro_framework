@@ -64,7 +64,7 @@ shape at `<pkg>.<ctx>` from the one document in `conf/`; what every context shar
 Every bounded context:
 
 ```
-<context>/
+<bounded_context>/
   __init__.py                  # bus instance, then `from . import services`
   infrastructure/              # ALWAYS
     dependencies.py            # <Ctx>DependencyContextType + register_dependencies
@@ -80,7 +80,7 @@ something to put in them. In `sincpro_mcp_odoo`, `customer_sale` has neither: qu
 lives in `domains/common/domain/quotation.py`.
 
 One bus per context; never share one. Name the bus after the context (`sales`, `cybersource`,
-`siat_soap_sdk`) or `<context>_mcp` where that is the local convention. Do not rename a live bus.
+`siat_soap_sdk`) or `<bounded_context>_mcp` where that is the local convention. Do not rename a live bus.
 
 ## Variant B — several contexts, SDK layout
 
@@ -96,8 +96,8 @@ my_sdk/
 Each full context:
 
 ```
-apps/<context>/
-  __init__.py                  # bus = config_framework("…"); then import services
+apps/<bounded_context>/
+  __init__.py                  # billing = config_framework("…"); then import services
   infrastructure/framework.py
   infrastructure/dependencies.py
   services/<group>/            # tokenization/, bnb/, ... one file per use case inside
@@ -138,8 +138,8 @@ class ApplicationService(_ApplicationService, CtxDependencyContextType):
     pass
 
 
-def config_ctx_framework(name: str) -> UseFramework[CtxDependencyContextType]:
-    instance = UseFramework[CtxDependencyContextType](name)
+def config_ctx_framework(name: str) -> BoundedContext[CtxDependencyContextType]:
+    instance = BoundedContext[CtxDependencyContextType](name)
     register_dependencies(instance)
     return instance
 
@@ -156,20 +156,20 @@ the services import: [bootstrap.md](bootstrap.md).
 
 ```
 A DTO + Feature/ApplicationService for one use case?
-  → <context>/services/<verb_noun>.py
+  → <bounded_context>/services/<verb_noun>.py
 
 Pure vocabulary (DTO shared by use cases, aggregate, value object, a Protocol the use cases
 call, enum, rule)?
-  → <context>/domain/   or  common/domain/ when 2+ contexts need it and neither owns it
+  → <bounded_context>/domain/   or  common/domain/ when 2+ contexts need it and neither owns it
 
 A Protocol only an adapter calls (what its facade holds the implementations by)?
-  → <context>/adapters/<module>/, beside the facade
+  → <bounded_context>/adapters/<module>/, beside the facade
 
 A wrapper for an external system, or a mechanism whose replacement changes results?
-  → <context>/adapters/ or  common/adapters/ when 2+ contexts need it
+  → <bounded_context>/adapters/ or  common/adapters/ when 2+ contexts need it
 
 Wiring (bus builder, dependencies, tables, logger)?
-  → <context>/infrastructure/
+  → <bounded_context>/infrastructure/
 
 A route, tool, RPC method or consumer for use cases that already exist?
   → an exposure decorator on the handler in services/ + the gateway in entrypoints/
@@ -183,5 +183,5 @@ A route, tool, RPC method or consumer for use cases that already exist?
 - `models/`, `utils/`, `helpers/`, `use_cases/`, `core/`
 - `shared/` as the kernel name of a new Python project
 - A root `services/` in a multi-context repo
-- A second dispatcher next to `@bus.feature`
-- A use case, a `UseFramework` or an exception handler inside `entrypoints/`
+- A second dispatcher next to `@billing.feature`
+- A use case, a `BoundedContext` or an exception handler inside `entrypoints/`

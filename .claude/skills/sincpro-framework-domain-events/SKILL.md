@@ -18,7 +18,7 @@ broker is down.
 
 - **Solves:** "when X happens in context A, B and C react" without A importing or calling B and C;
   an audit trail of what changed; facts that cross a process or a database.
-- **Is not:** a way to ask for work. A Command is asked of one bus directly (`bus(command)`);
+- **Is not:** a way to ask for work. A Command is asked of one bus directly (`billing(command)`);
   `Publisher.publish` takes any message, but what goes out is a fact. It is not a Command consumer
   from a broker either — that is `QueueGateway` (`sincpro-framework-entrypoints`).
 - **Do not use it** to call a use case in your own context (execute its Command), to get a value
@@ -50,7 +50,7 @@ broker is down.
 | `SyncQueue` | Runs the subscriber inside the `publish` call, same process | adapter | `sincpro_framework.event_driven.adapters.sync_queue` |
 | `BackgroundQueue` | A spawned child consumes from a `multiprocessing.Queue`; `start()`/`stop()`. That child is this queue's, not `sincpro_framework.entrypoints.Process` | adapter | `sincpro_framework.event_driven.adapters.background_queue` |
 | `Subscriber` / `AsyncSubscriber` | The buses that hear events; executes every bus whose registry knows `event.name`; `receipts=store` makes a redelivery run only the bus that failed | registry | `sincpro_framework.event_driven` |
-| `@bus.feature(SomeEvent)` | The subscription itself: an ordinary Feature registered for the event class | decorator | (`UseFramework`) |
+| `@billing.feature(SomeEvent)` | The subscription itself: an ordinary Feature registered for the event class | decorator | (`BoundedContext`) |
 | `RecordingQueue` | Test queue that records what was published (`.of(Event)`), optionally forwarding | adapter | `sincpro_framework.test_environment.unit` |
 | `FastStreamQueue` | A `Queue` that sends to Kafka/RabbitMQ/Redis/NATS — extra `[faststream]` | adapter | `sincpro_framework.event_driven.adapters.faststream` |
 | `SnsQueue` / `SqsQueue` / `EventBridgeQueue` | A `Queue` that sends to Amazon SNS, SQS or EventBridge — the envelope beside the body, filter attributes, FIFO — extra `[aws]` | adapter | `sincpro_framework.event_driven.adapters.aws` |
@@ -77,7 +77,7 @@ that travels with a message on a broker (`Envelope.headers_for`, `Envelope.of`).
 plus the broker driver, e.g. `faststream[kafka]`), the event
 tables in `data_layer/orm/` (`[sqlalchemy]`), and a Redis inbox through `data_layer.store.adapters.redis.RedisKeyValue` (`[redis]`).
 
-**Inside a consumer service** (one `UseFramework` per bounded context, created in
+**Inside a consumer service** (each bounded context is one `BoundedContext`, created in
 `infrastructure/framework.py` before `services/` is imported):
 
 ```
@@ -88,7 +88,7 @@ my_service/
       __init__.py                    # billing = config_billing_framework("billing"); from . import services
       domain/invoice.py              # aggregate: invoice.record(InvoicePosted(...))
       domain/events.py               # @dataclass(kw_only=True) class InvoicePosted(DomainEvent): name = "billing.invoice.v1.posted"
-      infrastructure/framework.py    # UseFramework("billing"); BUSES["billing"] = instance
+      infrastructure/framework.py    # BoundedContext("billing"); BUSES["billing"] = instance
       infrastructure/dependencies.py # add_dependency("publisher", PUBLISHER), Repository(..., publish_on_commit=...), the tables
       services/post_invoice.py       # Feature: save, pull_events, publish
     notifications/
@@ -132,7 +132,7 @@ forwarding=True: publish → line in memory → its thread → Queue.put, in ord
   a message still in a `Forwarding` line when the process dies is lost too. When the fact must
   survive that, store it in the event table: its row (`delivered_at` empty) says it never went out.
 - **No explicit `name`.** The wire name defaults to the class name: renaming the class silently
-  stops routing to consumers and stored rows. Set `name = "<context>.<aggregate>.v1.<verb>"`.
+  stops routing to consumers and stored rows. Set `name = "<bounded_context>.<aggregate>.v1.<verb>"`.
 - **A second base event class in a context.** One base event class and one `map_events` per
   bounded context; a second base in a context is a mistake: it makes a second table. An
   aggregate's events subclass the context's base (or an intermediate class under it).
@@ -205,7 +205,7 @@ class EmailTheCustomer(Feature):
 
 - **A subscriber is a Feature on a bus**, registered for the event class. N subscribers means N
   buses, not N handlers on one bus (one bus refuses a second Feature for the same DTO).
-  `@bus.feature([SomeCommand, SomeEvent])` only when they share one algorithm.
+  `@billing.feature([SomeCommand, SomeEvent])` only when they share one algorithm.
 - **An event has two identities; only the wire `name` travels.** Past tense, versioned in the name
   (`v1`); a breaking shape is a new class `v2`. A context that may not import the publisher's
   module declares its own class under the same `name`; prefer sharing one class.
@@ -245,7 +245,7 @@ PUBLISHED = (IssueOpened, IssueClosed)
 __all__ = ["IssueOpened", "IssueClosed", "PUBLISHED"]   # explicit: readable as a contract
 ```
 
-- **The name is the contract.** `<context>.<aggregate>.v1.<fact>` is what travels. A breaking
+- **The name is the contract.** `<bounded_context>.<aggregate>.v1.<fact>` is what travels. A breaking
   change is a **new class** (`IssueClosedV2`, `name = "….v2.closed"`), never an edit of a v1 one;
   both are exported while consumers migrate, and v1 leaves when nobody reads it.
 - **The direction never flips.** `entrypoints/` imports `domain/`, never the reverse — so the

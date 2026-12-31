@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import Column, Integer, MetaData, Numeric, String, Table
 
 from sincpro_framework.data_layer.migrations import (
-    ContextMigrations,
+    BoundedContextMigrations,
     MigrationRefused,
     Migrations,
 )
@@ -39,7 +39,7 @@ def tables(**columns: Column) -> MetaData:
 
 
 def billing(tmp_path: Path, database: Database, metadata: MetaData) -> Migrations:
-    context = ContextMigrations("billing", tmp_path / "billing")
+    context = BoundedContextMigrations("billing", tmp_path / "billing")
     context.store("main", AlembicEngine(metadata, database))
     return Migrations([context])
 

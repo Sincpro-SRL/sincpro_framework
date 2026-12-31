@@ -15,7 +15,7 @@ class ContextLevel(StrEnum):
     """The process: its defaults, its flags, what any execution of it may read."""
     BUS = "bus"
     """What a bounded context publishes for every execution of its own (`global_scope=True`) —
-    shared by its pods through its own store (`bus.store_context_in(store)`)."""
+    shared by its pods through its own store (`billing.store_context_in(store)`)."""
     ENTRYPOINT = "entrypoint"
     """What the entrance knew: who, for which tenant, in which language, from which flow."""
     APPLICATION = "application"
@@ -41,7 +41,7 @@ class EntrypointKind(StrEnum):
     """Which entrance opened a flow."""
 
     DIRECT = "direct"
-    """`bus(dto)` called by code: a script, a test, a caller with no transport."""
+    """`billing(dto)` called by code: a script, a test, a caller with no transport."""
     REST = "rest"
     RPC = "rpc"
     GRPC = "grpc"

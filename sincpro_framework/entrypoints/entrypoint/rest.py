@@ -23,6 +23,7 @@ from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.adapters.rest import exceptions
 from sincpro_framework.entrypoints.adapters.rest.wire import (
     RestWire,
@@ -37,10 +38,13 @@ from sincpro_framework.entrypoints.domain.layers import Wrapper
 from sincpro_framework.entrypoints.domain.resources import route_parts
 from sincpro_framework.entrypoints.domain.surface import Exposure, Profile, Resolved
 from sincpro_framework.entrypoints.entrypoint.client_contract import contract_of
-from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import (
+    DEFAULT_LAYERS,
+    BoundedContexts,
+    Gateway,
+)
 from sincpro_framework.entrypoints.infrastructure.changes import noticed_reads
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
-from sincpro_framework.use_bus import UseFramework
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, FastAPI
@@ -64,7 +68,7 @@ class RestGateway(Gateway):
 
     def __init__(
         self,
-        instances: Buses | None = None,
+        bounded_contexts: BoundedContexts | None = None,
         layers: Iterable[str] = DEFAULT_LAYERS,
         title: str = "sincpro",
         version: str = "1.0.0",
@@ -90,7 +94,7 @@ class RestGateway(Gateway):
             Exposure.CATALOG if self._wire.profile == Profile.RPC else Exposure.DECLARED
         )
         super().__init__(
-            instances,
+            bounded_contexts,
             layers,
             title,
             version,
@@ -106,8 +110,8 @@ class RestGateway(Gateway):
 
     def add(
         self,
-        alias: str | UseFramework,
-        framework_instance: UseFramework | None = None,
+        alias: str | BoundedContext,
+        bounded_context: BoundedContext | None = None,
         include: Iterable[type | str] | None = None,
         exclude: Iterable[type | str] | None = None,
         wrap: Mapping[type | str, Wrapper] | None = None,
@@ -120,7 +124,7 @@ class RestGateway(Gateway):
                 "RestGateway: wrap decorates the dictionary-in call this wire never makes — "
                 "the route validates the DTO once and calls the bus; use an interceptor"
             )
-        super().add(alias, framework_instance, include, exclude)
+        super().add(alias, bounded_context, include, exclude)
         return self
 
     def route(self, target: type, spec: str) -> "RestGateway":
@@ -166,7 +170,7 @@ class RestGateway(Gateway):
         ]
 
     def _surface_of(
-        self, bus: UseFramework | str | None, exclude: Iterable[type]
+        self, bounded_context: BoundedContext | str | None, exclude: Iterable[type]
     ) -> list[Resolved[RestBinding]]:
         """The validated surface narrowed to one context — the bus or its alias, every one
         when `None` — without the Commands in `exclude`."""
@@ -175,7 +179,11 @@ class RestGateway(Gateway):
             one
             for one in self.surface()
             if one.operation.command not in left_out
-            and (bus is None or one.operation.alias == bus or one.operation.bus is bus)
+            and (
+                bounded_context is None
+                or one.operation.alias == bounded_context
+                or one.operation.bounded_context is bounded_context
+            )
         ]
 
     def routers(self) -> "dict[str, APIRouter]":
@@ -183,7 +191,9 @@ class RestGateway(Gateway):
         return self.build()
 
     def router(
-        self, bus: UseFramework | str | None = None, exclude: Iterable[type] = ()
+        self,
+        bounded_context: BoundedContext | str | None = None,
+        exclude: Iterable[type] = (),
     ) -> "APIRouter":
         """The routes of one context — the bus or its alias — or of every one, with their
         prefixes; `exclude` leaves out the Commands a project answers with routes of its own.
@@ -196,32 +206,34 @@ class RestGateway(Gateway):
 
         A bus that has nothing exposed answers an empty router, not an error.
         """
-        surface = self._surface_of(bus, exclude)
+        surface = self._surface_of(bounded_context, exclude)
         if (
-            bus is not None
+            bounded_context is not None
             and not surface
             and not any(
-                alias == bus or catalog.framework_instance is bus
+                alias == bounded_context or catalog.bounded_context is bounded_context
                 for alias, catalog in self.catalogs.items()
             )
         ):
             raise exceptions.ProgrammingError(
-                f"router({bus!r}): no bus of this gateway is {bus!r}"
+                f"router({bounded_context!r}): no bus of this gateway is {bounded_context!r}"
             )
         built = self._wire.build(surface)
-        if bus is not None and len(built) == 1:
+        if bounded_context is not None and len(built) == 1:
             return next(iter(built.values()))
         return joined_router(built.values())
 
-    def operation_extra(self, bus: UseFramework, command: type) -> dict[str, Any]:
+    def operation_extra(
+        self, bounded_context: BoundedContext, command: type
+    ) -> dict[str, Any]:
         """The module's `operation_extra`, reachable from the gateway a project holds."""
-        return operation_extra(bus, command)
+        return operation_extra(bounded_context, command)
 
     def problem_responses(
-        self, bus: UseFramework, command: type
+        self, bounded_context: BoundedContext, command: type
     ) -> dict[int | str, dict[str, Any]]:
         """The module's `problem_responses`, with no declared errors."""
-        return problem_responses(bus, command)
+        return problem_responses(bounded_context, command)
 
     def app(
         self,
@@ -285,7 +297,7 @@ class RestGateway(Gateway):
                 contract_route(f"{prefix}{contract_path}", partial(contract_of, self))
             )
         noticed = noticed_reads(
-            (one.operation.bus, one.operation.command) for one in self.surface()
+            (one.operation.bounded_context, one.operation.command) for one in self.surface()
         )
         if changes_path is not None and noticed:
             from sincpro_framework.entrypoints.adapters.rest.changes import changes_route

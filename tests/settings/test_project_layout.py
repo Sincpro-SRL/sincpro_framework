@@ -66,7 +66,7 @@ settings = build_config_obj(PaymentsSettings, FILE, "payments_layout")
 """,
     "apps/__init__.py": "",
     "apps/qr/__init__.py": """
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 
 from payments_layout.settings import settings
 from payments_layout.settings.qr import QRSettings
@@ -85,7 +85,7 @@ class ResponseWhereIsLinkser(DataTransferObject):
     environment: str
 
 
-qr = UseFramework("payments-layout-qr", log_after_execution=False)
+qr = BoundedContext("payments-layout-qr", log_after_execution=False)
 qr.add_dependency("settings", settings.qr)
 
 

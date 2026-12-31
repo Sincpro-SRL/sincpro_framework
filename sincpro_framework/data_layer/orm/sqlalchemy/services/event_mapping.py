@@ -131,7 +131,7 @@ def claim(table: Table, cls: type) -> None:
         raise exceptions.ProgrammingError(
             f"{other.__name__} and {cls.__name__} are both named '{cls.name}' in the event "
             f"table {table.name}: a name is the event's identity, so each class needs its own "
-            f'— name = "<context>.<aggregate>.<event>"'
+            f'— name = "<bounded_context>.<aggregate>.<event>"'
         )
     held[cls.name] = cls
 

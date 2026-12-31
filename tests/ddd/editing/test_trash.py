@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     ArchivableMixin,
@@ -90,7 +90,7 @@ class QueryBannerEvents(DomainEvents[Banner, ResponseBannerEvents]):
 
 @dataclass
 class Site:
-    bus: UseFramework
+    bus: BoundedContext
     repository: MemoryRepository
     files_deleted: list[str]
 
@@ -110,7 +110,7 @@ class Site:
 
 @pytest.fixture
 def site() -> Site:
-    bus = UseFramework("site", log_after_execution=False)
+    bus = BoundedContext("site", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
     files_deleted: list[str] = []
@@ -257,7 +257,7 @@ class CommandPurgePosters(Purge[Poster]):
 def test_a_dry_run_names_the_entity_by_its_title_and_the_record_by_its_display_in_its_language():
     """A person reads «Se eliminará Afiche «Feria»», not a class name and an id; a screen that
     words it itself has the display in `data`."""
-    bus = UseFramework("posters", log_after_execution=False)
+    bus = BoundedContext("posters", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
     poster = Poster(caption="Feria")

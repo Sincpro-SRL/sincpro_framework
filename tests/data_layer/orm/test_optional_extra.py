@@ -50,7 +50,7 @@ import sys
 
 sys.modules["alembic"] = None
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations
 from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 
 import sincpro_framework.data_layer.orm  # the [sqlalchemy] extra never requires the [migrations] one

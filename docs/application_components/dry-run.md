@@ -63,7 +63,7 @@ sequenceDiagram
 ### The Command, and its preview
 
 ```python
-from sincpro_framework import DataTransferObject, DryRunnable, Feature, Preview, UseFramework
+from sincpro_framework import DataTransferObject, DryRunnable, Feature, Preview, BoundedContext
 
 
 class CommandCreateQuotation(DryRunnable):          # dry_run: bool = False, inherited
@@ -75,7 +75,7 @@ class ResponseQuotation(DataTransferObject):
     quotation_id: str
 
 
-sales = UseFramework("sales-dry-run-guide", log_after_execution=False)
+sales = BoundedContext("sales-dry-run-guide", log_after_execution=False)
 written: list[str] = []
 
 
@@ -166,7 +166,7 @@ class CommandSendMail(WriteCommand):
     to: str
 
 
-mailing = UseFramework("mail-dry-run-guide", log_after_execution=False)
+mailing = BoundedContext("mail-dry-run-guide", log_after_execution=False)
 sent: list[str] = []
 
 
@@ -199,7 +199,7 @@ class ResponseDeal(DataTransferObject):
     deal_id: int
 
 
-crm = UseFramework("crm-dry-run-guide", log_after_execution=False)
+crm = BoundedContext("crm-dry-run-guide", log_after_execution=False)
 crm.idempotency.declare_for(WriteCommand, expires_after=timedelta(minutes=2))
 moved: list[str] = []
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.ddd.events import DomainEvent
 
 
@@ -31,7 +31,7 @@ def test_two_classes_sharing_a_name_are_refused_naming_both():
     the second class would vanish from all of them, so it is refused."""
     CommandA = _make_command()
     CommandB = _make_command_from_a_different_place()
-    bus = UseFramework("collision-dispatch", log_after_execution=False)
+    bus = BoundedContext("collision-dispatch", log_after_execution=False)
 
     @bus.feature(CommandA)
     class FeatureA(Feature):
@@ -57,7 +57,7 @@ def test_a_feature_and_an_application_service_sharing_a_name_are_refused_too():
 
     CommandA = _make_command()
     CommandB = _make_command_from_a_different_place()
-    bus = UseFramework("collision-layers", log_after_execution=False)
+    bus = BoundedContext("collision-layers", log_after_execution=False)
 
     @bus.feature(CommandA)
     class FeatureA(Feature):
@@ -75,7 +75,7 @@ def test_a_feature_and_an_application_service_sharing_a_name_are_refused_too():
 
 
 def test_registering_the_same_class_twice_raises():
-    bus = UseFramework("real-duplicate", log_after_execution=False)
+    bus = BoundedContext("real-duplicate", log_after_execution=False)
 
     @bus.feature(_Command := _make_command())
     class FirstFeature(Feature):
@@ -92,7 +92,7 @@ def test_registering_the_same_class_twice_raises():
 
 def test_a_plain_dto_is_keyed_by_its_context_and_class_name():
     Command = _make_command()
-    bus = UseFramework("by-identity", log_after_execution=False)
+    bus = BoundedContext("by-identity", log_after_execution=False)
 
     @bus.feature(Command)
     class SomeFeature(Feature):
@@ -108,8 +108,8 @@ def test_moving_a_class_to_another_module_keeps_its_identity():
     changes what a stored workflow, a queue message or another service calls it."""
     Here, There = _make_command(), _make_command_from_a_different_place()
     There.__module__ = "somewhere.else.entirely"
-    here = UseFramework("moved", log_after_execution=False)
-    there = UseFramework("moved", log_after_execution=False)
+    here = BoundedContext("moved", log_after_execution=False)
+    there = BoundedContext("moved", log_after_execution=False)
     here.feature(Here)(type("HereFeature", (Feature,), {"execute": lambda self, dto: "here"}))
     there.feature(There)(
         type("ThereFeature", (Feature,), {"execute": lambda self, dto: "there"})
@@ -120,11 +120,11 @@ def test_moving_a_class_to_another_module_keeps_its_identity():
 
 
 def test_two_contexts_each_with_a_command_create_keep_two_identities():
-    def context(name: str) -> UseFramework:
+    def context(name: str) -> BoundedContext:
         class CommandCreate(DataTransferObject):
             title: str
 
-        bus = UseFramework(name, log_after_execution=False)
+        bus = BoundedContext(name, log_after_execution=False)
 
         @bus.feature(CommandCreate)
         class Create(Feature):
@@ -152,7 +152,7 @@ def test_a_domain_event_is_keyed_by_its_default_wire_name():
     class SomethingHappened(DomainEvent):
         pass
 
-    bus = UseFramework("default-wire-name", log_after_execution=False)
+    bus = BoundedContext("default-wire-name", log_after_execution=False)
 
     @bus.feature(SomethingHappened)
     class SomeFeature(Feature):
@@ -167,7 +167,7 @@ def test_a_domain_event_with_an_explicit_wire_name_is_keyed_by_it():
     class RunAdvanced(DomainEvent):
         name = "sincpro.execution.v1.run_advanced"
 
-    bus = UseFramework("explicit-wire-name", log_after_execution=False)
+    bus = BoundedContext("explicit-wire-name", log_after_execution=False)
 
     @bus.feature(RunAdvanced)
     class SomeFeature(Feature):
@@ -187,7 +187,7 @@ def test_two_domain_events_sharing_an_explicit_wire_name_raise():
     class SecondEvent(DomainEvent):
         name = "sincpro.v1.collides"
 
-    bus = UseFramework("wire-name-collision", log_after_execution=False)
+    bus = BoundedContext("wire-name-collision", log_after_execution=False)
 
     @bus.feature(FirstEvent)
     class FirstFeature(Feature):
@@ -204,7 +204,7 @@ def test_two_domain_events_sharing_an_explicit_wire_name_raise():
 
 def test_dto_registry_is_a_live_property_that_builds_nothing():
     Command = _make_command()
-    bus = UseFramework("lazy-property", log_after_execution=False)
+    bus = BoundedContext("lazy-property", log_after_execution=False)
     assert bus.was_initialized is False
 
     @bus.feature(Command)
@@ -221,7 +221,7 @@ def test_map_to_dto_or_event_rebuilds_a_plain_dto_from_json_text():
     class CommandGreet(DataTransferObject):
         name: str
 
-    bus = UseFramework("map-dto-json", log_after_execution=False)
+    bus = BoundedContext("map-dto-json", log_after_execution=False)
 
     @bus.feature(CommandGreet)
     class GreetFeature(Feature):
@@ -238,7 +238,7 @@ def test_map_to_dto_or_event_rebuilds_a_plain_dto_from_a_dict():
     class CommandGreet(DataTransferObject):
         name: str
 
-    bus = UseFramework("map-dto-dict", log_after_execution=False)
+    bus = BoundedContext("map-dto-dict", log_after_execution=False)
 
     @bus.feature(CommandGreet)
     class GreetFeature(Feature):
@@ -255,7 +255,7 @@ def test_map_to_dto_or_event_rebuilds_a_domain_event_by_its_wire_name():
     class TicketClosed(DomainEvent):
         reason: str
 
-    bus = UseFramework("map-event", log_after_execution=False)
+    bus = BoundedContext("map-event", log_after_execution=False)
 
     @bus.feature(TicketClosed)
     class CloseFeature(Feature):
@@ -270,7 +270,7 @@ def test_map_to_dto_or_event_rebuilds_a_domain_event_by_its_wire_name():
 
 
 def test_map_to_dto_or_event_raises_for_a_name_nobody_registered():
-    bus = UseFramework("map-unknown", log_after_execution=False)
+    bus = BoundedContext("map-unknown", log_after_execution=False)
 
     with pytest.raises(exceptions.UnknownDTOToExecute):
         bus.map_to_dto_or_event("NobodyKnowsThis", "{}")

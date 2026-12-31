@@ -212,7 +212,7 @@ def _first_binding_lines(module: _Module) -> dict[str, int]:
     """The line each name is first bound on at load time — by assignment, ``def``, ``class``
     or import; what ``is_bootstrap`` compares with the line of the import that loops back.
 
-        bus = UseFramework("sales")    # line 3
+        bus = BoundedContext("sales")    # line 3
         from . import services         # line 5
         _first_binding_lines(init)   ->  {..., "bus": 3, "services": 5}
     """
@@ -247,8 +247,8 @@ def _bus_bypasses(module: _Module) -> set[str]:
     """The names of a service module another module may not take — they skip the bus.
 
     Context: names in a service module that run a use case without its bus — a class
-    registered with ``@<bus>.feature`` / ``@<bus>.app_service``, and any module-level
-    function. DTOs and constants are free, whatever they are called."""
+    registered with ``@<bounded context>.feature`` / ``@<bounded context>.app_service``, and any
+    module-level function. DTOs and constants are free, whatever they are called."""
     names: set[str] = set()
     for node in module.tree.body:
         match node:

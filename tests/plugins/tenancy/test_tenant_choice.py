@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import ContextKey, EntrypointKind
 from sincpro_framework.entrypoints import Profile, RestGateway
 from sincpro_framework.exceptions import ProgrammingError
@@ -112,7 +112,7 @@ class Shop:
         self.tenancy = Tenancy(
             memberships=self.memberships, identifiers=[ByHeader(HEADER)], **tenancy
         )
-        self.bus = UseFramework("shop", log_after_execution=False)
+        self.bus = BoundedContext("shop", log_after_execution=False)
         self.auth.on(self.bus)
         self.tenancy.on(self.bus)
         bus, auth, choice = self.bus, self.auth, self.tenancy
@@ -370,7 +370,7 @@ def test_a_project_judges_tenant_and_permission_with_an_adapter_of_its_own() -> 
             if company not in self.of.get(subject, set()):
                 raise PermissionDenied(subject, company)
 
-    bus = UseFramework("own", log_after_execution=False)
+    bus = BoundedContext("own", log_after_execution=False)
     bus.add_dependency("companies", Companies({"user:ana": {"globex"}}))
     AccessControl().on(bus)
 
@@ -409,7 +409,7 @@ def test_a_project_without_tenancy_says_how_the_tenant_is_selected() -> None:
     auth = AccessControl[ShopPermission](
         providers=[JwtProvider.for_token_issuer(issuer, resolvers=[PaysInGlobex()])]
     )
-    bus = UseFramework("own-selection", log_after_execution=False)
+    bus = BoundedContext("own-selection", log_after_execution=False)
     auth.on(bus)
     select_tenants(bus, ByCompanyHeader())
 

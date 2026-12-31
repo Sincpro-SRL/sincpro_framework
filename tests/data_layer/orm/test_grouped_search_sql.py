@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.ddd import (
@@ -55,7 +55,7 @@ def test_a_grouped_search_on_sql_answers_its_groups_and_the_first_records_of_eac
     repository.save(
         [Due(state="paid", amount=n) for n in range(3)] + [Due(state="due", amount=9)]
     )
-    bus = UseFramework("gs-dues", log_after_execution=False)
+    bus = BoundedContext("gs-dues", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(QueryListDues)

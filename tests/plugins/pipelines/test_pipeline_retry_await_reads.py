@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.ddd.reads.reads import named_in_type
@@ -63,12 +63,12 @@ class QueryIssueRuns(FindRuns[CommandRunIssue]): ...
 
 def forge(
     fails: list[Exception] | None = None, retry: Retry | None = None
-) -> tuple[UseFramework, list[str]]:
+) -> tuple[BoundedContext, list[str]]:
     """A bus whose pipeline refines, waits for an approval, then implements — the refine step
     raising what `fails` holds, one per attempt."""
     did: list[str] = []
     pending = list(fails or [])
-    bus = UseFramework("forge-pipelines", log_after_execution=False)
+    bus = BoundedContext("forge-pipelines", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
 
     @bus.feature(CommandRefine)
@@ -268,7 +268,7 @@ def test_a_run_read_bound_as_get_answers_the_run_read_from_the_url():
 
     from sincpro_framework.entrypoints import RestGateway, rest
 
-    bus = UseFramework("notes-pipelines", log_after_execution=False)
+    bus = BoundedContext("notes-pipelines", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
 
     @bus.feature(CommandWriteNote)
@@ -302,7 +302,7 @@ def test_a_read_that_names_no_pipeline_says_how():
 
 
 def test_an_await_its_input_cannot_answer_is_a_programming_error():
-    bus = UseFramework("forge-await-wrong", log_after_execution=False)
+    bus = BoundedContext("forge-await-wrong", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
 
     class CommandRun(DataTransferObject):

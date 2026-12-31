@@ -217,7 +217,7 @@ assert Unauthenticated.from_error_body({"kind": "permission_denied", "detail": "
 ### Step-up: how strongly, how recently — RFC 9470
 
 ```python
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.plugins.auth import AccessControl, Assurance, Identity, security
 
 
@@ -230,7 +230,7 @@ class PaymentAnswer(DataTransferObject):
 
 
 payments_auth = AccessControl[BillingPermission](providers=[provider])
-payments = UseFramework("payments-step-up", log_after_execution=False)
+payments = BoundedContext("payments-step-up", log_after_execution=False)
 
 
 @payments.feature(CommandApprovePayment)

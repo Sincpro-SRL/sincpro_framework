@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import (
     Context,
     ContextLevel,
@@ -39,8 +39,8 @@ class CommandRead(DataTransferObject):
     pass
 
 
-def _sales(seen: list[Context]) -> UseFramework:
-    sales = UseFramework("context-tree-sales", log_after_execution=False)
+def _sales(seen: list[Context]) -> BoundedContext:
+    sales = BoundedContext("context-tree-sales", log_after_execution=False)
 
     @sales.feature(CommandCheck)
     class Check(Feature):
@@ -161,7 +161,7 @@ def test_a_cron_and_a_worker_open_their_flow_with_a_kind():
 
 def test_set_reaches_what_the_node_runs_never_its_caller_or_siblings():
     seen: list[Context] = []
-    sales = UseFramework("context-tree-set", log_after_execution=False)
+    sales = BoundedContext("context-tree-set", log_after_execution=False)
 
     @sales.feature(CommandWrite)
     class Write(Feature):
@@ -190,7 +190,7 @@ def test_set_reaches_what_the_node_runs_never_its_caller_or_siblings():
 
 def test_a_mapping_write_reaches_the_whole_call_as_it_always_did():
     seen: list[Context] = []
-    sales = UseFramework("context-tree-mapping", log_after_execution=False)
+    sales = BoundedContext("context-tree-mapping", log_after_execution=False)
 
     @sales.feature(CommandWrite)
     class Write(Feature):
@@ -227,7 +227,7 @@ def test_a_scope_takes_away_what_it_inherited():
 
 
 def test_what_a_bus_answers_from_outside_is_read_only():
-    sales = UseFramework("context-tree-readonly", log_after_execution=False)
+    sales = BoundedContext("context-tree-readonly", log_after_execution=False)
     with sales.context({"tenant_id": "acme"}):
         found = sales.current_context()
         assert found["tenant_id"] == "acme" and isinstance(found, dict)
@@ -252,7 +252,7 @@ class Invoice(Entity):
 
 def test_a_hook_runs_in_a_node_of_its_own():
     seen: list[Context] = []
-    billing = UseFramework("context-tree-billing", log_after_execution=False)
+    billing = BoundedContext("context-tree-billing", log_after_execution=False)
     billing_hooks = Hooks(None).inject(billing)
 
     @billing_hooks.on(Invoice)
@@ -294,7 +294,7 @@ def test_a_reading_hook_runs_in_a_node_of_its_own_that_never_leaves_this_process
     seen: list[Context] = []
     sent: list[dict[str, str]] = []
     store = SavedKeys()
-    billing = UseFramework("context-tree-reading", log_after_execution=False)
+    billing = BoundedContext("context-tree-reading", log_after_execution=False)
     billing.store_context_in(store)
     billing_hooks = Hooks(None).inject(billing)
 
@@ -341,7 +341,7 @@ def _flow_of(mode: str) -> list[tuple[str, str]]:
     from sincpro_framework.context.services.executions import current_execution
     from sincpro_framework.observability.correlation import execution_context
 
-    bus = UseFramework(f"context-flow-{mode}", log_after_execution=False)
+    bus = BoundedContext(f"context-flow-{mode}", log_after_execution=False)
     seen: list[tuple[str, str]] = []
 
     @bus.feature(CommandCheck)
@@ -382,7 +382,7 @@ def test_a_scope_names_the_flow_for_its_block_only():
 
 def test_a_block_can_run_with_only_what_a_parent_level_says():
     seen: list[Context] = []
-    bus = UseFramework("context-parent-scope", log_after_execution=False)
+    bus = BoundedContext("context-parent-scope", log_after_execution=False)
 
     @bus.feature(CommandCheck)
     class Check(Feature):

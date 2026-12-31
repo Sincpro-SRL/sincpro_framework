@@ -9,7 +9,7 @@ the component itself (levels, providers, schemas, stores, propagation) is the
 ```python
 from sincpro_framework.context import use_context
 
-app = UseFramework("my-service")
+app = BoundedContext("my-service")
 
 with app.context({"correlation_id": "123", "user_id": "admin", "tenant_id": "acme"}):
     result = app(some_dto)
@@ -29,8 +29,8 @@ class MyFeature(Feature):
   execution (`self.common(...)`, a subscriber reached through a `SyncQueue`) or inside another bus's
   `with` block runs under the caller's context, adds its own (its keys win), and nothing it adds
   flows back.
-- **Read from anywhere:** `use_context()`, `self.context` and `bus.current_context()` are the same
-  object, a `dict`; `bus.current_context()` is read-only. A callable stored at wiring time answers
+- **Read from anywhere:** `use_context()`, `self.context` and `billing.current_context()` are the same
+  object, a `dict`; `billing.current_context()` is read-only. A callable stored at wiring time answers
   correctly for every later request (`AuditedMixin` stamping `created_by` reads it this way).
 - **Two writes from a handler.** `self.context["key"] = value` lands on the scope of the call:
   siblings see it, it stays for the rest of the enclosing `with` block and goes on the signals
@@ -39,7 +39,7 @@ class MyFeature(Feature):
 - **Standard keys:** `user_id`, `tenant_id`, `tenant_ids`. Signals use their own names (`tenant`,
   `user_id`).
 - **On every signal.** Each context key goes on the bus's log lines, spans and error events.
-  `UseFramework(name, hide_in_logs=["TOKEN"])` excludes a key from all of them; `metric_labels=[...]`
+  `BoundedContext(name, hide_in_logs=["TOKEN"])` excludes a key from all of them; `metric_labels=[...]`
   puts a key on metric series.
 - **Typed.** `class MyFeature(Feature[Command, Response, MyContext])` with
   `class MyContext(TypedDict, total=False)` types `self.context` for the IDE.
@@ -47,7 +47,7 @@ class MyFeature(Feature):
 ## Threads and async
 
 **Current limitation:** a handler's `self.context["key"] = value` without an enclosing `with`
-block, run through `get_async_bus()`, survives into later async calls. Open a `bus.context(...)`
+block, run through `get_async_bus()`, survives into later async calls. Open a `billing.context(...)`
 around async fan-out. A secret goes in as `Secret(value)` (masked on every signal, never travels).
 
 A bare `ThreadPoolExecutor.submit`, `loop.run_in_executor` or `threading.Thread` hands a worker
@@ -70,7 +70,7 @@ existing_pool.submit(in_context(refresh), arg)
   caller's context. Get it **once** and await it from many tasks.
 
 ```python
-async_bus = framework.get_async_bus()
+async_bus = bounded_context.get_async_bus()
 async with asyncio.TaskGroup() as group:
     tasks = [group.create_task(async_bus(dto)) for dto in (dto_a, dto_b)]
 ```

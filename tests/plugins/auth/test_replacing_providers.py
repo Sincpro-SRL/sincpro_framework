@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.exceptions import ServiceUnavailableError
 from sincpro_framework.plugins.auth import (
     AccessControl,
@@ -58,11 +58,11 @@ def bearer(token: str) -> Credentials:
     return Credentials(transport="http", headers={"authorization": f"Bearer {token}"})
 
 
-def guarded() -> tuple[UseFramework, AccessControl[LedgerPermission]]:
+def guarded() -> tuple[BoundedContext, AccessControl[LedgerPermission]]:
     """A ledger guarded in production by the real registry, which knows only `prod-token`."""
     production = {"prod-token": Identity.user("ana", permissions=[LedgerPermission.POST])}
     auth = AccessControl[LedgerPermission](providers=[RegistryProvider(production)])
-    ledger = UseFramework("ledger-replacing", log_after_execution=False)
+    ledger = BoundedContext("ledger-replacing", log_after_execution=False)
 
     @ledger.feature(CommandPostEntry)
     @auth.requires(LedgerPermission.POST)
@@ -134,7 +134,7 @@ def test_a_fresh_bus_made_of_the_test_bus_keeps_the_replacement():
 
 def test_replacing_on_a_bus_nobody_guards_guards_it_and_says_so():
     _, auth = guarded()
-    other = UseFramework("ledger-unguarded", log_after_execution=False)
+    other = BoundedContext("ledger-unguarded", log_after_execution=False)
 
     @other.feature(CommandPostEntry)
     @auth.requires(LedgerPermission.POST)

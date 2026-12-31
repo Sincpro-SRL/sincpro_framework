@@ -108,8 +108,8 @@ class DryRunnable(DataTransferObject):
     """A Command that may be run dry: `dry_run=True` answers what it would do, and does nothing.
 
         class CommandCreateQuotation(DryRunnable): ...       dry_run: bool = False, inherited
-        bus(CommandCreateQuotation(..., dry_run=True))     ->  the handler's preview: Preview
-        bus(CommandCreateQuotation(...))                   ->  the handler's execute
+        billing(CommandCreateQuotation(..., dry_run=True))     ->  the handler's preview: Preview
+        billing(CommandCreateQuotation(...))                   ->  the handler's execute
 
     The bus runs a dry run as any call — its context, its guards, its interceptors, its span —
     and answers it with the handler's `preview(dto)`, so `execute` never sees one; a handler with
@@ -131,10 +131,10 @@ class Preview(DataTransferObject):
 
 
 class Bus(ABC):
-    """What every bus is: something that executes a DTO — the `UseFramework`, the
+    """What every bus is: something that executes a DTO — the `BoundedContext`, the
     `FrameworkBus`, a layer bus, the `feature_bus` an ApplicationService holds. A thread pool of
     the project's is handed its `execute` with `in_context` (`sincpro_framework.context`); async
-    code reaches the bus a project holds through its `get_async_bus()` (`UseFramework`)."""
+    code reaches the bus a project holds through its `get_async_bus()` (`BoundedContext`)."""
 
     log_after_execution: bool = True
 
@@ -203,7 +203,7 @@ class Feature(ContextConsumer, ABC, Generic[TypeDTO, TypeDTOResponse, ContextT])
     Features automatically receive injected dependencies as attributes through the framework's
     dependency injection system. These dependencies can be accessed via self.dependency_name.
 
-    One instance is built per generation of its UseFramework and serves every execution, on
+    One instance is built per generation of its BoundedContext and serves every execution, on
     every thread: hold request data in local variables, never on ``self``. ``self.context`` is
     per execution.
 

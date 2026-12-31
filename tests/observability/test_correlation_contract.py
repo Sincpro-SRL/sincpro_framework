@@ -14,7 +14,7 @@ panel, and a `trace_id` open the span, its log lines and its GlitchTip issue.
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.observability.domain import installed_version, resolve_identity
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
@@ -33,8 +33,8 @@ class GatewayDown(Exception):
     pass
 
 
-def _billing() -> UseFramework:
-    framework = UseFramework("billing", log_after_execution=False)
+def _billing() -> BoundedContext:
+    framework = BoundedContext("billing", log_after_execution=False)
     # The test module is not an installed distribution: APP_RELEASE names the service.
     framework.observability._module_name = "not_a_distribution"
 
@@ -109,7 +109,7 @@ def test_a_successful_run_is_ok_on_its_span_and_its_lines_name_where_they_ran(
     monkeypatch, otel_setup
 ):
     monkeypatch.setattr(framework_settings, "app_release", RELEASE)
-    framework = UseFramework("billing", log_after_execution=True)
+    framework = BoundedContext("billing", log_after_execution=True)
     framework.observability._module_name = "not_a_distribution"
 
     @framework.feature(CommandCharge)
@@ -141,4 +141,4 @@ def test_an_sdk_inside_odoo_keeps_its_own_name_and_version(monkeypatch):
 
     assert identity.service_name == "sincpro-log"
     assert identity.service_version == installed_version("sincpro-log")
-    assert identity.bus == "siat-soap-sdk"
+    assert identity.bounded_context == "siat-soap-sdk"

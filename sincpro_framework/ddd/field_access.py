@@ -14,7 +14,7 @@ execution (`FieldAccess.applied`) — auth applies one per call, for the identit
             return frozenset({"margin"}) if aggregate is Invoice else frozenset()
 
     with FieldAccess.applied(NoMargins()):
-        bus(QueryGetInvoice(id=…))       ->  the invoice, no margin
+        billing(QueryGetInvoice(id=…))       ->  the invoice, no margin
 
 Context: it knows nothing of identities nor of permissions — whoever applies it does. It judges
 the caller's input (`readable_criteria`, `apply_values`) and the answers, never what the code

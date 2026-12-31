@@ -408,10 +408,10 @@ class Idempotency:
         return command
 
     def _identity(
-        self, dto: Any, bus: str, context: Any, vary_by: Sequence[str]
+        self, dto: Any, bounded_context: str, context: Any, vary_by: Sequence[str]
     ) -> tuple[Any, Any]:
-        """What a declared run of `dto` on `bus`, under `context`, is keyed by: its key, and the
-        payload `KeyReused` compares.
+        """What a declared run of `dto` on `bounded_context`, under `context`, is keyed by: its
+        key, and the payload `KeyReused` compares.
 
         1. The `vary_by` values the context says.
         2. The Command's identity on the bus (`registered_name`), its request key
@@ -419,13 +419,13 @@ class Idempotency:
         Final: `((command, request, owner), (dto, vary))`.
         """
         vary = {one: context.get(one) for one in vary_by}
-        command = registered_name(type(dto), bus)
+        command = registered_name(type(dto), bounded_context)
         request = self.request_key_of(dto, context.get(IDEMPOTENCY_KEY))
         owner = Owner.of(context, (*Owner.BY_TENANT_AND_USER, *vary_by))
         return (command, request, owner), (dto, vary)
 
     def completed(
-        self, dto: Any, bus: str | None = None, vary_by: str | Sequence[str] = ()
+        self, dto: Any, bounded_context: str | None = None, vary_by: str | Sequence[str] = ()
     ) -> bool:
         """Whether running `dto` now would replay an answer instead of writing — a run of the
         same request, by the same owner and with the same payload, completed and not expired.
@@ -434,15 +434,15 @@ class Idempotency:
                 ->  False      never run: confirming writes
                 ->  True       ran: confirming again replays, nothing is written
 
-        `bus` is the bounded context the use case runs on — the one in play when unsaid;
-        `vary_by` the same keys the use case declared. Read from the context of the call, as
-        the run itself would be: ask it inside the scope the run will open with."""
+        `bounded_context` is the bounded context the use case runs on — the one in play when
+        unsaid; `vary_by` the same keys the use case declared. Read from the context of the
+        call, as the run itself would be: ask it inside the scope the run will open with."""
         context = use_context()
-        if bus is None:
+        if bounded_context is None:
             running = context_executions.current()
-            bus = running.bus if running is not None else ""
+            bounded_context = running.bounded_context if running is not None else ""
         varied = (vary_by,) if isinstance(vary_by, str) else tuple(vary_by)
-        key, payload = self._identity(dto, bus, context, varied)
+        key, payload = self._identity(dto, bounded_context, context, varied)
         held = self.records.read(self._key(key))
         return (
             held is not None
@@ -502,7 +502,7 @@ class Idempotency:
                 raise exceptions.ProgrammingError(
                     f"{cls.__name__}.execute is async: once() runs synchronous use cases — "
                     "declare it def execute, and reach it from async code with "
-                    "bus.get_async_bus()"
+                    "bounded_context.get_async_bus()"
                 )
             codecs: list[Codec[Any]] = []
 
@@ -522,8 +522,8 @@ class Idempotency:
                     codecs.append(JsonCodec(_response_of(cls, original)))
                 context = handler.context or {}
                 running = context_executions.current()
-                bus = running.bus if running is not None else ""
-                key, payload = self._identity(dto, bus, context, policy.vary_by)
+                bounded_context = running.bounded_context if running is not None else ""
+                key, payload = self._identity(dto, bounded_context, context, policy.vary_by)
                 return self.run(
                     key, lambda: original(handler, dto), policy, codecs[0], payload=payload
                 )

@@ -82,7 +82,7 @@ flowchart LR
 from collections.abc import Mapping
 from typing import Any
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
@@ -146,7 +146,7 @@ auth = AccessControl[BillingPermission](providers=[keys])
 ### Declaring what a use case requires
 
 ```python
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 class CommandIssueInvoice(DataTransferObject):
@@ -264,7 +264,7 @@ class Done(DataTransferObject):
     by: str
 
 
-ledger = UseFramework("ledger", log_after_execution=False)
+ledger = BoundedContext("ledger", log_after_execution=False)
 ledger_auth = AccessControl[LedgerPermission]()
 suspended_tenants = {"pe"}
 own_entry = ledger_auth.rule("its own entry", lambda call: call.dto.owner == call.identity.subject)
@@ -329,7 +329,7 @@ class CommandRegisterPayment(DataTransferObject):
 
 
 finance_auth = AccessControl[FinancePermission]()
-finance = UseFramework("finance-asking", log_after_execution=False)
+finance = BoundedContext("finance-asking", log_after_execution=False)
 
 
 @finance.feature(CommandRegisterPayment)
@@ -350,7 +350,7 @@ cashier = Identity.user("ana", permissions=[FinancePermission.RECEIVE])
 assert finance_auth.may_run(finance, CommandRegisterPayment, cashier)        # one among them
 outbound = CommandRegisterPayment(direction=Direction.OUTBOUND)
 assert not finance_auth.may_run(finance, CommandRegisterPayment, cashier, dto=outbound)
-assert finance_auth.requirements_of(CommandRegisterPayment, bus=finance) is not None
+assert finance_auth.requirements_of(CommandRegisterPayment, bounded_context=finance) is not None
 ```
 
 ### Open, skipping, disabled, the system
@@ -416,7 +416,7 @@ bot_key = api_keys.issue(
     ApiKey(subject="apikey:ops-bot", permissions=frozenset({BillingPermission.ISSUE_INVOICE}))
 )
 
-gated = UseFramework("billing-gated", log_after_execution=False)
+gated = BoundedContext("billing-gated", log_after_execution=False)
 gated_auth = AccessControl[BillingPermission](
     providers=[ApiKeyProvider(api_keys), ServiceTokenProvider("billing", {"2026-09": "shared"})]
 )
@@ -444,7 +444,7 @@ class CommandRefund(DataTransferObject):
     total: int
 
 
-payments = UseFramework("payments", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
 payments_auth = AccessControl[BillingPermission](
     policies=InMemoryAccessPolicies(),            # True: on the context's store (Redis)
 )
@@ -483,7 +483,7 @@ from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 audit_trail: list[AuthEvent] = []
-audit = UseFramework("audit", log_after_execution=False)
+audit = BoundedContext("audit", log_after_execution=False)
 
 
 @audit.feature([AccessRefused])
@@ -492,7 +492,7 @@ class StoreInTrail(Feature):
         audit_trail.append(dto)  # a project's audit context saves it in its event table
 
 
-audited = UseFramework("billing-audited", log_after_execution=False)
+audited = BoundedContext("billing-audited", log_after_execution=False)
 audited_auth = AccessControl[BillingPermission](publisher=Publisher(SyncQueue(Subscriber(audit))))
 audited.feature(CommandIssueInvoice)(
     audited_auth.requires(BillingPermission.ISSUE_INVOICE)(IssueInvoice)
@@ -583,7 +583,7 @@ assert auth.verify() == []
 |---|---|
 | `with security.as_identity(identity)` | A test, and code that already knows who it is |
 | `with security.as_system("why")` | A cron, a migration. Everything is allowed, and the reason stays in the log |
-| `with security.authenticated_as(bus, credentials)` | What each gateway does with what arrived |
+| `with security.authenticated_as(billing, credentials)` | What each gateway does with what arrived |
 
 ### `AccessControl`
 
@@ -593,9 +593,9 @@ assert auth.verify() == []
 | `enabled=False` | Nothing is checked |
 | `publisher` | Is told what was refused, and each change of who may do what |
 | `policies=True` | An administrator may ask for more of a use case, with `.policies.require(…)`. Never for less |
-| `.on(bus)`, `.on(hooks)` | What it guards |
+| `.on(billing)`, `.on(hooks)` | What it guards |
 | `.record_rule(…)`, `.field_rule(…)` | Which rows and which fields each one sees and changes: [row and field access](../../core/persistence/access.md) |
-| `.may_run(bus, command, identity)`, `.refusal_of(…)` | Whether somebody may, and why not, with nothing run |
+| `.may_run(billing, command, identity)`, `.refusal_of(…)` | Whether somebody may, and why not, with nothing run |
 | `.describe()`, `.verify()` | Everything that is declared, and what would not work as it is |
 
 ### `AuthProvider`: a provider of the project

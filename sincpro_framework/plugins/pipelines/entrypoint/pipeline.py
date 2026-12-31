@@ -77,9 +77,9 @@ class Pipeline(PipelineDeclaration, BringsInterceptors):
     that runs them.
 
     Write `class RunNightly(Pipeline, ApplicationService)` — the pipeline first, so its `execute`
-    is the one that runs — and register it with `@bus.app_service(CommandRunNightly)` as any other.
-    What it declares (`steps`, `by`, `always`, `resume`, `owned_by`, `records`, `retry`, `lease`)
-    is `PipelineDeclaration`'s.
+    is the one that runs — and register it with `@billing.app_service(CommandRunNightly)` as any
+    other. What it declares (`steps`, `by`, `always`, `resume`, `owned_by`, `records`, `retry`,
+    `lease`) is `PipelineDeclaration`'s.
     """
 
     if TYPE_CHECKING:
@@ -87,14 +87,14 @@ class Pipeline(PipelineDeclaration, BringsInterceptors):
 
     @classmethod
     def interceptors_of(
-        cls, command: type, answered: Collection[type], bus: str
+        cls, command: type, answered: Collection[type], bounded_context: str
     ) -> list[InterceptorRegistration]:
         """What saves how far each run got, around its Command and the steps the bus answers — none when
         `records` is off. What its recipes ask and the bus would miss is said in the logs, never
         refused."""
         if not cls.records:
             return []
-        for problem in cls.problems(command, answered, bus):
+        for problem in cls.problems(command, answered, bounded_context):
             logger.warning(problem)
         wraps = cls.recorded(command, answered)
         return [InterceptorRegistration(PipelineRecorder(cls, command), wraps)]
@@ -133,7 +133,9 @@ class Pipeline(PipelineDeclaration, BringsInterceptors):
         else:
             execution = context_executions.current()
             run = PipelineRun(
-                pipeline=registered_name(type(dto), execution.bus if execution else ""),
+                pipeline=registered_name(
+                    type(dto), execution.bounded_context if execution else ""
+                ),
                 run_id=str(getattr(dto, "run_id", "")),
                 started_at=datetime.now(UTC),
             )

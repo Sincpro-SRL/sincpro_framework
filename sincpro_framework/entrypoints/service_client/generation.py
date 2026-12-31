@@ -118,7 +118,7 @@ def client_source(contract: Mapping[str, Any]) -> str:
             f"this is no client contract this framework reads: its format is "
             f"{contract.get('format')!r}, not {FORMAT!r}"
         )
-    context, alias = contract["bounded_context"], contract["alias"]
+    bounded_context, alias = contract["bounded_context"], contract["alias"]
     bindings = contract["bindings"].get("rest", {})
     if not bindings:
         raise exceptions.ProgrammingError(
@@ -127,7 +127,9 @@ def client_source(contract: Mapping[str, Any]) -> str:
         )
     types = ContractTypes(contract)
     client = types.names.claim(f"{class_name(alias.replace('-', '_'))}Client")
-    commands = {identity: class_name(local_name(identity, context)) for identity in bindings}
+    commands = {
+        identity: class_name(local_name(identity, bounded_context)) for identity in bindings
+    }
     for name in commands.values():
         types.reserve(name)
     definitions = {**contract.get("$defs", {}), **contract.get("models", {})}
@@ -151,7 +153,7 @@ def client_source(contract: Mapping[str, Any]) -> str:
         [
             *types.source(),
             f"class {client}(ServiceClient):",
-            f'    """{context}, as its REST gateway publishes it."""',
+            f'    """{bounded_context}, as its REST gateway publishes it."""',
             "",
             f"    contract_version = {contract['version']!r}",
             "",
@@ -161,7 +163,7 @@ def client_source(contract: Mapping[str, Any]) -> str:
     typing = [name for name in ("Any", "Literal") if name in body]
     pydantic = [name for name in ("ConfigDict", "Field") if f"{name}(" in body]
     header = [
-        f'"""The client of {context}, generated from its contract '
+        f'"""The client of {bounded_context}, generated from its contract '
         f"({contract['version'][:12]}) by",
         "`python -m sincpro_framework.entrypoints.service_client`: never edited, written again whole.",
         *(["", f"Not on REST, so not here: {', '.join(elsewhere)}."] if elsewhere else []),

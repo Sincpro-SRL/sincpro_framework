@@ -38,7 +38,9 @@ from sincpro_framework.test_environment.infrastructure.http_server import Thread
 from sincpro_framework.test_environment.services.application_clock import ApplicationClock
 
 if TYPE_CHECKING:
-    from sincpro_framework.test_environment.services.published_context import PublishedContext
+    from sincpro_framework.test_environment.services.published_bounded_context import (
+        PublishedBoundedContext,
+    )
 
 
 class _OnTime:
@@ -80,32 +82,32 @@ class TestEnvironmentServer:
             else port
         )
         self.host = host
-        self._context: "PublishedContext | None" = None
+        self._published: "PublishedBoundedContext | None" = None
         self._server: ThreadedHttpServer | None = None
 
     @property
-    def context(self) -> "PublishedContext":
+    def published(self) -> "PublishedBoundedContext":
         """The operations it publishes, built the first time they are asked for, with no database
         touched."""
-        if self._context is None:
+        if self._published is None:
             from sincpro_framework.test_environment.services.publication import publish
-            from sincpro_framework.test_environment.services.published_context import (
-                PublishedContext,
+            from sincpro_framework.test_environment.services.published_bounded_context import (
+                PublishedBoundedContext,
             )
 
             operations = self.test_environment.operations
-            context = PublishedContext(self.service)
-            operations.recording.recorder.ignore(context.bus.name)
-            publish(context, operations)
-            self._context = context
-        return self._context
+            published = PublishedBoundedContext(self.service)
+            operations.recording.recorder.ignore(published.bounded_context.name)
+            publish(published, operations)
+            self._published = published
+        return self._published
 
     def contract(self) -> dict[str, Any]:
         """What a client is generated from, with its version."""
         from sincpro_framework.entrypoints.entrypoint.client_contract import with_version
         from sincpro_framework.test_environment.services.publication import catalog
 
-        written = self.context.contract()
+        written = self.published.contract()
         written["service"] = self.service
         written["test_environment"] = catalog(self.test_environment.operations)
         return with_version(written)
@@ -127,7 +129,7 @@ class TestEnvironmentServer:
             return Response(written, media_type="application/json")
 
         self.test_environment.operations.prepare()
-        app = self.context.app()
+        app = self.published.app()
         app.router.routes.insert(0, Route(CONTRACT_PATH, contract))
         return Admission(app, token)
 

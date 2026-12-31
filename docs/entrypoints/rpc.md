@@ -47,7 +47,7 @@ from which clients and documentation are generated. MCP is itself built on JSON-
 
 **One operation, many wires.** `@rpc()` is a declaration on the Feature, beside `@grpc()`,
 `@mcp()` or `@rest.post(...)`. The gateway derives the method from the typed registration and
-every method calls `bus(dto)`. The checkout, an MCP agent and a gRPC terminal that call the same
+every method calls `sales(dto)`. The checkout, an MCP agent and a gRPC terminal that call the same
 operation get the same validation, permissions, idempotency and tenant scoping.
 
 **Declared, not registered.** In `Exposure.DECLARED`, the default, only use cases bound with
@@ -57,7 +57,7 @@ document. `Exposure.CATALOG` publishes every use case under the same names and l
 
 **Names derived, versioned in the namespace.** The method is `{namespace}.{operation}`. The
 namespace is the context's group, its alias by default, in snake_case;
-`group(bus, version="v2")` makes it `sales.v2`. The operation is the DTO without `Command` or
+`group(sales, version="v2")` makes it `sales.v2`. The operation is the DTO without `Command` or
 `Query`, in snake_case: `CommandReserveStock` is `reserve_stock`. `@rpc("sales.stock.get")` is
 the whole name and is not prefixed. The layer is in no name, so promoting a Feature to an
 ApplicationService renames nothing a client calls. The build refuses a name that is not dotted
@@ -120,7 +120,7 @@ sequenceDiagram
     participant C as Checkout (TypeScript)
     participant R as POST /rpc (Starlette)
     participant D as dispatch
-    participant Bus as UseFramework (bus)
+    participant Bus as BoundedContext
     participant F as Feature
 
     C->>R: [{id 1, sales.stock.get}, {id 2, sales.reserve_stock}, {notification}]
@@ -128,7 +128,7 @@ sequenceDiagram
     R->>D: batch within max_batch_size
     loop each request, in order, on its bus's async thread
         D->>D: valid Request object? context merged over headers
-        D->>Bus: bus(DTO from params) with the request's credentials
+        D->>Bus: sales(DTO from params) with the request's credentials
         Bus->>F: execute(dto)
         alt answered
             F-->>D: result
@@ -150,11 +150,11 @@ in-process test client; no port is opened.
 ```python
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, entrypoints
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext, entrypoints
 from sincpro_framework.ddd import DomainError
 from sincpro_framework.entrypoints.adapters.rpc import dispatch, http_status
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 STOCK = {"SKU-7": 5}
 
 
@@ -342,9 +342,9 @@ mounted at different paths.
 
 | Symbol | Role |
 |---|---|
-| `RpcGateway(instances, layers=, title="sincpro-rpc", version="1.0.0", max_batch_size=50, max_body_bytes=1 MiB, exposure=Exposure.DECLARED, port=None)` | The declared surface of one or more buses as JSON-RPC methods. With `port` (a `JsonRpcWire`), title, version and limits are the port's and refused here. |
-| `.add(alias, framework_instance=None, include=, exclude=, wrap=)` | Publish a bus; the alias starts with a letter and is not `rpc`. |
-| `.group(bus, namespace=, version=)` | The namespace, and a breaking version appended to it. |
+| `RpcGateway(bounded_contexts, layers=, title="sincpro-rpc", version="1.0.0", max_batch_size=50, max_body_bytes=1 MiB, exposure=Exposure.DECLARED, port=None)` | The declared surface of one or more buses as JSON-RPC methods. With `port` (a `JsonRpcWire`), title, version and limits are the port's and refused here. |
+| `.add(alias, bounded_context=None, include=, exclude=, wrap=)` | Publish one; the alias starts with a letter and is not `rpc`. |
+| `.group(sales, namespace=, version=)` | The namespace, and a breaking version appended to it. |
 | `.override(Command, name=)` / `.bind(Command, RpcBinding(...))` | Shape a binding / publish one without a decorator. |
 | `.surface()`, `.manifest()`, `.verify()`, `.addresses()` | The resolved surface, its inventory (`name` is the method), the reasons it would be refused, `{"method": name}` per Command. |
 | `.build()` | The `RpcSurface` served: methods, limits, document. Built once per resolution. |

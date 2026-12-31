@@ -4,7 +4,7 @@ await it, so it would answer an unawaited coroutine — its work never run, its 
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 
 
 class CommandPing(DataTransferObject):
@@ -12,7 +12,7 @@ class CommandPing(DataTransferObject):
 
 
 def test_a_feature_with_an_async_execute_is_refused_when_registered():
-    bus = UseFramework("async-refused", log_after_execution=False)
+    bus = BoundedContext("async-refused", log_after_execution=False)
 
     with pytest.raises(TypeError, match="async def execute"):
 
@@ -23,7 +23,7 @@ def test_a_feature_with_an_async_execute_is_refused_when_registered():
 
 
 def test_an_application_service_with_an_async_execute_is_refused_too():
-    bus = UseFramework("async-refused-app", log_after_execution=False)
+    bus = BoundedContext("async-refused-app", log_after_execution=False)
 
     with pytest.raises(TypeError, match="get_async_bus"):
 

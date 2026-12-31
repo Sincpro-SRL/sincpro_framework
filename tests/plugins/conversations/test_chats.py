@@ -199,7 +199,7 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework import UseFramework
+    from sincpro_framework import BoundedContext
     from sincpro_framework.data_layer.orm import Repository
     from sincpro_framework.entrypoints import RestGateway, rest
     from sincpro_framework.entrypoints.entrypoint.route_table import routes
@@ -208,7 +208,7 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
     from tests.plugins.conversations.shop import Chat, CommandEditChatMessage, metadata
 
     repository = Repository(fresh(f"sqlite:///{tmp_path / 'chat.db'}", metadata))
-    chat = UseFramework("chat", log_after_execution=False)
+    chat = BoundedContext("chat", log_after_execution=False)
     chat.add_dependency("repository", repository)
 
     @chat.feature(

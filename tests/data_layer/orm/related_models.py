@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import Column, ForeignKey, Integer, Table, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import BoundedContext, Feature
 from sincpro_framework.data_layer.orm import TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import JsonText
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -123,8 +123,8 @@ class ResponseReviews(ResponsePaginatedQuery):
     reviews: list[Review]
 
 
-def reviews_bus(repository: Repository) -> UseFramework:
-    bus = UseFramework("reviews", log_after_execution=False)
+def reviews_bus(repository: Repository) -> BoundedContext:
+    bus = BoundedContext("reviews", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandSearchReviews)
@@ -153,7 +153,7 @@ def fetch_publishers(keys, criteria: Criteria) -> list[Publisher]:
     return [PUBLISHERS[key] for key in keys if key in PUBLISHERS]
 
 
-def declare_library(reviews: UseFramework) -> None:
+def declare_library(reviews: BoundedContext) -> None:
     """Maps the library once, with every relation, against the given reviews context."""
     map_aggregates(
         library,

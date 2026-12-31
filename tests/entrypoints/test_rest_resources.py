@@ -6,7 +6,7 @@ what is served."""
 import pytest
 from pydantic import Field
 
-from sincpro_framework import DataTransferObject, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.entrypoints import rest
@@ -43,7 +43,7 @@ def test_a_conversation_is_served_under_its_record(tmp_path):
     from sincpro_framework.entrypoints import RestGateway
 
     repository = Repository(fresh(f"sqlite:///{tmp_path / 'shop.db'}", metadata))
-    shop = UseFramework("shop", log_after_execution=False)
+    shop = BoundedContext("shop", log_after_execution=False)
     shop.add_dependency("repository", repository)
 
     @shop.feature(
@@ -126,7 +126,7 @@ def test_an_interaction_is_a_resource_opened_read_and_moved_by_its_actions():
 
     from sincpro_framework.entrypoints import RestGateway
 
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.store_context_in(InMemoryContexts())
 
     @sales.interaction
@@ -180,7 +180,7 @@ def test_every_operation_of_an_interaction_is_a_method_of_its_base():
         assert callable(getattr(Interaction, member)), member
         assert getattr(Interaction, member).__doc__, member
 
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.store_context_in(InMemoryContexts())
 
     @sales.interaction
@@ -206,7 +206,7 @@ class QueryOrderNote(ReadOnly):
 def test_a_readonly_is_a_get_and_a_route_a_dto_says_wins_over_the_resource():
     from sincpro_framework.entrypoints import RestGateway
 
-    shop = UseFramework("shop", log_after_execution=False)
+    shop = BoundedContext("shop", log_after_execution=False)
 
     @rest.get("/orders/{id}/total")
     class QueryOrderTotalRouted(QueryOrderTotal):
@@ -249,7 +249,7 @@ def test_a_resource_speaks_the_project_language():
     """The table's fixed segments are the project's to rename; ids and actions stay."""
     from sincpro_framework.entrypoints import RestGateway
 
-    shop = UseFramework("shop", log_after_execution=False)
+    shop = BoundedContext("shop", log_after_execution=False)
 
     @shop.feature([QueryOrderTimeline, CommandChangeOrderMessage])
     @rest.resource("/pedidos", segments={"messages": "mensajes"})
@@ -269,7 +269,7 @@ def test_a_resource_speaks_the_project_language():
 def test_a_component_on_derived_paths_is_named_and_one_on_a_resource_is_not():
     from sincpro_framework.entrypoints import RestGateway
 
-    shop = UseFramework("shop", log_after_execution=False)
+    shop = BoundedContext("shop", log_after_execution=False)
 
     @shop.feature([QueryOrderTimeline, CommandPostOrderMessage])
     @rest()
@@ -294,7 +294,7 @@ def test_the_inbox_and_the_conversations_list_are_resources_of_the_caller():
         QueryMyInbox,
     )
 
-    shop = UseFramework("shop", log_after_execution=False)
+    shop = BoundedContext("shop", log_after_execution=False)
 
     @shop.feature([QueryMyInbox, CommandReadMyNotifications])
     @rest.resource("/inbox")
@@ -318,7 +318,7 @@ def test_a_group_with_an_empty_prefix_serves_the_resource_at_its_base():
     leaves the base alone."""
     from sincpro_framework.entrypoints import RestGateway
 
-    pedidos = UseFramework("pedidos", log_after_execution=False)
+    pedidos = BoundedContext("pedidos", log_after_execution=False)
 
     @pedidos.feature([QueryOrderTimeline])
     @rest.resource("/pedidos", segments={"messages": "mensajes"})

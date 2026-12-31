@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context import use_context
 from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.context.services.sessions import Sessions
@@ -109,7 +109,7 @@ def test_every_replica_on_the_store_reads_the_same_session():
 
 def test_the_context_answers_the_sessions_of_the_store_it_is_saved_on():
     store = InMemoryKeyValue()
-    bus = UseFramework("sessions-on-the-bus", log_after_execution=False)
+    bus = BoundedContext("sessions-on-the-bus", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(store))
 
     with bus.context({"tenant_id": "acme"}):

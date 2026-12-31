@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.store import Leases
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import (
@@ -171,7 +171,7 @@ def test_a_call_carries_a_token_exchanged_for_its_caller_to_the_next_service() -
             OutboundCredentialsProvider({"orders": exchange(server)}),
         ]
     )
-    billing = UseFramework("exchange-billing", log_after_execution=False)
+    billing = BoundedContext("exchange-billing", log_after_execution=False)
 
     @billing.feature(CommandBill)
     @auth.authenticated

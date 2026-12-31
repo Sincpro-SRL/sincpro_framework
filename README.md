@@ -9,9 +9,9 @@ AI agents, queues and schedules without touching it again.
 ![License MIT](https://img.shields.io/badge/license-MIT-green)
 ![Architecture](https://img.shields.io/badge/architecture-hexagonal%20%C2%B7%20DDD-purple)
 
-Sincpro Framework wraps the application layer of each bounded context behind a single bus. A
-developer sends it a typed `DataTransferObject` (DTO); the bus runs the use case with its
-dependencies, its permissions, its transaction and its telemetry. The same call works from a
+Sincpro Framework puts the application layer of each bounded context behind one object, a
+`BoundedContext`. A developer hands it a typed `DataTransferObject` (DTO); its bus runs the use case
+with its dependencies, its permissions, its transaction and its telemetry. The same call works from a
 test, from another context in the same process, or from another service across the network —
 the domain keeps its business rules free of infrastructure, and the infrastructure can change
 without rewriting them.
@@ -46,10 +46,10 @@ A payments service charges a card. This is its whole application layer, in one f
 ```python
 from decimal import Decimal
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 
-# 1. The bus of the "payments" bounded context: its only door
-payments = UseFramework("payments")
+# 1. The "payments" bounded context: the only door to its use cases
+payments = BoundedContext("payments")
 
 
 # 2. An adapter: how a card gets charged. A real one calls CyberSource, Stripe or a bank.
@@ -353,14 +353,14 @@ efficiency. Here are its core features:
 
 See [docs/core/interceptors.md](docs/core/interceptors.md) for the contract and runnable recipes.
 
-- `@bus.interceptor(CommandX)` runs a function **around** one use case — `@bus.interceptor()`
+- `@billing.interceptor(CommandX)` runs a function **around** one use case — `@billing.interceptor()`
   around all of them — however it is executed: at the entry, from an ApplicationService, a workflow
   step or a scheduled tick.
 - It can veto, adjust the Command (`model_copy`), adjust the response, or answer by itself; it
   never changes their class.
 - Recipes: credit check, audit trail, idempotency, cache, retry on a stale write, feature flags,
   timing.
-- `@bus.feature(CommandX, replaces=CoreFeature)` has another handler answer **instead** of the
+- `@billing.feature(CommandX, replaces=CoreFeature)` has another handler answer **instead** of the
   core's — explicitly: the build log, the span and `introspection.describe()` say who replaced it.
 
 ### 📡 The Context: the Memory of What Is Running
@@ -425,14 +425,14 @@ existing_pool.submit(in_context(self.feature_bus.execute), item)      # a pool o
   call takes its own copy of the caller's context.
 - Each call runs on one of the bus's async threads — the pool REST, JSON-RPC, MCP, a queue and a
   hosted context run on too: the process's, `SINCPRO_FRAMEWORK_ASYNC_THREADS` of them (40 by
-  default), or the bus's own with `UseFramework("sandbox", async_threads=8)`.
+  default), or its own with `BoundedContext("sandbox", async_threads=8)`.
   `Feature`/`ApplicationService` stay 100% sync: no "async Feature" variant to maintain.
 
 ```python
 import asyncio
 
-async def handle_request(framework, dto_a, dto_b, dto_c):
-    async_bus = framework.get_async_bus()
+async def handle_request(billing, dto_a, dto_b, dto_c):
+    async_bus = billing.get_async_bus()
     async with asyncio.TaskGroup() as group:
         tasks = [group.create_task(async_bus(dto)) for dto in (dto_a, dto_b, dto_c)]
     return [task.result() for task in tasks]
@@ -521,7 +521,7 @@ such as S3, DynamoDB and SQS. [Object storage](docs/application_components/objec
 ### 💻 IDE Support with Typing
 
 - Uses type hints to enhance code quality and support features like autocompletion and type checking.
-- Parameterize the bus as `UseFramework[DependencyContextType]`. Features get `self.token_adapter`; callers outside a Feature get the same instance as `framework.deps.token_adapter`.
+- Parameterize it, `BoundedContext[PaymentsDependencyContextType]`. Features get `self.token_adapter`; callers outside a Feature get the same instance as `payments.deps.token_adapter`.
 
 ### Events over brokers
 
@@ -540,7 +540,7 @@ See [docs/application_components/brokers.md](docs/application_components/brokers
 See [Cache](docs/application_components/reliability/cache.md) and [Idempotency](docs/application_components/reliability/idempotency.md).
 
 - Infrastructure the use case never sees: the composition says which Queries cache their answers —
-  `bus.cache.queries(Query, QueryCachePolicy(ttl=…))`.
+  `billing.cache.queries(Query, QueryCachePolicy(ttl=…))`.
 - An answer is partitioned by tenant unless its policy says `owned_by=()` (reference data), and by
   caller under auth's record or field rules: no caller is served an answer computed for another.
 - An answer is tagged by the aggregates the repository noted it read, and invalidated when a commit
@@ -570,7 +570,7 @@ See [Authentication and authorization](docs/application_components/identity/READ
 
 See [Tenancy](docs/application_components/identity/tenancy.md).
 
-- Opt-in: `tenancy.on(bus)`. The tenant is resolved from the verified token, a header, the
+- Opt-in: `tenancy.on(billing)`. The tenant is resolved from the verified token, a header, the
   subdomain or the deployment (`TenantIdentifier`); `Memberships` decides which tenants a caller may
   act in, and a tenant named by a caller who is no member is refused.
 - Isolation is a data filter — a global query filter, as EF Core and ABP call it — applied to every
@@ -681,7 +681,7 @@ my_service/
 ├── domains/
 │   ├── common/                         # foundational context, shared by the others
 │   └── payments/
-│       ├── __init__.py                 # 1. creates the bus  2. imports services
+│       ├── __init__.py                 # 1. creates the bounded context  2. imports services
 │       ├── settings.py                 # PaymentsSettings
 │       ├── adapters/
 │       │   └── cybersource.py          # how a card gets charged
@@ -698,7 +698,7 @@ my_service/
     └── http/app.py                     # optional: publishes the buses over HTTP
 ```
 
-A library imported in-process (an SDK) uses `apps/<context>/` instead of `domains/<context>/`
+A library imported in-process (an SDK) uses `apps/<bounded_context>/` instead of `domains/<bounded_context>/`
 and has no `entrypoints/`; a service with truly one context puts the layers at the package root.
 [The three layouts](docs/core/application-architecture.md#the-shape-of-a-service)
 
@@ -745,7 +745,7 @@ Declare every adapter in one place and expose a `DependencyContextType`. That cl
 instantiated**: it is mixed into the context's bases so every Feature sees its dependencies typed.
 
 ```python
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 
 from my_service.domains.common import common
 from my_service.domains.payments.adapters.cybersource import CyberSourceProcessor
@@ -753,12 +753,14 @@ from my_service.domains.payments.adapters.cybersource import CyberSourceProcesso
 
 class PaymentsDependencyContextType:
     processor: CyberSourceProcessor
-    common: UseFramework  # a lower context, reached through its bus
+    common: BoundedContext  # a lower bounded context, called like any other
 
 
-def register_dependencies(framework: UseFramework[PaymentsDependencyContextType]) -> None:
-    framework.add_dependency("processor", CyberSourceProcessor())
-    framework.add_dependency("common", common)
+def register_dependencies(
+    bounded_context: BoundedContext[PaymentsDependencyContextType],
+) -> None:
+    bounded_context.add_dependency("processor", CyberSourceProcessor())
+    bounded_context.add_dependency("common", common)
 ```
 
 ### `infrastructure/framework.py` — the typed bases of the context
@@ -772,7 +774,7 @@ one inherits the typed attributes. Each also takes the request's context type as
 ```python
 from sincpro_framework import ApplicationService as _ApplicationService
 from sincpro_framework import DataTransferObject  # re-exported for the services
-from sincpro_framework import Feature as _Feature, UseFramework
+from sincpro_framework import Feature as _Feature, BoundedContext
 from sincpro_framework.ddd import Hook as _Hook
 
 from .dependencies import PaymentsDependencyContextType, register_dependencies
@@ -787,13 +789,13 @@ class ApplicationService(_ApplicationService, PaymentsDependencyContextType):
 
 
 class Hook(_Hook, PaymentsDependencyContextType):
-    """Base repository hook of this context: typed deps, `self.context`, `self.bus`."""
+    """Base repository hook of this context: typed deps, `self.context`, `self.bounded_context`."""
 
 
-def config_payments_framework(name: str) -> UseFramework[PaymentsDependencyContextType]:
-    instance = UseFramework[PaymentsDependencyContextType](name)
-    register_dependencies(instance)
-    return instance
+def config_payments_framework(name: str) -> BoundedContext[PaymentsDependencyContextType]:
+    bounded_context = BoundedContext[PaymentsDependencyContextType](name)
+    register_dependencies(bounded_context)
+    return bounded_context
 ```
 
 **Hooks are lazy, like the bus.** A repository reads its hooks the first time it saves or reads,
@@ -804,16 +806,16 @@ hook imports its base from the context, as a Feature does:
 services/hooks/__init__.py      payments_hooks = Hooks()
 services/hooks/charges.py       from my_service.domains.payments import Hook
                                 @payments_hooks.on(Payment) class NumbersReceipts(Hook): ...
-infrastructure/dependencies.py  payments_hooks.inject(framework)
-                                framework.add_dependency("repository", Repository(database, payments_hooks))
+infrastructure/dependencies.py  payments_hooks.inject(bounded_context)
+                                bounded_context.add_dependency("repository", Repository(database, payments_hooks))
 ```
 
 ### `__init__.py` — Bootstrap the Bounded Context
 
-The order is load-bearing: create the bus first, then import the services so each
+The order is load-bearing: create the bounded context first, then import the services so each
 `@payments.feature` decorator registers against that instance. What needs the handlers — access
-rules, interceptors, error handlers — comes next; gateways last. A built bus refuses a later
-registration with `BusAlreadyBuilt`.
+rules, interceptors, error handlers — comes next; gateways last. A registration made after its bus
+was built answers from the next execution, and a mistake in it waits until then.
 
 ```python
 from .infrastructure.framework import (
@@ -825,7 +827,7 @@ from .infrastructure.framework import (
 
 payments = config_payments_framework("payments")
 
-from . import services  # noqa: E402, F401 — after the bus exists
+from . import services  # noqa: E402, F401 — after the bounded context exists
 ```
 
 ### `services/tokenize_card.py` — a Feature: one use case, one file
@@ -933,7 +935,7 @@ framework's own attributes (`feature_bus`, `context`, the logger) are never repo
 
 ### Handler Lifetime — one instance serves every execution
 
-A `Feature` or `ApplicationService` is built **once** per generation of its `UseFramework` and
+A `Feature` or `ApplicationService` is built **once** per generation of its `BoundedContext` and
 reused by every execution, on every thread — a registration after the bus was built makes a new
 generation, with new instances. Anything written to `self` inside `execute` is therefore shared:
 two concurrent calls overwrite each other's value, and the next call sees the last one.
@@ -1104,14 +1106,14 @@ The framework provides three independent error handler scopes: **global** (frame
 An error handler receives the exception. Return a value to suppress it:
 
 ```python
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 
-framework = UseFramework("my_app")
+billing = BoundedContext("billing")
 
 def handle_error(error: Exception):
     return {"error": str(error)}  # suppresses the exception
 
-framework.add_global_error_handler(handle_error)
+billing.add_global_error_handler(handle_error)
 ```
 
 ### Scoped handlers
@@ -1120,13 +1122,13 @@ Each scope intercepts only the errors produced at that level:
 
 ```python
 # Only feature errors
-framework.add_feature_error_handler(feature_handler)
+billing.add_feature_error_handler(feature_handler)
 
 # Only app service errors
-framework.add_app_service_error_handler(app_service_handler)
+billing.add_app_service_error_handler(app_service_handler)
 
 # Everything that reaches the root bus
-framework.add_global_error_handler(global_handler)
+billing.add_global_error_handler(global_handler)
 ```
 
 ### Registration lifecycle
@@ -1134,13 +1136,13 @@ framework.add_global_error_handler(global_handler)
 Handlers can be registered at any point — before the bus is built or after; after, they answer from the next execution:
 
 ```python
-framework = UseFramework("my_app")
+billing = BoundedContext("billing")
 
-framework.add_global_error_handler(base_handler)  # before first execution
+billing.add_global_error_handler(base_handler)  # before first execution
 
-framework(some_dto)  # first call triggers build
+billing(some_dto)  # first call triggers build
 
-framework.add_global_error_handler(extra_handler)  # after build — from the next execution
+billing.add_global_error_handler(extra_handler)  # after build — from the next execution
 ```
 
 ---
@@ -1176,9 +1178,9 @@ def base_handler(error: Exception):
     """Last — always returns a structured error, never raises."""
     return {"ok": False, "detail": str(error)}
 
-framework.add_global_error_handler(auth_handler)          # 1st = runs first
-framework.add_global_error_handler(observability_handler) # 2nd
-framework.add_global_error_handler(base_handler)          # 3rd = final fallback
+billing.add_global_error_handler(auth_handler)          # 1st = runs first
+billing.add_global_error_handler(observability_handler) # 2nd
+billing.add_global_error_handler(base_handler)          # 3rd = final fallback
 ```
 
 ## Persistence (ORM)
@@ -1298,7 +1300,7 @@ from sincpro_framework.entrypoints.adapters.cron import (
 
 
 class CronDependencyContextType:
-    cybersource: UseFramework
+    cybersource: BoundedContext
 
 
 class Cron(_Cron, CronDependencyContextType):          # the bounded context's base cron
@@ -1341,12 +1343,12 @@ store into one timeline and moves the whole system along it.
 ```python
 from pathlib import Path
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations, command_line
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations, command_line
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
 )
 
-billing_migrations = ContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
+billing_migrations = BoundedContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
 billing_migrations.store("main", AlembicEngine(billing_tables, database))
 
 migrations = Migrations([common_migrations, billing_migrations])      # entrypoints/migrations.py
@@ -1488,12 +1490,12 @@ context map. `SINCPRO_CONTEXT_MAP` can override the address per context.
 
 ```yaml
 context_map:
-  - context: billing
+  - bounded_context: billing
     at: grpcs://billing.internal:443?timeout=5
 ```
 
 The Billing service hosts the context with `billing.serve(address)`. `Attach.THREAD` runs the
-host beside an existing server, `serve_contexts(..., Attach.PROCESS)` attaches a subprocess, and
+host beside an existing server, `serve_bounded_contexts(..., Attach.PROCESS)` attaches a subprocess, and
 `open_host_routes([billing])` mounts the HTTP host on an app. A gRPC host can terminate TLS
 directly with `tls=HostTls(certificate_chain, private_key)`. The call forwards the DTO and its
 execution context. The host validates the DTO and runs its own unit of work. Callers receive
@@ -1511,7 +1513,7 @@ The bus always instruments. Extras and env vars only decide **where** data goes.
 | Errors (exceptions) | `[sentry]` | `SENTRY_PYTHON_DSN` (framework conf) | GlitchTip / Sentry |
 | Metrics (every use case, plus what it declares) | `[prometheus]` / `[opentelemetry]` | `OTEL_METRICS_EXPORTER` | Prometheus `/metrics` / OTLP |
 
-- **Nothing has to be called.** Building a `UseFramework` configures it from the environment: the
+- **Nothing has to be called.** Building a `BoundedContext` configures it from the environment: the
   endpoint, the DSN, the release and the tenant. A missing extra, endpoint or collector turns a
   signal off; the bus still runs and still raises.
 - **Without any extra**, every log line of one execution carries its `trace_id` and `span_id`,
@@ -1630,7 +1632,7 @@ These settings control logging, tracing, metrics and error reporting.
 - `otel_service_name`: names the artifact when `APP_RELEASE` carries only a version. Resolved from `OTEL_SERVICE_NAME`.
 - `tenant`: GlitchTip `environment` and the `tenant` tag. Resolved from `TENANT`.
 - `otel_metrics_exporter` / `otel_traces_exporter` / `otel_sdk_disabled`: OpenTelemetry's own switches, from `OTEL_METRICS_EXPORTER` (`otlp`, `prometheus`, `none`), `OTEL_TRACES_EXPORTER` (`none` builds no provider of the framework's) and `OTEL_SDK_DISABLED`. With no `OTEL_METRICS_EXPORTER`, metrics go to OpenTelemetry when a meter provider or an OTLP endpoint is configured, otherwise nowhere; `prometheus` requires `sincpro-framework[prometheus]` and serves `/metrics` ([docs/application_components/metrics.md](docs/application_components/metrics.md)).
-- `sentry_dsn`: GlitchTip/Sentry DSN. Resolved from `SENTRY_PYTHON_DSN`. Default: `null` (error reporting disabled). Requires `sentry-sdk` (or `sincpro-framework[sentry]`). The framework uses an isolated client with `release=APP_RELEASE` and never calls `sentry_sdk.init()`. Odoo may capture the same error separately. A `ClientError` or a `DomainError` is not reported; use `UseFramework.ignore_sentry_exceptions(...)` for other expected errors and `report_sentry_exceptions(...)` to bring one back.
+- `sentry_dsn`: GlitchTip/Sentry DSN. Resolved from `SENTRY_PYTHON_DSN`. Default: `null` (error reporting disabled). Requires `sentry-sdk` (or `sincpro-framework[sentry]`). The framework uses an isolated client with `release=APP_RELEASE` and never calls `sentry_sdk.init()`. Odoo may capture the same error separately. A `ClientError` or a `DomainError` is not reported; use `BoundedContext.ignore_sentry_exceptions(...)` for other expected errors and `report_sentry_exceptions(...)` to bring one back.
 
 Override the config file using another
 

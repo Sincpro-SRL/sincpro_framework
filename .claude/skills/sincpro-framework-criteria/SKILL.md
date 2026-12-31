@@ -70,7 +70,7 @@ it: `MemoryRepository` (in memory, no extra) and the SQLAlchemy `Repository`, wh
 `orm/sqlalchemy/services/sql_translator.py` turns a Criteria into a `Select` (extra `[sqlalchemy]`).
 DataFrames over a Criteria are `sincpro_framework.data_layer.data_analysis` (extra `[data-analysis]`).
 
-**(b) Inside a consumer service** — one `UseFramework` bus per bounded context, built in
+**(b) Inside a consumer service** — each bounded context is one `BoundedContext`, made in
 `infrastructure/framework.py` and created before `services/` is imported:
 
 ```text

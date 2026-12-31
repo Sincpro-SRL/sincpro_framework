@@ -60,7 +60,7 @@ type Intercepting = InterceptorCall | type[Interceptor]
 
 @dataclass(frozen=True)
 class InterceptorRegistration:
-    """One `@bus.interceptor(...)` as it was asked: the function, the Commands it wraps and
+    """One `@billing.interceptor(...)` as it was asked: the function, the Commands it wraps and
     where it goes in the order — stored as asked, so the order is worked out again at each build
     with every interceptor registered by then."""
 
@@ -107,9 +107,9 @@ class BringsInterceptors:
 
     @classmethod
     def interceptors_of(
-        cls, command: type, answered: Collection[type], bus: str
+        cls, command: type, answered: Collection[type], bounded_context: str
     ) -> list[InterceptorRegistration]:
-        """The ones it brings where it answers `command`, on the bus called `bus` — which answers
+        """The ones it brings where it answers `command`, on `bounded_context` — which answers
         `answered` too."""
         raise NotImplementedError
 

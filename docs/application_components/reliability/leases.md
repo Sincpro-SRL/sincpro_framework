@@ -129,7 +129,7 @@ assert not write("2026-10-23", "the sales, by worker-a", first.fence)
 ### A pipeline that holds one
 
 ```python
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.plugins.pipelines import Pipeline, PipelineRun, PipelineRuns, PipelineState
 
@@ -142,7 +142,7 @@ class CommandReadFile(DataTransferObject):
     run_id: str
 
 
-imports = UseFramework("imports-leased", log_after_execution=False)
+imports = BoundedContext("imports-leased", log_after_execution=False)
 imports.store_context_in(InMemoryContexts())
 
 

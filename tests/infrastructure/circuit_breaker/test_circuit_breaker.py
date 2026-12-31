@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.common.failures import refined_failure_kind, retry_after
 from sincpro_framework.context import ContextStore
 from sincpro_framework.context.adapters.stores import InMemoryContexts
@@ -201,7 +201,7 @@ def test_the_same_circuit_guards_a_block_a_function_a_method_and_a_coroutine(sto
 def test_a_circuit_built_before_any_execution_keeps_its_state_where_the_bus_keeps_its_leases():
     gateway = CircuitBreaker("bus-gateway", failures=1)  # built with the adapter, at boot
     kept = InMemoryContexts()
-    shop = UseFramework("circuit-shop", log_after_execution=False)
+    shop = BoundedContext("circuit-shop", log_after_execution=False)
     shop.store_context_in(kept)
 
     class CommandPay(DataTransferObject):
@@ -250,7 +250,7 @@ class NoLeases(ContextStore):
 
 def test_a_context_store_that_keeps_no_leases_still_has_circuits_never_a_failed_call():
     gateway = CircuitBreaker("no-leases-gateway", failures=1)
-    legacy = UseFramework("circuit-legacy-store", log_after_execution=False)
+    legacy = BoundedContext("circuit-legacy-store", log_after_execution=False)
     legacy.store_context_in(NoLeases())
 
     class CommandSend(DataTransferObject):

@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from pydantic import JsonValue, create_model
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, ReadOnly
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Entity,
@@ -66,9 +66,9 @@ class ResponseQuote(DataTransferObject):
     delivered_to: Address
 
 
-def sales() -> UseFramework:
+def sales() -> BoundedContext:
     """Orders, their read leaving what it answers to its DTO."""
-    bus = UseFramework("sales", log_after_execution=False)
+    bus = BoundedContext("sales", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryOrder)
@@ -80,7 +80,7 @@ def sales() -> UseFramework:
     return bus
 
 
-def stock(declared: bool) -> UseFramework:
+def stock(declared: bool) -> BoundedContext:
     """Goods that move: its read says what it answers, or leaves it to its DTO."""
 
     @dataclass(kw_only=True)
@@ -93,7 +93,7 @@ def stock(declared: bool) -> UseFramework:
     class QueryMove(Get[Move, ResponseMove]):
         pass
 
-    bus = UseFramework("stock", log_after_execution=False)
+    bus = BoundedContext("stock", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryMove)
@@ -108,7 +108,7 @@ def stock(declared: bool) -> UseFramework:
     return bus
 
 
-def accounting(declared: bool) -> UseFramework:
+def accounting(declared: bool) -> BoundedContext:
     """Entries of a journal, which accounting calls moves too."""
 
     @dataclass(kw_only=True)
@@ -121,7 +121,7 @@ def accounting(declared: bool) -> UseFramework:
     class QueryMove(Get[Move, ResponseMove]):
         pass
 
-    bus = UseFramework("accounting", log_after_execution=False)
+    bus = BoundedContext("accounting", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryMove)
@@ -136,7 +136,7 @@ def accounting(declared: bool) -> UseFramework:
     return bus
 
 
-def accounts() -> UseFramework:
+def accounts() -> BoundedContext:
     """Who is signed in: a plain DTO named `Session`."""
 
     class Session(DataTransferObject):
@@ -148,7 +148,7 @@ def accounts() -> UseFramework:
     class ResponseCurrentSession(DataTransferObject):
         session: Session
 
-    bus = UseFramework("accounts", log_after_execution=False)
+    bus = BoundedContext("accounts", log_after_execution=False)
 
     @bus.feature(QueryCurrentSession)
     @rest.get("/session")
@@ -160,7 +160,7 @@ def accounts() -> UseFramework:
     return bus
 
 
-def courses(planned: bool = False) -> UseFramework:
+def courses(planned: bool = False) -> BoundedContext:
     """Courses and their days, each day a value object named `Session` a course holds."""
 
     @dataclass
@@ -181,7 +181,7 @@ def courses(planned: bool = False) -> UseFramework:
         id: str
         sessions: list[Session]
 
-    bus = UseFramework("courses", log_after_execution=False)
+    bus = BoundedContext("courses", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryCourse)
@@ -270,7 +270,7 @@ def _answer_of(operation: Document) -> Document:
 @EVERY_DOCUMENT
 @pytest.mark.parametrize("declared", [True, False], ids=["declared", "not declared"])
 def test_two_entities_of_one_name_are_each_published_with_its_own_fields(
-    document_of: Callable[[list[UseFramework]], Document], declared: bool
+    document_of: Callable[[list[BoundedContext]], Document], declared: bool
 ) -> None:
     document = document_of([stock(declared), accounting(declared)])
 
@@ -291,7 +291,7 @@ def test_two_entities_of_one_name_are_each_published_with_its_own_fields(
 
 @EVERY_DOCUMENT
 def test_a_dto_is_never_described_by_a_value_object_of_another_context(
-    document_of: Callable[[list[UseFramework]], Document],
+    document_of: Callable[[list[BoundedContext]], Document],
 ) -> None:
     document = document_of([accounts(), courses()])
 
@@ -303,7 +303,7 @@ def test_a_dto_is_never_described_by_a_value_object_of_another_context(
 
 @EVERY_DOCUMENT
 def test_one_answer_describes_each_of_the_two_classes_of_one_name_it_holds(
-    document_of: Callable[[list[UseFramework]], Document],
+    document_of: Callable[[list[BoundedContext]], Document],
 ) -> None:
     Sale, SaleLine = sale_and_lines()
     Delivery, DeliveryLine = delivery_and_lines()
@@ -317,7 +317,7 @@ def test_one_answer_describes_each_of_the_two_classes_of_one_name_it_holds(
         returned: DeliveryLine
         refunded: SaleLine
 
-    orders = UseFramework("orders", log_after_execution=False)
+    orders = BoundedContext("orders", log_after_execution=False)
 
     @orders.feature(QueryShipped)
     @rest.get("/shipped")
@@ -337,7 +337,7 @@ def test_one_answer_describes_each_of_the_two_classes_of_one_name_it_holds(
 
 @EVERY_DOCUMENT
 def test_two_classes_one_function_makes_are_told_apart_in_whatever_order_they_are_met(
-    document_of: Callable[[list[UseFramework]], Document],
+    document_of: Callable[[list[BoundedContext]], Document],
 ) -> None:
     """They share the module and the name, so pydantic numbers them in each answer: the first one
     of what was shipped is the second one of what came back."""
@@ -345,7 +345,7 @@ def test_two_classes_one_function_makes_are_told_apart_in_whatever_order_they_ar
         make_dataclass("Line", [(one, str, "")], module=__name__)
         for one in ("product", "lot")
     )
-    orders = UseFramework("orders", log_after_execution=False)
+    orders = BoundedContext("orders", log_after_execution=False)
 
     class QueryShipped(ReadOnly):
         pass
@@ -385,7 +385,7 @@ def test_two_classes_one_function_makes_are_told_apart_in_whatever_order_they_ar
 
 @EVERY_DOCUMENT
 def test_a_list_never_takes_the_place_of_the_class_it_lists(
-    document_of: Callable[[list[UseFramework]], Document],
+    document_of: Callable[[list[BoundedContext]], Document],
 ) -> None:
     """`QueryItemsAnswer` is also what REST calls the list `QueryItems` answers."""
 
@@ -395,7 +395,7 @@ def test_a_list_never_takes_the_place_of_the_class_it_lists(
     class QueryItemsAnswer(DataTransferObject):
         product: str
 
-    stock = UseFramework("stock", log_after_execution=False)
+    stock = BoundedContext("stock", log_after_execution=False)
 
     @stock.feature(QueryItems)
     @rest.get("/items")
@@ -414,7 +414,7 @@ def test_a_list_never_takes_the_place_of_the_class_it_lists(
 
 @EVERY_DOCUMENT
 def test_a_class_named_like_one_of_the_framework_keeps_its_own_fields(
-    document_of: Callable[[list[UseFramework]], Document],
+    document_of: Callable[[list[BoundedContext]], Document],
 ) -> None:
     """The framework says how many records a collection holds in a `Count` of its own."""
 
@@ -427,7 +427,7 @@ def test_a_class_named_like_one_of_the_framework_keeps_its_own_fields(
     class ResponseVisits(DataTransferObject):
         count: Count
 
-    statistics = UseFramework("statistics", log_after_execution=False)
+    statistics = BoundedContext("statistics", log_after_execution=False)
 
     @statistics.feature(QueryVisits)
     @rest.get("/visits")
@@ -443,7 +443,7 @@ def test_a_class_named_like_one_of_the_framework_keeps_its_own_fields(
     class QueryBranch(Get[Branch, ResponseRecord]):
         pass
 
-    company = UseFramework("company", log_after_execution=False)
+    company = BoundedContext("company", log_after_execution=False)
     company.add_dependency("repository", MemoryRepository())
 
     @company.feature(QueryBranch)
@@ -503,9 +503,9 @@ def test_an_application_with_its_own_document_says_the_same_at_every_start() -> 
 
 @EVERY_DOCUMENT
 def test_a_class_two_contexts_describe_in_two_ways_is_published_once(
-    document_of: Callable[[list[UseFramework]], Document],
+    document_of: Callable[[list[BoundedContext]], Document],
 ) -> None:
-    freight = UseFramework("freight", log_after_execution=False)
+    freight = BoundedContext("freight", log_after_execution=False)
 
     @freight.feature(CommandQuote)
     @rest.post("/quotes")
@@ -535,13 +535,13 @@ def test_a_class_two_contexts_describe_in_two_ways_is_published_once(
     ],
 )
 def test_an_entity_named_as_the_envelope_of_failures_leaves_it_as_it_is(
-    document_of: Callable[[UseFramework], Document], envelope: str, said: str
+    document_of: Callable[[BoundedContext], Document], envelope: str, said: str
 ) -> None:
     """A help desk has its own `Problem`: what a failed call answers is still described."""
     entity = make_dataclass(
         envelope, [("subject", str, "")], bases=(Entity,), kw_only=True, module=__name__
     )
-    helpdesk = UseFramework("helpdesk", log_after_execution=False)
+    helpdesk = BoundedContext("helpdesk", log_after_execution=False)
     helpdesk.add_dependency("repository", MemoryRepository())
 
     class QueryReported(Get[entity, ResponseRecord]):

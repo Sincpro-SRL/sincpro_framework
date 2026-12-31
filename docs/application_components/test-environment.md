@@ -85,7 +85,7 @@ It imports nothing of the test environment.
 ```python
 from sqlalchemy import Column, Integer, MetaData, Table, Text, func, insert, select, update
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.data_layer.orm import Database
 
 metadata = MetaData()
@@ -122,7 +122,7 @@ class ResponsePayment(DataTransferObject):
     status: str
 
 
-payments = UseFramework("payments", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
 payments.add_dependency("payment_gateway", PaymentGateway())
 
 

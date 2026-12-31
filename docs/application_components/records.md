@@ -122,7 +122,7 @@ the SQL adapter does, and keeps drafts in `InMemoryContexts`.
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context import DraftConflict
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -162,7 +162,7 @@ class Customer(ArchivableMixin, Entity):
         return "code"
 
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 sales.store_context_in(InMemoryContexts())                  # where drafts are kept
 repository = MemoryRepository()
 sales.add_dependency("repository", repository)
@@ -356,7 +356,7 @@ class CommandEditOrder(Edit[Order, ResponseEditOrder]):
     pass
 
 
-orders = UseFramework("orders", log_after_execution=False)
+orders = BoundedContext("orders", log_after_execution=False)
 orders.add_dependency("repository", store)
 orders.store_context_in(InMemoryContexts())
 

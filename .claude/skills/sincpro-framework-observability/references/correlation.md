@@ -5,7 +5,7 @@ configuration and from the **execution context**, so a dashboard's variables fil
 and a `trace_id` opens the span, its lines and its issue. The long form, in the framework repo:
 `docs/application_components/observability.md`.
 
-**The context is the source.** Whatever the entrypoint, `bus.context({...})`, an interceptor, a
+**The context is the source.** Whatever the entrypoint, `billing.context({...})`, an interceptor, a
 hook or `self.context` puts in the execution context goes on the log line, the span and the
 GlitchTip event — nothing to declare, nothing refused for its name. `hide_in_logs` is the only
 filter, and it excludes a key from all four signals. A value counts from the moment it is set: the
@@ -19,7 +19,7 @@ span, the metric and the event are recorded at the end of the use case.
 | tenant | `dispel` | the execution's: context `tenant` → authenticated identity's → `TENANT` → `tenant` in `OTEL_RESOURCE_ATTRIBUTES` |
 | user | `user:42` | context `user_id` → authenticated identity's subject |
 | any context key | `company=acme-srl` | what the execution context carries |
-| context | `siat-soap-sdk` | the bus (`UseFramework` name) |
+| context | `siat-soap-sdk` | the bounded context's name: `BoundedContext("siat-soap-sdk")` |
 | use case | `CommandSendInvoice` | the DTO's class |
 | outcome | `ok` · `not_found` · `unavailable` · `internal` · … | how the run ended |
 | fault | `true` · `false` | whether it is a problem of the service — what an alert reads |
@@ -50,7 +50,7 @@ environment has its own monitoring stack.
 A log field is spelled as the Prometheus label is, so the same text filters Loki and Prometheus.
 **Release, service, version and tenant are on every series**, added by the framework on every
 backend. A context key goes on every series only when named before the build, because a backend
-fixes a series' labels when it creates it: `UseFramework("billing", metric_labels=["company"])`,
+fixes a series' labels when it creates it: `BoundedContext("billing", metric_labels=["company"])`,
 `metric_labels=(field_path(BillingContext)["company"],)`, or `metric_labels: [company]` in the settings.
 
 **A typed context in decorators**: `field_path(BillingContext)["channel"]` (a `TypedDict`, the same the

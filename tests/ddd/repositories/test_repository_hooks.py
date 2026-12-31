@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.repositories import Hook, Hooks
@@ -52,14 +52,14 @@ class BillingHook(Hook, DependencyContextType):
     """The bounded context's base hook, as `Feature` has its own."""
 
 
-def a_bus() -> UseFramework:
-    bus = UseFramework[DependencyContextType]("billing-context", log_after_execution=False)
+def a_bus() -> BoundedContext:
+    bus = BoundedContext[DependencyContextType]("billing-context", log_after_execution=False)
     bus.add_dependency("billing", BillingClient())
     bus.add_dependency("audit_log", [])
     return bus
 
 
-def given(bus: UseFramework | None = None) -> tuple[Hooks, UseFramework]:
+def given(bus: BoundedContext | None = None) -> tuple[Hooks, BoundedContext]:
     """A collection filled by hand, given a bus."""
     bus = bus or a_bus()
     return Hooks(None).inject(bus), bus
@@ -281,7 +281,7 @@ def test_a_hook_reads_the_registered_dependencies_as_its_own_attributes():
 def test_a_dependency_is_resolved_when_the_hook_reads_it_not_when_it_is_built():
     """Which is what makes the wiring order stop mattering: here the dependency is registered
     after the repository exists."""
-    bus = UseFramework[DependencyContextType]("late", log_after_execution=False)
+    bus = BoundedContext[DependencyContextType]("late", log_after_execution=False)
     hooks, _bus = given(bus)
 
     @hooks.on(Invoice)
@@ -310,7 +310,7 @@ def test_a_collection_given_its_bus_after_the_repository_was_built_is_still_seen
             self.said.append(self.tag)
 
     repository = MemoryRepository(hooks=hooks)
-    bus = UseFramework("late", log_after_execution=False)
+    bus = BoundedContext("late", log_after_execution=False)
     hooks.inject(bus)
     bus.add_dependency("tag", "resolved")
     bus.add_dependency("said", [])
@@ -329,7 +329,9 @@ def test_a_collection_never_given_a_bus_says_where_to_give_it():
         def before_save(self, invoice: Invoice) -> None:
             self.audit_log.append(1)
 
-    with pytest.raises(exceptions.DependencyNotRegistered, match=r"hooks\.inject\(bus\)"):
+    with pytest.raises(
+        exceptions.DependencyNotRegistered, match=r"hooks\.inject\(bounded_context\)"
+    ):
         MemoryRepository(hooks=hooks).save(Invoice())
 
 
@@ -755,7 +757,7 @@ def test_a_hook_executes_a_query_on_the_bus_it_was_given():
     @hooks.on(Invoice)
     class AsksTheBus(BillingHook):
         def before_save(self, invoice: Invoice) -> None:
-            ceiling = self.bus(QueryCeiling(), ResponseCeiling).ceiling
+            ceiling = self.bounded_context(QueryCeiling(), ResponseCeiling).ceiling
             if invoice.total > ceiling:
                 raise exceptions.ProgrammingError(f"over {ceiling}")
 
@@ -779,7 +781,7 @@ def test_a_command_from_a_hook_that_writes_back_through_its_repository_is_refuse
     @hooks.on(Invoice)
     class StoresAnOrder(BillingHook):
         def before_save(self, invoice: Invoice) -> None:
-            self.bus(CommandStoreOrder())
+            self.bounded_context(CommandStoreOrder())
 
     repository = MemoryRepository(hooks=hooks)
     bus.add_dependency("repository", repository)
@@ -806,9 +808,11 @@ def test_a_hook_whose_collection_has_no_bus_says_where_to_give_it():
     @hooks.on(Invoice)
     class AsksTheBus(BillingHook):
         def before_save(self, invoice: Invoice) -> None:
-            self.bus(QueryAnything())
+            self.bounded_context(QueryAnything())
 
-    with pytest.raises(exceptions.DependencyNotRegistered, match=r"hooks\.inject\(bus\)"):
+    with pytest.raises(
+        exceptions.DependencyNotRegistered, match=r"hooks\.inject\(bounded_context\)"
+    ):
         MemoryRepository(hooks=hooks).save(Invoice())
 
 
@@ -819,7 +823,8 @@ def test_a_hook_whose_collection_has_no_bus_says_where_to_give_it():
 
 def test_a_bounded_context_types_its_hooks_as_it_types_its_features():
     """`Hook[ContextType]` types `self.context`, `DependencyContextType` types `self.<name>`,
-    and `self.bus(Query, Response)` answers the Response — the three a Feature has."""
+    and `self.bounded_context(Query, Response)` answers the Response — the three a Feature has.
+    """
     from typing import TypedDict
 
     from sincpro_framework import DataTransferObject, Feature
@@ -849,7 +854,7 @@ def test_a_bounded_context_types_its_hooks_as_it_types_its_features():
     @hooks.on(Invoice)
     class Typed(TypedBillingHook):
         def before_save(self, invoice: Invoice) -> None:
-            ceiling: int = self.bus(QueryCeiling(), ResponseCeiling).ceiling
+            ceiling: int = self.bounded_context(QueryCeiling(), ResponseCeiling).ceiling
             allowed: bool = self.billing.allows(invoice.total)
             said.append(f"{self.context.get('user_id')} {ceiling} {allowed}")
 

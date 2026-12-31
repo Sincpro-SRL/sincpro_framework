@@ -49,8 +49,8 @@ from sincpro_framework.plugins.auth.common.infrastructure.security_context impor
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
-    from sincpro_framework.use_bus import UseFramework
 
 GUARD_SEQUENCE = -(10**9)
 """Lower than any a project writes: the guard wraps every other interceptor of a bus, so a
@@ -138,8 +138,8 @@ class BusGuard:
     generation `fresh()` makes of it, so each resolves its own handlers and reads its own
     context."""
 
-    def __init__(self, access: Access, bus: "UseFramework") -> None:
-        """The guard of `bus` for `access`, with an empty cache of declarations.
+    def __init__(self, access: Access, bounded_context: "BoundedContext") -> None:
+        """The guard of `bounded_context` for `access`, with an empty cache of declarations.
 
             BusGuard(auth, billing).__qualname__   ->  "AccessControl.guard[billing]"
 
@@ -148,25 +148,25 @@ class BusGuard:
         """
         self.access = access
         self.decisions: Decisions = Decisions(access)
-        self.bus = bus
+        self.bounded_context = bounded_context
         self._declared: WeakKeyDictionary[type, WeakKeyDictionary[type, Any]]
         self._declared = WeakKeyDictionary()
         """By Command, then by the handler answering it — a handler registered later with
         `replaces=` is read on its own; weak on both, so a use case loaded again lets its
         classes go."""
-        self.__qualname__ = f"AccessControl.guard[{bus.name}]"
+        self.__qualname__ = f"AccessControl.guard[{bounded_context.name}]"
         """What the build log and introspection call the interceptor."""
 
     def find_declaration(self, command: type) -> AccessDeclaration | None:
         """What the handler answering `command` on this bus declared — read once per pair of
         Command and handler, then cached; `None` for no handler or nothing declared."""
-        handler = self.bus.handler_of(command)
+        handler = self.bounded_context.handler_of(command)
         if handler is None:
             return None
         by_handler = self._declared.setdefault(command, WeakKeyDictionary())
         if handler not in by_handler:
             by_handler[handler] = self.access.declarations.find(
-                handler, self.bus.replaced_for(command)
+                handler, self.bounded_context.replaced_for(command)
             )
         return by_handler[handler]
 
@@ -174,8 +174,8 @@ class BusGuard:
         """`identity` in the tenant this call acts in, with what it holds there — what every
         decision below is taken for.
 
-        1. Something selects the tenants of this bus (`TenantSelection` — `Tenancy.on(bus)`): its
-           answer, or its refusal.
+        1. Something selects the tenants of this bus (`TenantSelection` —
+           `Tenancy.on(billing)`): its answer, or its refusal.
         2. Nothing does: an identity of a tenant in that one alone — `PermissionDenied` when its
            caller names another —, one of no tenant where its caller says.
         Final: resolved in it (`resolved_in`) — what the code enters by itself changes nothing of
@@ -183,7 +183,7 @@ class BusGuard:
         """
         if identity.is_anonymous:
             return identity
-        selection = tenant_selections.get(self.bus)
+        selection = tenant_selections.get(self.bounded_context)
         if selection is not None:
             tenant = selection.select(command, identity, context)
         else:
@@ -232,7 +232,7 @@ class BusGuard:
         Nothing of the context is changed."""
         if not self.access.enabled:
             return None
-        with self.bus.current_context().scoped({}) as context:
+        with self.bounded_context.current_context().scoped({}) as context:
             try:
                 acting = self._act_in_tenant(command, identity, context)
             except exceptions.ClientError as refused:
@@ -254,7 +254,7 @@ class BusGuard:
             if any(
                 rule.within for rules in self.access.record_rules.values() for rule in rules
             ):
-                handler = self.bus.handler_of(command)
+                handler = self.bounded_context.handler_of(command)
                 applied.enter_context(
                     RunningUseCases.entered(command, *(() if handler is None else (handler,)))
                 )

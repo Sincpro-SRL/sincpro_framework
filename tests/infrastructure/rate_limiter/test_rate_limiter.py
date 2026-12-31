@@ -19,7 +19,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework import CallNext, DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import (
+    BoundedContext,
+    CallNext,
+    DataTransferObject,
+    Feature,
+    exceptions,
+)
 from sincpro_framework.common.failures import refined_failure_kind, retry_after
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.store import StoreUnavailable
@@ -231,7 +237,7 @@ def test_a_limiter_that_only_watches_refuses_nothing_and_counts_what_it_would(
 
 
 def test_each_value_of_its_key_has_a_count_of_its_own(store, clock):
-    shop = UseFramework("rate-limited-shop", log_after_execution=False)
+    shop = BoundedContext("rate-limited-shop", log_after_execution=False)
     per_buyer = limiter(store, clock, limit=1, by="user_id")
 
     class CommandBuy(DataTransferObject):
@@ -301,7 +307,7 @@ def test_replicas_sharing_a_store_share_the_count(store, clock):
 def test_a_limiter_built_before_any_execution_counts_where_the_bus_keeps_its_leases():
     purchases = RateLimiter("bus-purchases", 1, per=timedelta(minutes=1))
     kept = InMemoryContexts()
-    shop = UseFramework("rate-limited-bus", log_after_execution=False)
+    shop = BoundedContext("rate-limited-bus", log_after_execution=False)
     shop.store_context_in(kept)
 
     class CommandBuy(DataTransferObject):

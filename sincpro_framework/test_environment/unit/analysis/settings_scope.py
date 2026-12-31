@@ -1,11 +1,12 @@
-"""Read a package's source without running it, and report a context reading another's settings.
+"""Read a package's source without running it, and report a bounded context reading another's
+settings.
 
 Context: with one settings singleton, `settings.cybersource.merchant_id` is one attribute away
 from any module — which is the point for the global use case, and a leak for a team that wants
 each context to see only its own section. This check is for that team; nothing enforces it. A
-module belongs to the context whose section name first appears in its path (`apps/qr/...` is
-`qr`); a module outside every section — the `settings/` package, a root entrypoint — is not
-judged. A reading counts when it goes through a name the module imported.
+module belongs to the bounded context whose section name first appears in its path
+(`apps/qr/...` is `qr`); a module outside every section — the `settings/` package, a root
+entrypoint — is not judged. A reading counts when it goes through a name the module imported.
 """
 
 import ast
@@ -17,22 +18,23 @@ from sincpro_framework.test_environment.unit.analysis.architecture import _read_
 
 @dataclass(frozen=True)
 class SettingsScopeViolation:
-    """A module of one context reading the settings section of another, and where.
+    """A module of one bounded context reading the settings section of another, and where.
 
     SettingsScopeViolation("pkg.qr.services.pay", 12, "qr", "cybersource")
-        ->  pkg.qr.services.pay:12 — context 'qr' reads the section 'cybersource' of ...
+        ->  pkg.qr.services.pay:12 — 'qr' reads the section 'cybersource' of ...
     """
 
     module: str
     line: int
-    context: str
+    bounded_context: str
     section: str
 
     def __repr__(self) -> str:
-        """One line a failing assert prints: the module and line, its context, the section."""
+        """One line a failing assert prints: the module and line, its bounded context, the
+        section."""
         return (
-            f"{self.module}:{self.line} — context {self.context!r} reads the section "
-            f"{self.section!r} of another context"
+            f"{self.module}:{self.line} — {self.bounded_context!r} reads the section "
+            f"{self.section!r} of another bounded context"
         )
 
 
@@ -80,16 +82,18 @@ def settings_scope_violations(
     found: list[SettingsScopeViolation] = []
     for name, module in _read_modules(package).items():
         parts = name.split(".")[1:]
-        context = next((part for part in parts if part in sections), None)
-        if context is None:
+        bounded_context = next((part for part in parts if part in sections), None)
+        if bounded_context is None:
             continue
         imported = _imported_names(module.tree)
         for node in ast.walk(module.tree):
             if (
                 isinstance(node, ast.Attribute)
                 and node.attr in sections
-                and node.attr != context
+                and node.attr != bounded_context
                 and _rooted_in(node.value, imported)
             ):
-                found.append(SettingsScopeViolation(name, node.lineno, context, node.attr))
+                found.append(
+                    SettingsScopeViolation(name, node.lineno, bounded_context, node.attr)
+                )
     return sorted(found, key=lambda one: (one.module, one.line))

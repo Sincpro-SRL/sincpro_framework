@@ -90,11 +90,11 @@ class InvoiceReads(EntityReads[Invoice]):
 
 | Call | Answer |
 |---|---|
-| `bus(QueryGetInvoice(id="F-001"), ResponseInvoice)` | the invoice whose `number` is `F-001`, as `DEFAULT_READING` brings it, or `AggregateNotFound` (404) |
-| `bus(QueryGetManyInvoices(ids=["F-1", "F-2"]), ResponseInvoices)` | `invoices` in the order of `ids`, `missing` for absent keys — a text the key's field cannot hold (`"seven"` for a number) is one |
-| `bus(QueryFindInvoices(text="F-001"), ResponseListInvoices)` | the template filled with each word, 8 records, identity + display; blank text → first 8 in order; a word none of its fields could hold, or the caller may read → an empty page |
-| `bus(QueryListInvoices(), ResponseListInvoices)` | a page, each as `DEFAULT_READING` brings it, in `DEFAULT_ORDER` |
-| `bus(QueryListInvoices(criteria=<with grouping>), ResponseListInvoices)` | the same page plus `groups`: each group's `value`, `count` over the whole set, `measures`, the `criteria` that opens it and, on the deepest level with a page asked, its first `ids` and `cursor`; plus `groups_count`, how many first-level groups there are. `grouping.pagination` pages the first level; `pagination.limit: 0` reads no records |
+| `billing(QueryGetInvoice(id="F-001"), ResponseInvoice)` | the invoice whose `number` is `F-001`, as `DEFAULT_READING` brings it, or `AggregateNotFound` (404) |
+| `billing(QueryGetManyInvoices(ids=["F-1", "F-2"]), ResponseInvoices)` | `invoices` in the order of `ids`, `missing` for absent keys — a text the key's field cannot hold (`"seven"` for a number) is one |
+| `billing(QueryFindInvoices(text="F-001"), ResponseListInvoices)` | the template filled with each word, 8 records, identity + display; blank text → first 8 in order; a word none of its fields could hold, or the caller may read → an empty page |
+| `billing(QueryListInvoices(), ResponseListInvoices)` | a page, each as `DEFAULT_READING` brings it, in `DEFAULT_ORDER` |
+| `billing(QueryListInvoices(criteria=<with grouping>), ResponseListInvoices)` | the same page plus `groups`: each group's `value`, `count` over the whole set, `measures`, the `criteria` that opens it and, on the deepest level with a page asked, its first `ids` and `cursor`; plus `groups_count`, how many first-level groups there are. `grouping.pagination` pages the first level; `pagination.limit: 0` reads no records |
 
 ## 4. The caller's criteria wins, part by part
 

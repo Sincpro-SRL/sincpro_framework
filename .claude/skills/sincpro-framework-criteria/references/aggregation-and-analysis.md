@@ -82,7 +82,7 @@ for bucket in repository.group_by_levels(Invoice, criteria):
   DTO for groups.
 
 ```python
-answer = bus(QueryListInvoices(criteria=criteria), ResponseListInvoices)
+answer = billing(QueryListInvoices(criteria=criteria), ResponseListInvoices)
 answer.groups      # [Bucket(value="paid", count=187, measures={…}, criteria=…, ids=[…], cursor="…"), …]
 answer.groups_count  # 3 — the screen's «1–80 of 800 groups»
 answer.invoices    # the records the store answers for the same criteria
@@ -154,4 +154,4 @@ september = whole.narrow({"field": "posted_at", "operator": ">=", "value": "2026
 - `invalidate_on_commit(database, cache, *aggregates)` (from `sincpro_framework.data_layer.orm`) lets go of an
   aggregate's reads when a write of it commits (not at the flush, not on rollback).
 
-The cache of a bus Query's answer is `bus.cache.queries` (`sincpro-framework-caching`), a different thing.
+The cache of a bus Query's answer is `billing.cache.queries` (`sincpro-framework-caching`), a different thing.

@@ -16,9 +16,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
@@ -58,8 +58,8 @@ class CommandReconcile(DataTransferObject):
     pass
 
 
-def _billing(name: str = "billing") -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def _billing(name: str = "billing") -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
     once = Idempotency(InMemoryKeyValue()).once(expires_after=timedelta(minutes=5))
 
     @bus.feature(CommandIssueInvoice)
@@ -141,7 +141,7 @@ def test_a_tool_is_named_by_its_dto_without_the_kind() -> None:
 
 
 def test_a_declared_name_and_title_win_and_reach_tools_list() -> None:
-    bus = UseFramework("named", log_after_execution=False)
+    bus = BoundedContext("named", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @mcp("emitir_factura", title="Emitir factura")
@@ -161,7 +161,7 @@ def test_the_composition_overrides_a_tool_name() -> None:
 
 
 def test_two_contexts_answering_one_name_are_prefixed_by_their_group_only_there() -> None:
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
 
     @sales.feature(CommandIssueInvoice)
     @mcp()
@@ -177,8 +177,8 @@ def test_two_contexts_answering_one_name_are_prefixed_by_their_group_only_there(
     assert answered.structured_content == {"number": "V-1"}
 
 
-def _declaring(bus_name: str, tool: str) -> UseFramework:
-    bus = UseFramework(bus_name, log_after_execution=False)
+def _declaring(bus_name: str, tool: str) -> BoundedContext:
+    bus = BoundedContext(bus_name, log_after_execution=False)
 
     @bus.feature(QueryInvoice)
     @mcp(tool)
@@ -207,7 +207,7 @@ def test_a_derived_name_yields_to_a_declared_one_by_its_prefix() -> None:
 
 
 def test_one_context_answering_one_name_twice_is_refused() -> None:
-    bus = UseFramework("twice", log_after_execution=False)
+    bus = BoundedContext("twice", log_after_execution=False)
 
     class CommandInvoice(DataTransferObject):
         pass
@@ -227,7 +227,7 @@ def test_one_context_answering_one_name_twice_is_refused() -> None:
     assert any("invoice" in one and "answered by" in one for one in _verify(bus))
 
 
-def _verify(bus: UseFramework) -> list[str]:
+def _verify(bus: BoundedContext) -> list[str]:
     return McpGateway([bus]).verify()
 
 
@@ -255,7 +255,7 @@ def _annotations(tools: Mapping[str, Any], name: str) -> dict[str, Any]:
 
 def test_hints_are_derived_from_the_use_case_and_reach_tools_list() -> None:
     bus = _billing()
-    writes = UseFramework("writes", log_after_execution=False)
+    writes = BoundedContext("writes", log_after_execution=False)
 
     class CommandPurge(DataTransferObject):
         pass
@@ -296,7 +296,7 @@ def test_the_manifest_carries_the_resolved_hints() -> None:
 
 
 def test_a_hint_that_contradicts_a_fact_is_refused() -> None:
-    bus = UseFramework("contradicts", log_after_execution=False)
+    bus = BoundedContext("contradicts", log_after_execution=False)
 
     @bus.feature(QueryInvoice)
     @mcp(destructive=True)
@@ -308,7 +308,7 @@ def test_a_hint_that_contradicts_a_fact_is_refused() -> None:
 
 
 def test_a_deprecated_tool_says_so_first_in_its_description() -> None:
-    bus = UseFramework("deprecated", log_after_execution=False)
+    bus = BoundedContext("deprecated", log_after_execution=False)
 
     @bus.feature(QueryInvoice)
     @mcp(deprecated=Deprecation(sunset=date(2099, 1, 1), replacement=CommandIssueInvoice))
@@ -340,11 +340,11 @@ ISSUER = Identity.user("user:1", tenant="bo", permissions={BillingPermission.ISS
 CLERK = Identity.user("user:2", tenant="bo")
 
 
-def _guarded() -> UseFramework:
+def _guarded() -> BoundedContext:
     auth = AccessControl[BillingPermission](
         providers=[StaticProvider({"t-issuer": ISSUER, "t-clerk": CLERK})]
     )
-    bus = UseFramework("mcp-guarded", log_after_execution=False)
+    bus = BoundedContext("mcp-guarded", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE)
@@ -391,7 +391,7 @@ def test_a_harmless_hint_never_authorizes_the_bus_still_decides(
 
 def test_a_guarded_use_case_bound_for_mcp_that_declares_nothing_is_open() -> None:
     auth = AccessControl[BillingPermission]()
-    bus = UseFramework("mcp-undeclared", log_after_execution=False)
+    bus = BoundedContext("mcp-undeclared", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @mcp()
@@ -415,7 +415,7 @@ def test_the_catalog_of_one_bus_names_tools_by_their_dto() -> None:
 
 
 def test_the_catalog_over_several_buses_is_the_gateway_in_catalog_exposure() -> None:
-    sales = UseFramework("ventas", log_after_execution=False)
+    sales = BoundedContext("ventas", log_after_execution=False)
 
     @sales.app_service(CommandReconcile)
     class Close(ApplicationService):

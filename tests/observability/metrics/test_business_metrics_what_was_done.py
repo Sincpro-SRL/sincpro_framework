@@ -4,11 +4,11 @@ timed — `sincpro.run` says which — and count, sum and measure nothing."""
 from datetime import timedelta
 
 from sincpro_framework import (
+    BoundedContext,
     DataTransferObject,
     DryRunnable,
     Feature,
     Preview,
-    UseFramework,
 )
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.observability.field_paths import field_path
@@ -31,10 +31,10 @@ class ResponseCharge(DataTransferObject):
     charged: int
 
 
-def charges_bus() -> tuple[UseFramework, list[int]]:
+def charges_bus() -> tuple[BoundedContext, list[int]]:
     """A bus whose charges count and sum what was charged, run once per request by type."""
     charged: list[int] = []
-    bus = UseFramework("billing-metrics-done", log_after_execution=False)
+    bus = BoundedContext("billing-metrics-done", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
     bus.idempotency.declare_for(WriteCommand, expires_after=timedelta(minutes=2))
 

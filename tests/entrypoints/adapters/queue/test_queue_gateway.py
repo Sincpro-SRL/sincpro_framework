@@ -13,7 +13,7 @@ from faststream import AckPolicy
 from faststream.kafka import KafkaBroker
 from faststream.rabbit import RabbitBroker
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.entrypoints import Exposure, QueueGateway, QueueKind, queue
@@ -51,11 +51,11 @@ ISSUE_CHANNEL = "billing.invoices.issue"
 SALES = "urn:svc:sales"
 
 
-def billing_bus(ran: list[str], name: str = "billing") -> UseFramework:
+def billing_bus(ran: list[str], name: str = "billing") -> BoundedContext:
     """`IssueInvoice` consumed from its channel, from sales only; `Reconcile` not on the queue.
     The amount picks what happens: negative a domain refusal, 0 an inside failure."""
 
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @queue.consumes(ISSUE_CHANNEL, producers=(SALES,), max_attempts=3)
@@ -75,10 +75,10 @@ def billing_bus(ran: list[str], name: str = "billing") -> UseFramework:
     return bus
 
 
-def accounting_bus(heard: list[str], name: str = "accounting") -> UseFramework:
+def accounting_bus(heard: list[str], name: str = "accounting") -> BoundedContext:
     """Hears `InvoiceIssued` in group `accounting` (`@queue.hears`) and `InvoiceVoided` by being
     registered for it — in the context's own group."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(InvoiceIssued)
     @queue.hears(group="accounting")
@@ -98,7 +98,7 @@ def _channels(gateway: QueueGateway) -> dict[str, str]:
     """Each channel and what it carries, by identity: a Command's `context.Class`, an event's
     name — written here without the context, so one expectation fits every bus."""
     return {
-        entry.name: entry.command.removeprefix(f"{entry.context}.")
+        entry.name: entry.command.removeprefix(f"{entry.bounded_context}.")
         for entry in gateway.manifest()
     }
 
@@ -223,7 +223,7 @@ def test_two_contexts_hearing_one_event_in_one_group_share_one_subscription():
 def test_a_consumer_without_producers_or_access_is_consumed_open():
     """`producers=` is a filter a consumer may add, never a condition to be consumed: one
     with neither it nor an AccessControl is open — anyone sending to its channel runs it."""
-    no_producers = UseFramework("open", log_after_execution=False)
+    no_producers = BoundedContext("open", log_after_execution=False)
 
     @no_producers.feature(CommandReconcile)
     @queue.consumes("ops.reconcile")
@@ -269,7 +269,7 @@ def test_attempts_and_concurrency_are_positive():
 def test_a_port_is_a_queue_wire_and_brings_its_own_broker():
     wire = QueueWire(KafkaBroker())
 
-    assert QueueGateway(port=wire, instances=[billing_bus([])]).queue_wire is wire
+    assert QueueGateway(port=wire, bounded_contexts=[billing_bus([])]).queue_wire is wire
     with pytest.raises(ValueError):
         QueueGateway(KafkaBroker(), port=wire)
     with pytest.raises(TypeError):

@@ -16,11 +16,11 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.domain.layers import Scalar
 from sincpro_framework.entrypoints.domain.surface import Operation
 from sincpro_framework.introspection.entity_tags import role_of
 from sincpro_framework.sincpro_abstractions import DataTransferObject
-from sincpro_framework.use_bus import UseFramework
 
 PACKAGE_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 STRUCT_TYPE = "google.protobuf.Struct"
@@ -60,7 +60,7 @@ class GrpcMethodSpec(DataTransferObject):
     service: str
     method: str
     path: str
-    framework: UseFramework
+    bounded_context: BoundedContext
     operation: Operation
     deprecated: bool = False
 

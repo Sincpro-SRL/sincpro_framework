@@ -13,7 +13,7 @@ from decimal import Decimal
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Criteria,
@@ -126,8 +126,8 @@ SKU_7 = Product(code="SKU-7")
 SKU_9 = Product(code="SKU-9")
 
 
-def bus_with(repository: MemoryRepository) -> UseFramework:
-    bus = UseFramework("exports", log_after_execution=False)
+def bus_with(repository: MemoryRepository) -> BoundedContext:
+    bus = BoundedContext("exports", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(
@@ -165,7 +165,7 @@ def stored[T](repository: MemoryRepository, kind: type[T], identity: str) -> T:
     return found
 
 
-def exported(bus: UseFramework, query: Export) -> bytes:
+def exported(bus: BoundedContext, query: Export) -> bytes:
     return b"".join(bus(query, Streamed))
 
 

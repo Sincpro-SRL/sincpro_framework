@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from sqlalchemy import Column, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -63,8 +63,8 @@ class Timeline:
     steps: int
 
 
-def build(repository: Repository) -> UseFramework:
-    bus = UseFramework("notifications", log_after_execution=False)
+def build(repository: Repository) -> BoundedContext:
+    bus = BoundedContext("notifications", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature([OrderPlaced, StockReserved, StockRejected, InvoiceIssued])

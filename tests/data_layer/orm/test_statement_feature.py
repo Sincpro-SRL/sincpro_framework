@@ -11,7 +11,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import Column, MetaData, Table, Text, column, text
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import BoundedContext, Feature
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.ddd import Criteria, Query, ResponsePaginatedQuery
 from sincpro_framework.ddd.criteria import Pagination
@@ -65,7 +65,7 @@ def billing(engine_url, things):
             )
 
     guard = AccessControl[LabelPermission]()
-    bus = UseFramework("labelled-things", log_after_execution=False)
+    bus = BoundedContext("labelled-things", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(QueryLabelledThings)

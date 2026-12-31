@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.plugins.auth import AccessControl, Credentials, Identity, security
@@ -99,7 +99,7 @@ class Platform:
         self.tenancy = Tenancy(
             memberships=memberships, catalog=self.catalog, sessions=self.issuer
         )
-        self.bus = UseFramework("platform", log_after_execution=False)
+        self.bus = BoundedContext("platform", log_after_execution=False)
         clients = self.tenancy.per_tenant(lambda tenant: Odoo(**tenant.placement))
         self.bus.add_dependency("odoo", clients.routed())
         self.auth.on(self.bus)

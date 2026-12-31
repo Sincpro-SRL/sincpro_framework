@@ -6,7 +6,7 @@ to.
     publication.put(event, ResponseDTO)            →  ResponseDTO: the subscriber's answer
     await publication.aput(event, ResponseDTO)
 
-The typed form is the same promise `UseFramework.__call__` makes for a command: the caller
+The typed form is the same promise `BoundedContext.__call__` makes for a command: the caller
 names the type it expects and gets it back typed. It only holds where somebody can answer in
 the same call — a `SyncQueue` with exactly one bus for that event. A `BackgroundQueue` cannot
 answer from another process, and two buses have no one answer, so both are refused rather than

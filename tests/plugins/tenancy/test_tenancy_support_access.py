@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.exceptions import ProgrammingError
@@ -87,8 +87,8 @@ class CommandLeave(LeaveTenant):
     pass
 
 
-def billing(name: str, tenancy: Tenancy) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def billing(name: str, tenancy: Tenancy) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature(QueryWhere)
@@ -126,7 +126,7 @@ def tenancy(clock, told) -> Tenancy:
     )
 
 
-def where(bus: UseFramework) -> str | None:
+def where(bus: BoundedContext) -> str | None:
     with bus.context(IN_ACME, kind=CALLER):
         answer: Any = bus(QueryWhere(), ResponseWhere)
     return None if answer is None else answer.active

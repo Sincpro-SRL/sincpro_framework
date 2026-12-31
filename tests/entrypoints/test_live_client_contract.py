@@ -1,5 +1,5 @@
 """The client contract served live: every HTTP gateway answers each bounded
-context's contract at `/client-contract/<context>.json` — the bytes the export writes —, tagged by
+context's contract at `/client-contract/<bounded_context>.json` — the bytes the export writes —, tagged by
 its version and `304` to a client that holds it; a use case registered while it runs changes the
 document and its tag with no restart.
 """
@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import pytest
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd import Entity, EntityID
 from sincpro_framework.entrypoints import RpcGateway, export_client_contract, rpc
 
@@ -27,8 +27,8 @@ class CommandReopenIssue(DataTransferObject):
     issue_id: EntityID[Issue]
 
 
-def tracker() -> UseFramework:
-    bus = UseFramework("tracker", log_after_execution=False)
+def tracker() -> BoundedContext:
+    bus = BoundedContext("tracker", log_after_execution=False)
 
     @bus.feature(CommandCloseIssue)
     @rpc()
@@ -113,7 +113,7 @@ def test_the_fastapi_gateway_serves_it_too_out_of_its_openapi_document(tmp_path)
     pytest.importorskip("fastapi")
     from sincpro_framework.entrypoints import RestGateway, rest
 
-    bus = UseFramework("desk", log_after_execution=False)
+    bus = BoundedContext("desk", log_after_execution=False)
 
     @bus.feature(CommandCloseIssue)
     @rest.post("/issues/{issue_id}/close")

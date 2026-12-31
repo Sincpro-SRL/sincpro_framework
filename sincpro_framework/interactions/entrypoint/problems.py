@@ -10,33 +10,34 @@ from sincpro_framework.context import StoreSection
 from sincpro_framework.interactions.entrypoint.interaction import Interaction
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
-def registered(bus: "UseFramework") -> list[type[Interaction[Any]]]:
-    """Every interaction class `bus` answers, in the order it registered them."""
+def registered(bounded_context: "BoundedContext") -> list[type[Interaction[Any]]]:
+    """Every interaction class `bounded_context` answers, in the order it registered them."""
     found: list[type[Interaction[Any]]] = []
-    for handler in bus.app_service_handlers().values():
+    for handler in bounded_context.app_service_handlers().values():
         if issubclass(handler, Interaction) and handler not in found:
             found.append(handler)
     return found
 
 
-def find_interaction_problems(bus: "UseFramework") -> list[str]:
-    """What the interactions `bus` registered declare that will hurt, one sentence each.
+def find_interaction_problems(bounded_context: "BoundedContext") -> list[str]:
+    """What the interactions `bounded_context` registered declare that will hurt, one sentence
+    each.
 
     - `expires` past the lifetime of the store's entries (`entry_ttl`): the entry is gone
       before its deadline, and its `release` never runs.
     - A public method that takes an interaction's call but is not marked
-      `@<bus>.interaction.operation`: no client can call it.
+      `@<bounded context>.interaction.operation`: no client can call it.
 
     Context: living in process memory, and expiring with no `release`, are choices, not
     problems — the state lives as long as the process, and `release` gives back only what an
     interaction holds outside its state.
     """
     problems: list[str] = []
-    interactions = registered(bus)
-    store = bus.store(StoreSection.INTERACTIONS)
+    interactions = registered(bounded_context)
+    store = bounded_context.store(StoreSection.INTERACTIONS)
     for interaction in interactions:
         declaration = interaction.declaration
         lifetime = store.entry_ttl
@@ -46,7 +47,7 @@ def find_interaction_problems(bus: "UseFramework") -> list[str]:
             and declaration.expires > lifetime
         ):
             problems.append(
-                f"{bus.name}.{interaction.__name__} expires after {declaration.expires} but its "
+                f"{bounded_context.name}.{interaction.__name__} expires after {declaration.expires} but its "
                 f"store forgets an entry {lifetime} after its last write: it is gone before its "
                 "deadline and its release never runs — give the interactions a store with a "
                 "longer entry_ttl (store_context_in(store, interactions=KeyValueContexts(…, "
@@ -54,8 +55,8 @@ def find_interaction_problems(bus: "UseFramework") -> list[str]:
             )
         for member in declaration.unmarked:
             problems.append(
-                f"{bus.name}.{interaction.__name__}.{member} takes an interaction's call but is "
-                f"no operation: mark it @{bus.name}.interaction.operation, or it is a method "
+                f"{bounded_context.name}.{interaction.__name__}.{member} takes an interaction's call but is "
+                f"no operation: mark it @{bounded_context.name}.interaction.operation, or it is a method "
                 "only the class calls"
             )
     return problems

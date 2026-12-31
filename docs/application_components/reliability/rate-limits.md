@@ -66,7 +66,7 @@ flowchart LR
 ```python
 from datetime import UTC, datetime, timedelta
 
-from sincpro_framework import CallNext, DataTransferObject, Feature, UseFramework
+from sincpro_framework import CallNext, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.infrastructure.rate_limiter import RateLimited, RateLimiter
 
@@ -82,7 +82,7 @@ per_buyer = RateLimiter(
     clock=lambda: at[0].timestamp(),
 )
 
-shop = UseFramework("rate-limited-shop", log_after_execution=False)
+shop = BoundedContext("rate-limited-shop", log_after_execution=False)
 
 
 class CommandBuy(DataTransferObject):

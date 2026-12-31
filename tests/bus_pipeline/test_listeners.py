@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.bus_pipeline.incomes.listeners import start_listeners
 from sincpro_framework.bus_pipeline.outcomes.listeners import (
     completion_listeners,
@@ -28,8 +28,8 @@ def nobody_listens_after():
     failure_listeners.clear()
 
 
-def _warehouse(name: str, labels: list[str] | None = None) -> UseFramework:
-    warehouse = UseFramework(name, log_after_execution=False)
+def _warehouse(name: str, labels: list[str] | None = None) -> BoundedContext:
+    warehouse = BoundedContext(name, log_after_execution=False)
 
     @warehouse.feature(CommandReserveStock)
     class ReserveStock(Feature):
@@ -72,7 +72,7 @@ def test_the_name_a_bus_was_given_is_the_one_everything_about_it_carries():
     warehouse(CommandReserveStock())
 
     assert warehouse.name == "listeners-named"
-    assert warehouse.observability.bus_name == warehouse.name
+    assert warehouse.observability.bounded_context == warehouse.name
     assert heard[0].bus == warehouse.name
     assert heard[0].use_case == f"{warehouse.name}.CommandReserveStock"
     assert labels == [warehouse.name]
@@ -83,12 +83,12 @@ def test_a_bus_nobody_listens_to_never_builds_an_event():
     """The events load the DDD layer: a process nobody listens in never loads them."""
     program = """
 import sys
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 
 class CommandReserveStock(DataTransferObject):
     pass
 
-shop = UseFramework("listeners-unheard", log_after_execution=False)
+shop = BoundedContext("listeners-unheard", log_after_execution=False)
 
 @shop.feature(CommandReserveStock)
 class ReserveStock(Feature):
@@ -117,7 +117,7 @@ class StockUnavailable(Exception):
     pass
 
 
-def _failing_warehouse(name: str) -> UseFramework:
+def _failing_warehouse(name: str) -> BoundedContext:
     warehouse = _warehouse(name)
 
     @warehouse.feature(CommandRelease)

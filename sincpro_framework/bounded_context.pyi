@@ -1,6 +1,6 @@
-"""The typed surface of `UseFramework` — what an IDE shows a project: every mixin's methods on
-one class, `bus(dto, ResponseType)` answering that type, `bus.deps` typed by its
-`DependencyContextType`. The implementation is `use_bus.py`.
+"""The typed surface of `BoundedContext` — what an IDE shows a project: every mixin's methods on
+one class, `billing(dto, ResponseType)` answering that type, `billing.deps` typed by its
+`DependencyContextType`. The implementation is `bounded_context.py`.
 """
 
 from datetime import timedelta
@@ -49,16 +49,16 @@ from .sincpro_abstractions import DataTransferObject, TypeDTO, TypeDTOResponse
 DTOClass = type[DataTransferObject] | type[DataclassInstance]
 DTORegistration = DTOClass | list[DTOClass]
 
-class UseFramework(BusContextMixin, Generic[TDeps]):
+class BoundedContext(BusContextMixin, Generic[TDeps]):
     """
-    One bounded context's bus — where its use cases are registered, its dependencies
+    One bounded context of a service — where its use cases are registered, its dependencies
     wired, and it is called.
 
-    Parameterize with ``DependencyContextType`` so ``framework.deps`` is typed::
+    Parameterize with its ``DependencyContextType`` so ``billing.deps`` is typed::
 
-        framework = UseFramework[DependencyContextType]("my_context")
-        framework.add_dependency("database", db_instance)
-        framework.deps.database  # same instance Features receive as self.database
+        billing = BoundedContext[BillingDependencyContextType]("billing")
+        billing.add_dependency("invoices", InvoiceRepository(session))
+        billing.deps.invoices  # same instance Features receive as self.invoices
     """
 
     log_after_execution: bool
@@ -78,7 +78,7 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
 
     def __init__(
         self,
-        bundled_context_name: str = "sincpro_framework",
+        name: str = "sincpro_framework",
         log_after_execution: bool = True,
         log_app_services: bool = True,
         log_features: bool = True,
@@ -87,12 +87,12 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         metric_labels: Iterable[Any] = (),
         async_threads: int | None = None,
     ) -> None:
-        """A bus for the bounded context `bundled_context_name`, built on its first call.
+        """The bounded context `name`, its bus built on the first call.
 
-            UseFramework("billing", hide_in_logs=["TOKEN"], metric_labels=["company"])
-            UseFramework("sandbox", async_threads=8)     # threads of its own for its async doors
+            BoundedContext("billing", hide_in_logs=["TOKEN"], metric_labels=["company"])
+            BoundedContext("sandbox", async_threads=8)     # threads of its own for its async doors
 
-        The name is its logger, its GlitchTip app and the prefix of its use cases' names.
+        `name` is its logger, its GlitchTip app and the prefix of its use cases' names.
         `log_*` silence execution logs (all, or one kind); `package` is the distribution named
         in the Sentry release and OTel `service.name`; `hide_in_logs` removes context keys from
         every signal; `metric_labels` puts context keys on every metric series — a key
@@ -219,10 +219,10 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         """Every DTO answered now → the class answering it, without building the bus."""
         ...
 
-    def extend(self, extension: Callable[[UseFramework[TDeps]], None]) -> None:
-        """Wire a component into this bus and into every bus `fresh()` makes of it —
-        `extension(bus)` registers its interceptors, dependencies or handlers. After the bus
-        was built, the extension answers from the next execution, whole."""
+    def extend(self, extension: Callable[[BoundedContext[TDeps]], None]) -> None:
+        """Wire a component into this bounded context and into every one `fresh()` makes of it —
+        `extension(bounded_context)` registers its interceptors, dependencies or handlers. After
+        the bus was built, the extension answers from the next execution, whole."""
         ...
 
     @property
@@ -285,8 +285,8 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         """The bounded context's name — its logger, its GlitchTip app, its OTel service."""
         ...
 
-    def fresh(self) -> "UseFramework[TDeps]":
-        """A new bus of this context, not built, with everything registered on this one again,
+    def fresh(self) -> "BoundedContext[TDeps]":
+        """This bounded context again, its bus not built, with everything registered on this one,
         in order — the same settings, dependencies and observability."""
         ...
 
@@ -516,7 +516,7 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
 
     def store(self, section: StoreSection | None = ...) -> ContextStore:
         """Where this bounded context stores `section`: the store it named for the section, else
-        its own store (`bus.store_context_in`), else the process's (`store_context_in`), else
+        its own store (`billing.store_context_in`), else the process's (`store_context_in`), else
         this process's memory."""
         ...
 

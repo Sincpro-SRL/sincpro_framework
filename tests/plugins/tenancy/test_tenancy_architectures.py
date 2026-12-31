@@ -7,7 +7,7 @@ import asyncio
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import ContextExecutor, context_propagation, context_scopes
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, Hook, Hooks
@@ -45,7 +45,7 @@ def _store(*tenants: str) -> MemoryRepository:
 
 def test_a_hook_runs_inside_the_isolation_of_its_use_case():
     tenancy = Tenancy()
-    bus = UseFramework("tenancy-hooks", log_after_execution=False)
+    bus = BoundedContext("tenancy-hooks", log_after_execution=False)
     hooks = Hooks(None).inject(bus)
     seen: list[int] = []
     store = MemoryRepository(Invoice(tenant_id="globex"), hooks=hooks)
@@ -70,7 +70,7 @@ def test_a_hook_runs_inside_the_isolation_of_its_use_case():
 
 def test_a_thread_handed_the_context_inherits_the_isolation():
     tenancy = Tenancy()
-    bus = UseFramework("tenancy-threads", log_after_execution=False)
+    bus = BoundedContext("tenancy-threads", log_after_execution=False)
     store = _store("acme", "globex", "globex")
     tenancy.on(bus)
 
@@ -88,7 +88,7 @@ def test_a_thread_handed_the_context_inherits_the_isolation():
 
 def test_an_async_call_runs_isolated_in_its_tenant():
     tenancy = Tenancy()
-    bus = UseFramework("tenancy-aio", log_after_execution=False)
+    bus = BoundedContext("tenancy-aio", log_after_execution=False)
     store = _store("acme", "globex", "globex")
     tenancy.on(bus)
 

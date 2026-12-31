@@ -14,10 +14,10 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
     NextStep,
-    UseFramework,
     problem_of,
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -74,8 +74,8 @@ class ResponseCount(DataTransferObject):
     value: int
 
 
-def billing(tenancy: Tenancy) -> UseFramework:
-    bus = UseFramework("layer-billing", log_after_execution=False)
+def billing(tenancy: Tenancy) -> BoundedContext:
+    bus = BoundedContext("layer-billing", log_after_execution=False)
     bus.add_dependency("store", MemoryRepository())
     tenancy.on(bus)
 
@@ -156,7 +156,7 @@ def test_find_problems_names_what_would_not_work_as_declared():
     ]
 
     tenancy.discriminator(Invoice, field="company", refers_across=["customer"])
-    bus = UseFramework("layer-problems", log_after_execution=False)
+    bus = BoundedContext("layer-problems", log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature(QueryReport)

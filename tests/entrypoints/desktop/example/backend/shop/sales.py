@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import Column, Integer
 from sqlalchemy.orm import registry
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.orm import Repository, map_aggregates, template_table
 from sincpro_framework.ddd import (
     Entity,
@@ -64,7 +64,7 @@ map_aggregates(
 database = DesktopDatabase("main.sqlite3")
 scale = desktop_program("scale")
 
-sales = UseFramework("shop", log_after_execution=False)
+sales = BoundedContext("shop", log_after_execution=False)
 sales.add_dependency("repository", Repository(database))
 sales.add_dependency("scale", HttpClient("scale", scale.address))
 

@@ -3,7 +3,7 @@ aggregate (`RecordRules`, a data filter) and which of their fields (`FieldRules`
 access), for the identity in play — the framework's reads and the project's alike.
 
     with DataFilters.applied(RecordRules(access, decisions)):
-        bus(QueryListOrders())         ->  the seller's own orders
+        billing(QueryListOrders())         ->  the seller's own orders
 
 Context: each is built for one call, and what it asks of the providers is asked once per
 identity and tenant within it — a block that enters another company asks again. The identity is

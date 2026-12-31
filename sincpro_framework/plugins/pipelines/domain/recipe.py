@@ -129,8 +129,10 @@ class PipelineDeclaration:
         return tuple(wrapped)
 
     @classmethod
-    def problems(cls, command: type, answered: Collection[type], bus: str) -> list[str]:
-        """What a bus named `bus`, answering `answered`, would miss when it runs this pipeline
+    def problems(
+        cls, command: type, answered: Collection[type], bounded_context: str
+    ) -> list[str]:
+        """What `bounded_context`, answering `answered`, would miss when it runs this pipeline
         for `command` — said, never refused.
 
             problems(CommandRunNightly, {CommandCollect}, "billing")
@@ -153,7 +155,7 @@ class PipelineDeclaration:
             if step not in answered:
                 found.append(
                     f"pipeline {cls.__name__}: step {step.__name__} is not answered by "
-                    f"'{bus}': it fails when the run reaches it"
+                    f"'{bounded_context}': it fails when the run reaches it"
                 )
             taken = {*given, *(ENDING if step is cls.always else ())}
             found.extend(

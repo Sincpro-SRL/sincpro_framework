@@ -3,7 +3,7 @@ not be answered by any handler."""
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 
 
 class WriteCommand(DataTransferObject):
@@ -22,8 +22,8 @@ class QueryLeads(DataTransferObject):
     pass
 
 
-def crm(seen: list[str], subclasses: bool) -> UseFramework:
-    bus = UseFramework(f"crm-subclasses-{subclasses}", log_after_execution=False)
+def crm(seen: list[str], subclasses: bool) -> BoundedContext:
+    bus = BoundedContext(f"crm-subclasses-{subclasses}", log_after_execution=False)
 
     for command in (CommandCreateLead, CommandCreateQuote, QueryLeads):
 

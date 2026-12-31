@@ -31,7 +31,7 @@ does not fit in the invoice either: an entity does not call anybody.
 
 - **A class per rule, and its moments are its methods.** `before_save`, `after_read`: what a hook does is
   read in its name and in the names of its methods.
-- **It is given what a Feature is given.** `self.<dependency>`, `self.context` and `self.bus`, so the limit
+- **It is given what a Feature is given.** `self.<dependency>`, `self.context` and `self.bounded_context`, so the limit
   is asked to the system that knows it.
 - **They are a collection that somebody passes.** `Repository(database, billing_hooks)`. There is no global
   list, two contexts have two collections, and a test passes the ones it wants.
@@ -63,7 +63,7 @@ sequenceDiagram
 from dataclasses import dataclass
 from typing import TypedDict
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, Hook, Hooks, exceptions
 
@@ -94,10 +94,10 @@ class BillingContext(TypedDict, total=False):  # what a request carries, declare
 
 class BillingHook(Hook[BillingContext], DependencyContextType):
     """The bounded context's base hook, typed as its Feature is: `self.<dependency>` from
-    `DependencyContextType`, `self.context` from `Hook[BillingContext]`, and `self.bus`."""
+    `DependencyContextType`, `self.context` from `Hook[BillingContext]`, and `self.bounded_context`."""
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 billing.add_dependency("billing", BillingClient())
 billing.add_dependency("trail", [])
 
@@ -168,7 +168,7 @@ class SalesHook(Hook, SalesDependencies):
     """The sales context's base hook."""
 
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 sales.add_dependency("customers", MemoryRepository(Customer(id="c1", credit_limit=1_000)))
 
 
@@ -185,7 +185,7 @@ sales_hooks = Hooks(None).inject(sales)
 class RespectsTheCreditLimit(SalesHook):
     def before_save(self, order: SalesOrder) -> None:
         customer = self.customers.get(Customer, order.customer_id)  # another repository
-        rate = self.bus(QueryExchangeRate(currency=order.currency), ResponseExchangeRate).rate
+        rate = self.bounded_context(QueryExchangeRate(currency=order.currency), ResponseExchangeRate).rate
         if customer is None or order.total * rate > customer.credit_limit:
             raise exceptions.DomainError(f"over the credit limit, asked by {self.context.get('user_id')}")
 
@@ -327,7 +327,7 @@ except exceptions.ProgrammingError as refused:
 | `@hooks.on(Invoice)`, `on([Invoice, CreditNote])`, `on(object)` | For one kind of record, for several, for all |
 | `sequence=`, `before=`, `after=` | Its place among the others |
 | `replaces=Other`, `extends=Other` | In the place of another; as a subclass that calls it |
-| `hooks.inject(bus)` | Gives them the bus, where the context is composed |
+| `hooks.inject(billing)` | Gives them the bus, where the context is composed |
 | `hooks.without(One)`, `hooks.combined_with(others)` | Another collection, for a test or for a service that joins two |
 | `Repository(database, hooks)`, `MemoryRepository(hooks=hooks)` | Who runs them |
 

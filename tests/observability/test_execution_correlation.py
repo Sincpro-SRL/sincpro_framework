@@ -5,7 +5,7 @@
     a context key declared as a metric label on every series
     field_path(ContextType)["field"]                 read off the context by the decorators
 
-Each test drives the public doors only: `UseFramework`, `bus.context`, the decorators, an
+Each test drives the public doors only: `BoundedContext`, `bus.context`, the decorators, an
 in-memory recorder, a captured log line, a fake GlitchTip and the in-memory span exporter.
 """
 
@@ -18,9 +18,9 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.context import ContextKey, in_context
@@ -61,8 +61,10 @@ class GatewayDown(Exception):
     pass
 
 
-def _bus(name: str = "billing", log_after_execution: bool = False, **options) -> UseFramework:
-    framework = UseFramework(name, log_after_execution=log_after_execution, **options)
+def _bus(
+    name: str = "billing", log_after_execution: bool = False, **options
+) -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=log_after_execution, **options)
     framework.observability._module_name = "not_a_distribution"
     return framework
 

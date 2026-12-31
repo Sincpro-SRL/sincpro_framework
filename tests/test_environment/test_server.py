@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.applications import Starlette
 
-from sincpro_framework import DataTransferObject, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.test_environment import (
     DataPolicy,
@@ -96,7 +96,7 @@ class Printer:
 
 
 def test_a_dependency_that_takes_and_answers_bytes_is_called_from_outside():
-    archive = UseFramework("archive", log_after_execution=False)
+    archive = BoundedContext("archive", log_after_execution=False)
     archive.add_dependency("printer", Printer())
     environment = TestEnvironment(
         TestEnvironmentConfiguration(

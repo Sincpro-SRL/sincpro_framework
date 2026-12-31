@@ -21,9 +21,9 @@ from starlette.testclient import TestClient
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
@@ -70,9 +70,9 @@ def _billing(
     issue: Callable[[type], type] = rpc(),
     read: Callable[[type], type] = rpc(),
     build: bool = True,
-) -> UseFramework:
+) -> BoundedContext:
     """`IssueInvoice` and `GetInvoice` bound for JSON-RPC by default; `Reconcile` never."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @issue
@@ -141,7 +141,7 @@ def test_a_declared_method_is_named_namespace_dot_operation_with_no_layer() -> N
 def test_the_name_is_unchanged_when_a_feature_becomes_an_application_service() -> None:
     """A Feature promoted to an ApplicationService is an internal change: no client sees it."""
     as_feature = _billing("as-feature")
-    as_app_service = UseFramework("as-app-service", log_after_execution=False)
+    as_app_service = BoundedContext("as-app-service", log_after_execution=False)
 
     @as_app_service.app_service(CommandIssueInvoice)
     @rpc()
@@ -295,7 +295,7 @@ def test_a_bus_with_no_access_control_is_published_open() -> None:
 def test_the_manifest_names_what_a_client_calls() -> None:
     manifest = RpcGateway({"billing": _billing()}).manifest()
 
-    assert [(one.wire, one.context, one.name) for one in manifest] == [
+    assert [(one.wire, one.alias, one.name) for one in manifest] == [
         ("rpc", "billing", "billing.invoice"),
         ("rpc", "billing", "billing.issue_invoice"),
     ]
@@ -340,7 +340,7 @@ class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
 
 
-def _guarded() -> UseFramework:
+def _guarded() -> BoundedContext:
     auth = AccessControl[BillingPermission](
         providers=[
             StaticProvider(
@@ -350,7 +350,7 @@ def _guarded() -> UseFramework:
     )
     idempotency = Idempotency(InMemoryKeyValue())
     once = idempotency.once(expires_after=timedelta(minutes=5))
-    bus = UseFramework("guarded-billing", log_after_execution=False)
+    bus = BoundedContext("guarded-billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @once
@@ -415,7 +415,7 @@ def _own_app(gateway: RpcGateway) -> Starlette:
     return Starlette(routes=[Route("/rpc", endpoint, methods=["POST"])])
 
 
-def _parity_bus() -> UseFramework:
+def _parity_bus() -> BoundedContext:
     auth = AccessControl[BillingPermission](
         providers=[
             StaticProvider(
@@ -423,7 +423,7 @@ def _parity_bus() -> UseFramework:
             )
         ]
     )
-    bus = UseFramework("parity-billing", log_after_execution=False)
+    bus = BoundedContext("parity-billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE)

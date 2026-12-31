@@ -9,7 +9,7 @@ import pytest
 from pydantic import Field
 from structlog.testing import capture_logs
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd import ValueObject
 from sincpro_framework.entrypoints import Entrypoint
 from sincpro_framework.entrypoints.adapters.mcp.mcp import fastmcp_callable
@@ -90,8 +90,8 @@ class ReportRawResponse(DataTransferObject):
     raw_response: Any = None
 
 
-def _build_framework() -> UseFramework:
-    framework = UseFramework("entrypoint-test", log_after_execution=False)
+def _build_framework() -> BoundedContext:
+    framework = BoundedContext("entrypoint-test", log_after_execution=False)
 
     @framework.feature(ValidateCard)
     class ValidateCardFeature(Feature):

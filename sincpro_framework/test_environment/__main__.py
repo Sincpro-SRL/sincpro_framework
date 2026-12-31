@@ -28,8 +28,8 @@ def _described(server: Any) -> list[str]:
         for name, method in dependency.methods.items():
             why = f"  — not from a client: {method.not_transferable}"
             lines.append(f"  {name}{why if method.not_transferable else ''}")
-    for context, use_cases in server.test_environment.use_cases().items():
-        lines.append(f"executions {context}: {', '.join(sorted(use_cases)) or 'no use case'}")
+    for name, use_cases in server.test_environment.use_cases().items():
+        lines.append(f"executions {name}: {', '.join(sorted(use_cases)) or 'no use case'}")
     return lines
 
 

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.orm import map_aggregates, map_events, template_table
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
@@ -91,11 +91,11 @@ class RefusedToInvoice(Exception):
     """What a step of a saga failing looks like: an ordinary exception, from one context."""
 
 
-def build(repository: Repository, ask_orders, refuse: bool = False) -> UseFramework:
+def build(repository: Repository, ask_orders, refuse: bool = False) -> BoundedContext:
     """`ask_orders` is how this context reaches the other one: a callable that runs a command
     on the `orders` bus. It is handed in rather than imported, so `billing` never learns that
     `orders` exists as a module — only that somebody can answer the question."""
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.add_dependency("ask_orders", ask_orders)
 

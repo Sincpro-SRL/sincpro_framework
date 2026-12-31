@@ -71,7 +71,7 @@ class Moves:
         Final: the store remembers the checksum of a step it applied, and what ran is logged.
         """
         engine = self.system.engine(step)
-        chain = self.system.contexts[step.context].chain(step.store)
+        chain = self.system.bounded_contexts[step.bounded_context].chain(step.store)
         start, end = (step.parent, step.id) if forward else (step.id, step.parent)
         verb = "applied" if forward else "reverted"
         started = perf_counter()
@@ -120,7 +120,9 @@ class Moves:
         """
         pending = self.upgrade_plan(to)
         for status in self.system.status().chains.values():
-            engine = self.system.contexts[status.chain.context].engines[status.chain.store]
+            engine = self.system.bounded_contexts[status.chain.bounded_context].engines[
+                status.chain.store
+            ]
             recorded = engine.checksums(status.chain)
             unrecorded = [step for step in status.applied if step.id not in recorded]
             if unrecorded:
@@ -161,23 +163,24 @@ class Moves:
         return to_revert
 
     def downgrade(self, to: str) -> list[Step]:
-        """Revert every applied step after `to`, newest first, across every context and store,
-        and answer what ran. Refused, before anything runs, as `downgrade_plan` says."""
+        """Revert every applied step after `to`, newest first, across every bounded context and
+        store, and answer what ran. Refused, before anything runs, as `downgrade_plan` says.
+        """
         to_revert = self.downgrade_plan(to)
         for step in to_revert:
             self._run(step, forward=False)
         return to_revert
 
-    def resolve(self, context: str, store: str, at: str | None) -> None:
+    def resolve(self, bounded_context: str, store: str, at: str | None) -> None:
         """Record the step a dirty store really stands on — `None` for none.
 
-        1. The context and its chain — refused when not registered.
-        2. The chain's steps from the context's manifest.
+        1. The bounded context and its chain — refused when not registered.
+        2. The chain's steps from the bounded context's manifest.
         3. `at` resolved to one of them — refused, recording nothing, when it names none.
         Final: the store recorded clean on that step, holding every step up to it with the body
         this code has.
         """
-        registry = self.system.context(context)
+        registry = self.system.bounded_context(bounded_context)
         chain = registry.chain(store)
         entry = self.system.manifest(registry).stores.get(store)
         steps = entry.steps if entry else []
@@ -187,22 +190,22 @@ class Moves:
         registry.engines[store].record_checksums(chain, held)
         self.system.logger.info(f"resolved {chain.key} at {head}")
 
-    def adopt(self, context: str, store: str) -> Step:
+    def adopt(self, bounded_context: str, store: str) -> Step:
         """Record a store that already holds what the code declares on its chain's last step.
 
-        Context: the chain's steps were written against an empty store (a baseline per context),
-        so they never ran on this one; its engine's drift is what proves the store already
-        stands where they lead.
+        Context: the chain's steps were written against an empty store (a baseline per bounded
+        context), so they never ran on this one; its engine's drift is what proves the store
+        already stands where they lead.
 
         1. Refused when the code is not intact.
-        2. The context, the chain and the store's engine — refused when not registered.
+        2. The bounded context, the chain and the store's engine — refused when not registered.
         3. Refused when the manifest has no step for this store: a baseline is written first.
         4. Refused when the store already stands on a step, or is dirty.
         5. The engine's drift: refused when it cannot tell (`None`) or reports a difference.
         Final: the store recorded clean on the chain's last step, and that step answered.
         """
         self.system.refuse_unless_intact()
-        registry = self.system.context(context)
+        registry = self.system.bounded_context(bounded_context)
         chain = registry.chain(store)
         engine = registry.engines[store]
         entry = self.system.manifest(registry).stores.get(store)
@@ -222,7 +225,7 @@ class Moves:
         if drift is None:
             raise exceptions.MigrationRefused(
                 f"the {engine.name} engine of {chain.key} cannot tell whether the store holds "
-                f"what the code declares — look at it, then run `resolve {context} {store} "
+                f"what the code declares — look at it, then run `resolve {bounded_context} {store} "
                 f"--at {last.id}`"
             )
         if drift:

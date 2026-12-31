@@ -25,7 +25,7 @@ use_context().at(ContextLevel.GLOBAL).set("maintenance", True)   # every service
 - Each level lives where its owner said: the process (`process:<service_name>`) and
   `ContextLevel.GLOBAL` (`global`) on the process's store (`store_context_in`), joined at the first
   execution of any bus; a bounded context's level (`bus:<name>`) and its execution nodes on its own
-  store (`bus.store_context_in`) — a bounded context with its own Redis never holds the process.
+  store (`billing.store_context_in`) — a bounded context with its own Redis never holds the process.
 - The bounded context's level is read by every pod of it: `global_scope=True` /
   `use_context().bus.set(...)` in one pod reaches all; a `global_scope` block puts back only its own
   keys when it ends.
@@ -42,7 +42,7 @@ name. The store holds everything of the runtime that outlives a call, each in it
 
 | `StoreSection` | Holds | Whose, unless told otherwise |
 |---|---|---|
-| `CACHE` | `bus.cache`; a `Query`'s cached answers | tenant + user; a `Query`'s, the tenant |
+| `CACHE` | `billing.cache`; a `Query`'s cached answers | tenant + user; a `Query`'s, the tenant |
 | `IDEMPOTENCY` | the answer of each write that runs once | tenant + user |
 | `DRAFTS` | a form not saved yet (`use_context().drafts()`, `Edit`) | tenant + user |
 | `SESSIONS` | `use_context().sessions()` | whoever has the id |
@@ -100,7 +100,7 @@ stays local.
 The store syncs the replicas; reads are always this process's memory. Down, every call goes on:
 joining never fails; the shared levels serve what they read last and queue their writes, sent in
 order on the latest values when it answers (same key: whoever sent last); execution nodes stay
-local and hand-offs travel by their headers' snapshot; `bus.cache` bypasses. Drafts, sessions, pipeline
+local and hand-offs travel by their headers' snapshot; `billing.cache` bypasses. Drafts, sessions, pipeline
 runs, idempotency and leases **fail** (`StoreUnavailable`): they cannot pretend to persist. After a
 failure the store is not asked for 5 s (`OUTAGE_BYPASS`, a `StoreBypass` of the process — never the
 circuit breaker, whose state lives in the store). Said once down, once back. Keep the client's

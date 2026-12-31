@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import (
     Orphans,
@@ -173,7 +173,7 @@ def store(request):
 @pytest.fixture
 def desk(store: Store):
     store.save(an_order())
-    desk = UseFramework("deep", log_after_execution=False)
+    desk = BoundedContext("deep", log_after_execution=False)
     desk.add_dependency("repository", store)
     desk.store_context_in(InMemoryContexts())
 
@@ -261,7 +261,7 @@ def test_an_import_that_changes_a_tax_alone_writes_it(store: Store, desk):
 def test_a_broken_rule_is_found_over_every_record_it_watches(store: Store):
     """The shelf of sixty books was judged over the first forty of them."""
     full = Shelf(books=[Book(title=str(number)) for number in range(60)])
-    with UseFramework("library", log_after_execution=False).context(
+    with BoundedContext("library", log_after_execution=False).context(
         {"skip_checks": "shelves of the old library"}
     ):
         store.save([full, Shelf(books=[Book(title="alone")])])

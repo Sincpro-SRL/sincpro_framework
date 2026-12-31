@@ -4,7 +4,7 @@ by the same rule `caused_by` follows — unless it already says otherwise.
 
 from dataclasses import dataclass
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import Chain, Execution
 from sincpro_framework.context.services.executions import current_execution
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -48,7 +48,7 @@ class Sink:
 
 def _run(work) -> Execution:
     """`work()` inside one execution; the execution it ran in."""
-    bus = UseFramework("identity-events", log_after_execution=False)
+    bus = BoundedContext("identity-events", log_after_execution=False)
     ran: list[Execution] = []
 
     @bus.feature(CommandIssue)

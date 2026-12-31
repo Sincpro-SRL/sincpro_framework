@@ -1,12 +1,12 @@
 """Remote execution: a bounded context executed by another service that runs the same code.
 
     billing.hosted_at("grpc://billing:50051")      the caller: this bus sends billing's DTOs there
-    serve_contexts([billing])                       the host: billing answers other services
+    serve_bounded_contexts([billing])                       the host: billing answers other services
 
 The caller's transports (`adapters/`), the Open Host that answers them (`entrypoint/`), the
-execution, the wire and the failure codec both sides run (`services/`), where a context is hosted,
-what a call travels as and what a failed one raises (`domain/`). gRPC is the `[grpc]` extra and HTTP the
-`[rpc]` one: `open_host` and `open_host_routes` load them only when asked.
+execution, the wire and the failure codec both sides run (`services/`), where a bounded context
+is hosted, what a call travels as and what a failed one raises (`domain/`). gRPC is the `[grpc]`
+extra and HTTP the `[rpc]` one: `open_host` and `open_host_routes` load them only when asked.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -17,17 +17,17 @@ from sincpro_framework.remote_execution.domain.address import (
     Scheme,
 )
 from sincpro_framework.remote_execution.domain.exceptions import (
-    ContextFailed,
-    ContextOutcomeUnknown,
-    ContextTimeout,
-    ContextUnavailable,
+    BoundedContextFailed,
+    BoundedContextOutcomeUnknown,
+    BoundedContextTimeout,
+    BoundedContextUnavailable,
     DTODoesNotFit,
     InvalidAddress,
 )
 from sincpro_framework.remote_execution.entrypoint.hosts import (
     Attach,
     OpenHost,
-    serve_contexts,
+    serve_bounded_contexts,
 )
 
 if TYPE_CHECKING:
@@ -36,10 +36,10 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Attach",
-    "ContextFailed",
-    "ContextOutcomeUnknown",
-    "ContextTimeout",
-    "ContextUnavailable",
+    "BoundedContextFailed",
+    "BoundedContextOutcomeUnknown",
+    "BoundedContextTimeout",
+    "BoundedContextUnavailable",
     "DTODoesNotFit",
     "HostedAt",
     "HostTls",
@@ -48,7 +48,7 @@ __all__ = [
     "Scheme",
     "open_host",
     "open_host_routes",
-    "serve_contexts",
+    "serve_bounded_contexts",
 ]
 
 

@@ -112,7 +112,7 @@ import threading
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import Feature, BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import DeliverableEventMixin, DomainEvent
 from sincpro_framework.ddd.entity import utc_now
@@ -127,7 +127,7 @@ class QuoteExpired(DeliverableEventMixin, DomainEvent):
     name = "sales.quote.v1.expired"
 
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 expired: list[str] = []
 
 

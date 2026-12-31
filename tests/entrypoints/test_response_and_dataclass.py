@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd import Entity
 from sincpro_framework.entrypoints import GrpcGateway, RpcGateway
 from sincpro_framework.entrypoints.domain.surface import Exposure
@@ -73,8 +73,8 @@ class AskOrchestration(DataTransferObject):
     n: int
 
 
-def _instance(name: str = "shapes") -> UseFramework:
-    framework = UseFramework(name, log_after_execution=False)
+def _instance(name: str = "shapes") -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=False)
 
     @framework.feature(AskModel)
     class ReturnsModel(Feature):
@@ -120,7 +120,7 @@ def _instance(name: str = "shapes") -> UseFramework:
     return framework
 
 
-def _packed(framework: UseFramework) -> dict[str, Any]:
+def _packed(framework: BoundedContext) -> dict[str, Any]:
     return {entry.name: entry for entry in Catalog(framework).get_scalar_use_cases()}
 
 

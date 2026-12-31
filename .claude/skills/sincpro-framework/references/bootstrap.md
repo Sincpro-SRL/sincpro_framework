@@ -3,8 +3,8 @@
 ## The three files of a context
 
 ```
-<context>/
-  __init__.py                  # bus instance FIRST, then import services
+<bounded_context>/
+  __init__.py                  # the bounded context FIRST, then import services
   infrastructure/
     dependencies.py            # <Ctx>DependencyContextType + register_dependencies
     framework.py               # typed Feature / ApplicationService + config_*_framework
@@ -21,7 +21,7 @@ are in [module-structure.md](module-structure.md).
 ## `dependencies.py` — declare the adapters once
 
 ```python
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from my_sdk.adapters import TokenAdapter, PaymentAdapter
 
 
@@ -34,11 +34,11 @@ class DependencyContextType:
 
 
 def register_dependencies(
-    framework: UseFramework[DependencyContextType],
-) -> UseFramework[DependencyContextType]:
-    framework.add_dependency("token_adapter", TokenAdapter())      # named class, never a lambda
-    framework.add_dependency("payment_adapter", PaymentAdapter())
-    return framework
+    bounded_context: BoundedContext[DependencyContextType],
+) -> BoundedContext[DependencyContextType]:
+    bounded_context.add_dependency("token_adapter", TokenAdapter())      # named class, never a lambda
+    bounded_context.add_dependency("payment_adapter", PaymentAdapter())
+    return bounded_context
 ```
 
 The attribute names on `DependencyContextType` **must** match the `add_dependency` names. A test
@@ -52,7 +52,7 @@ from sincpro_framework import (
     ApplicationService as _ApplicationService,
     DataTransferObject,
     Feature as _Feature,
-    UseFramework,
+    BoundedContext,
 )
 from sincpro_framework.ddd import Hook as _Hook
 
@@ -71,10 +71,10 @@ class Hook(_Hook, DependencyContextType):
     """Base repository hook for this bounded context — only when it has hooks."""
 
 
-def config_framework(name: str) -> UseFramework[DependencyContextType]:
-    instance = UseFramework[DependencyContextType](name)
-    register_dependencies(instance)
-    return instance
+def config_framework(name: str) -> BoundedContext[DependencyContextType]:
+    bounded_context = BoundedContext[DependencyContextType](name)
+    register_dependencies(bounded_context)
+    return bounded_context
 ```
 
 Define both bases even if the context has no ApplicationService yet — `sincpro_payments_sdk` does
@@ -88,7 +88,7 @@ For a typed `self.context`, parameterize: `Feature[Command, Response, MyContext]
 ```python
 from .infrastructure.framework import ApplicationService, DataTransferObject, Feature, config_framework
 
-my_framework = config_framework("my-domain")
+billing = config_framework("billing")
 
 # Import services AFTER creating the instance — decorators register against it.
 from . import services  # noqa: E402, F401
@@ -99,8 +99,8 @@ them. `isort` is configured not to reorder `__init__.py` for this reason.
 
 After the services, in this order:
 
-1. What needs the handlers or configures the bus: `my_framework.ignore_sentry_exceptions(...)`,
-   interceptors, error handlers, `auth.on(my_framework)` (`sincpro-framework-core`,
+1. What needs the handlers or configures the bus: `billing.ignore_sentry_exceptions(...)`,
+   interceptors, error handlers, `auth.on(billing)` (`sincpro-framework-core`,
    `sincpro-framework-auth`).
 2. Gateways, in `entrypoints/`, last. Adding a bus to a gateway builds it — a wiring error surfaces
    there — and the first execution builds it too. A registration after that answers from the next
@@ -108,26 +108,26 @@ After the services, in this order:
 
 A process with several contexts registers each bus once the instance exists
 (`from sincpro_framework.registry import registry` then `registry.add(billing)`). The entrypoint
-imports the context packages and reads `registry.all()`. Creating a `UseFramework` does not add
+imports the context packages and reads `registry.all()`. Creating a `BoundedContext` does not add
 it, and `fresh()` is not the registered bus until the project adds that generation. The registry
 is this process, in add order; it does not build or sort the contexts. Another replica builds
 its own (`docs/application_components/registry.md`).
 
 ## What the bus offers outside a Feature
 
-- `my_framework.deps.token_adapter` — the same instance a Feature sees as `self.token_adapter`.
-- `my_framework(Command(...), Response)` — execute.
-- `my_framework.context({...})` — the context manager (`sincpro-framework-core`).
+- `billing.deps.token_adapter` — the same instance a Feature sees as `self.token_adapter`.
+- `billing(Command(...), Response)` — execute.
+- `billing.context({...})` — the context manager (`sincpro-framework-core`).
 
 Inside a Feature/ApplicationService use `self.<name>`; outside, use `.deps`.
 
 ## Handler lifetime
 
-One `Feature`/`ApplicationService` instance per `UseFramework`, reused by every execution on every
+One `Feature`/`ApplicationService` instance per `BoundedContext`, reused by every execution on every
 thread. `self.context` is per call; everything else on `self` is shared. Keep request data in locals.
 
 ## Missing dependency
 
-`unregistered_dependencies(my_framework)` (from `sincpro_framework.test_environment.unit`) returns
+`unregistered_dependencies(billing)` (from `sincpro_framework.test_environment.unit`) returns
 `{handler: [names]}` for every declared name nobody registered. Assert it is `{}` in a setup test.
 See [testing.md](testing.md).

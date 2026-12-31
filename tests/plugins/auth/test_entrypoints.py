@@ -22,7 +22,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.common.serialization import rebuilt
 from sincpro_framework.context import use_context
 from sincpro_framework.context.adapters.stores import KeyValueContexts
@@ -99,11 +99,11 @@ CLERK = Identity.user("user:2", tenant="bo")
 
 def _guarded(
     name: str = "wired-billing",
-) -> tuple[UseFramework, AccessControl[BillingPermission]]:
+) -> tuple[BoundedContext, AccessControl[BillingPermission]]:
     auth = AccessControl[BillingPermission](
         providers=[_Challenging({"t-issuer": ISSUER, "t-clerk": CLERK})]
     )
-    billing = UseFramework(name, log_after_execution=False)
+    billing = BoundedContext(name, log_after_execution=False)
 
     @billing.feature(CommandIssue)
     @auth.requires(BillingPermission.ISSUE)
@@ -177,7 +177,7 @@ def test_rpc_refuses_a_forged_token_and_never_believes_the_body_context(
 
 
 def test_a_bus_nobody_guards_answers_as_before() -> None:
-    plain = UseFramework("plain-billing", log_after_execution=False)
+    plain = BoundedContext("plain-billing", log_after_execution=False)
 
     @plain.feature(CommandIssue)
     class Issue(Feature):
@@ -255,7 +255,7 @@ def _as_mcp_http_call(monkeypatch: pytest.MonkeyPatch, headers: Mapping[str, str
     monkeypatch.setattr(dependencies, "get_http_request", lambda: _Request(headers))
 
 
-def _mcp_issue(billing: UseFramework) -> Any:
+def _mcp_issue(billing: BoundedContext) -> Any:
     from sincpro_framework.entrypoints.services.catalog import Catalog
 
     operation = next(
@@ -330,7 +330,9 @@ def test_a_verified_mcp_call_keeps_what_arrived_for_the_call(
 # An ASGI app of the project's — FastAPI, Starlette
 
 
-def _project_app(billing: UseFramework, auth: AccessControl[BillingPermission]) -> TestClient:
+def _project_app(
+    billing: BoundedContext, auth: AccessControl[BillingPermission]
+) -> TestClient:
     async def issue(request: Request) -> JSONResponse:
         answer = await asyncio.to_thread(billing, CommandIssue(), Issued)
         assert answer is not None
@@ -393,7 +395,7 @@ def test_the_identity_crosses_to_another_service_signed_and_nothing_else_does() 
     caller_auth = AccessControl[BillingPermission](
         providers=[StaticProvider({"t-issuer": ISSUER}), ServiceTokenProvider("orders", keys)]
     )
-    caller = UseFramework("orders", log_after_execution=False)
+    caller = BoundedContext("orders", log_after_execution=False)
     caller_auth.on(caller)
     host, host_auth = _guarded("hosted-billing")
     host_auth.providers = (*host_auth.providers, ServiceTokenProvider("billing", keys))
@@ -431,7 +433,7 @@ def test_a_call_made_as_the_system_crosses_when_the_tokens_say_so() -> None:
         return rebuilt(Payload.from_json(answer).data, Issued)
 
     def sent_as_system(tokens: ServiceTokenProvider) -> Mapping[str, str]:
-        caller = UseFramework("orders", log_after_execution=False)
+        caller = BoundedContext("orders", log_after_execution=False)
         AccessControl[BillingPermission](providers=[tokens]).on(caller)
         with security.as_system("nightly close"):
             return security.identity_headers("hosted-billing")
@@ -613,7 +615,7 @@ def test_every_door_authenticates_on_the_store_of_the_bus_it_guards() -> None:
             seen.append(use_context().store())
             return ISSUER
 
-    members = UseFramework("members-middleware-store", log_after_execution=False)
+    members = BoundedContext("members-middleware-store", log_after_execution=False)
     members.store_context_in(own)
     auth = AccessControl[BillingPermission](providers=[SeeingStore()])
     auth.on(members)

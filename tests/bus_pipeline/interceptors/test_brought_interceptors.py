@@ -7,7 +7,7 @@ core knows the name of a feature that can be left out.
 from collections.abc import Collection
 from typing import Any
 
-from sincpro_framework import CallNext, DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, CallNext, DataTransferObject, Feature
 from sincpro_framework.bus_pipeline.interceptors.interceptor import (
     BringsInterceptors,
     InterceptorRegistration,
@@ -27,7 +27,7 @@ class Order:
 
 
 wrapped: list[tuple[str, str]] = []
-"""The bus and the Command of each execution the interceptor saw."""
+"""The bounded context and the Command of each execution the interceptor saw."""
 
 
 class Counted[T](Feature, BringsInterceptors):
@@ -35,10 +35,10 @@ class Counted[T](Feature, BringsInterceptors):
 
     @classmethod
     def interceptors_of(
-        cls, command: type, answered: Collection[type], bus: str
+        cls, command: type, answered: Collection[type], bounded_context: str
     ) -> list[InterceptorRegistration]:
         def seen(dto: Any, call_next: CallNext[Any]) -> Any:
-            wrapped.append((bus, type(dto).__name__))
+            wrapped.append((bounded_context, type(dto).__name__))
             return call_next(dto)
 
         return [InterceptorRegistration(seen, (command,))]
@@ -54,7 +54,7 @@ class Plain[T](Feature):
         return ResponseCount(of="order")
 
 
-def _answer(bus: UseFramework) -> ResponseCount:
+def _answer(bus: BoundedContext) -> ResponseCount:
     wrapped.clear()
     response = bus(CommandCount(), ResponseCount)
     assert response is not None
@@ -62,7 +62,7 @@ def _answer(bus: UseFramework) -> ResponseCount:
 
 
 def test_a_handler_is_wrapped_by_the_interceptors_it_brings():
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.feature(CommandCount)(Counted)
 
     assert _answer(sales).of == "order"
@@ -70,7 +70,7 @@ def test_a_handler_is_wrapped_by_the_interceptors_it_brings():
 
 
 def test_one_registered_with_what_it_works_on_brings_them_too():
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.feature(CommandCount)(Counted[Order])
 
     assert _answer(sales).of == "order"
@@ -78,7 +78,7 @@ def test_one_registered_with_what_it_works_on_brings_them_too():
 
 
 def test_one_with_none_of_its_own_is_registered_as_any_other():
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.feature(CommandCount)(Plain[Order])
 
     assert _answer(sales).of == "order"

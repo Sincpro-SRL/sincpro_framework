@@ -4,7 +4,7 @@
 import pytest
 from pydantic import ValidationError
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.remote_execution import HostedAt, Scheme
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.infrastructure.configuration import (
@@ -12,7 +12,7 @@ from sincpro_framework.remote_execution.infrastructure.configuration import (
     configured_host,
 )
 from sincpro_framework.settings import (
-    ContextAddress,
+    BoundedContextAddress,
     FrameworkSettings,
     framework_settings,
 )
@@ -44,11 +44,14 @@ def test_the_environment_names_each_context_and_its_address():
 def test_a_misspelt_entry_of_the_conf_file_is_refused_when_it_is_loaded():
     with pytest.raises(ValidationError) as refused:
         FrameworkSettings.model_validate(
-            {"context_map": [{"contxt": "catalog", "at": "grpc://c:2"}]}
+            {"context_map": [{"bounded_contxt": "catalog", "at": "grpc://c:2"}]}
         )
 
     where = {".".join(str(one) for one in error["loc"]) for error in refused.value.errors()}
-    assert where == {"context_map.0.context", "context_map.0.contxt"}
+    assert where == {
+        "context_map.0.bounded_context",
+        "context_map.0.bounded_contxt",
+    }
 
 
 @pytest.mark.parametrize(
@@ -66,14 +69,14 @@ def test_a_wrong_address_of_the_conf_file_is_refused_by_the_first_bus_naming_its
         framework_settings,
         "context_map",
         [
-            ContextAddress(context="catalog", at="grpc://c:2"),
-            ContextAddress(context="billing", at=written),
+            BoundedContextAddress(bounded_context="catalog", at="grpc://c:2"),
+            BoundedContextAddress(bounded_context="billing", at=written),
         ],
     )
     _configured.cache_clear()
     try:
         with pytest.raises(exceptions.InvalidAddress, match=f"context_map.1.at: {said}"):
-            UseFramework("planning")
+            BoundedContext("planning")
     finally:
         _configured.cache_clear()
 
@@ -84,8 +87,8 @@ def test_the_environment_wins_per_context_over_the_conf_file(monkeypatch):
         framework_settings,
         "context_map",
         [
-            ContextAddress(context="billing", at="grpc://from-the-file:1"),
-            ContextAddress(context="catalog", at="grpc://from-the-file:2"),
+            BoundedContextAddress(bounded_context="billing", at="grpc://from-the-file:1"),
+            BoundedContextAddress(bounded_context="catalog", at="grpc://from-the-file:2"),
         ],
     )
     monkeypatch.setattr(
@@ -125,10 +128,13 @@ def test_an_unknown_option_is_a_warning_and_the_address_still_serves(caplog):
     ("written", "said"),
     [
         ("billing-svc:50051", "names no scheme — write grpc://billing-svc:50051"),
-        ("ftp://b:1", "'ftp' is not a scheme a context is reached by"),
+        ("ftp://b:1", "'ftp' is not a scheme a bounded context is reached by"),
         ("grpc://b", "'grpc://b': 'b' is not <host>:<port>"),
         ("grpc://:1", "':1' is not <host>:<port>"),
-        ("grpc://b:1/billing", "a path (/billing) is not part of a context's address"),
+        (
+            "grpc://b:1/billing",
+            "a path (/billing) is not part of a bounded context's address",
+        ),
         ("http://b:1?timeout=abc", "timeout=abc is not a number of seconds"),
         ("grpc://b:1?timeout=0", "a timeout of 0s never answers"),
         (
@@ -145,9 +151,9 @@ def test_an_address_no_wire_reaches_is_refused_saying_what_to_write(written, sai
 
 
 def test_an_environment_entry_that_names_no_context_is_refused():
-    with pytest.raises(exceptions.InvalidAddress, match="is not <context>=<address>"):
+    with pytest.raises(exceptions.InvalidAddress, match="is not <bounded_context>=<address>"):
         HostedAt.parse_all("billing")
-    with pytest.raises(exceptions.InvalidAddress, match="is not <context>=<address>"):
+    with pytest.raises(exceptions.InvalidAddress, match="is not <bounded_context>=<address>"):
         HostedAt.parse_all("=grpc://b:1")
 
 

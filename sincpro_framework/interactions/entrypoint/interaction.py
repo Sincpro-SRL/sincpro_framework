@@ -40,8 +40,8 @@ from sincpro_framework.sincpro_abstractions import ApplicationService, DataTrans
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.interactions.domain.events import InteractionEvent
-    from sincpro_framework.use_bus import UseFramework
 
 _running: ContextVar[Call | None] = ContextVar("sincpro_interaction_call", default=None)
 
@@ -99,7 +99,7 @@ class Interaction(ApplicationService, Generic[StateT]):
     publish it, log it, push it to a screen.
 
     Beyond a client's calls: `schedule(after, dto)` inside a write runs `dto` on the interaction
-    later, fired by `sweep`; `signal(bus, dto)` runs a write from anywhere that knows the id —
+    later, fired by `sweep`; `signal(billing, dto)` runs a write from anywhere that knows the id —
     an event subscriber, a webhook — as the interaction's owner, over its latest state.
 
     Read in the class body, when Python reads the class: a setting changed afterwards is not
@@ -117,7 +117,7 @@ class Interaction(ApplicationService, Generic[StateT]):
     on_expired: ClassVar[OnExpired] = OnExpired.RESTART
     history: ClassVar[int] = 0
     bounded_context: ClassVar[str | None] = None
-    """The bounded context the class is registered on — `@bus.interaction` says it."""
+    """The bounded context the class is registered on — `@billing.interaction` says it."""
     declaration: ClassVar[InteractionDeclaration]
     """What the class declares: its state, its operations and the settings above."""
     Start: ClassVar[type[InteractionCommand]]
@@ -140,22 +140,23 @@ class Interaction(ApplicationService, Generic[StateT]):
                 setattr(cls, step.member.title(), step.dto)
 
     @classmethod
-    def _entries(cls, bus: "UseFramework | None" = None) -> InteractionEntries:
-        """The interactions of this class for the owner in play — on the store `bus` saves its
-        interactions on and told on its notices, else the context in play's. Named by the
-        bounded context too, so `sales.Checkout` and `billing.Checkout` never share an entry.
+    def _entries(cls, bounded_context: "BoundedContext | None" = None) -> InteractionEntries:
+        """The interactions of this class for the owner in play — on the store `bounded_context`
+        saves its interactions on and told on its notices, else the context in play's. Named by
+        the bounded context too, so `sales.Checkout` and `billing.Checkout` never share an
+        entry.
         """
         if not cls.bounded_context:
             raise exceptions.ProgrammingError(
-                f"{cls.__name__} is not registered on a bus: @bus.interaction"
+                f"{cls.__name__} is not registered on a bus: @bounded_context.interaction"
             )
         context = use_context()
-        if bus is None:
+        if bounded_context is None:
             store = context.store_in_use(section=StoreSection.INTERACTIONS)
             notices = context.notices()
         else:
-            store = bus.store(StoreSection.INTERACTIONS)
-            notices = notices_of(bus)
+            store = bounded_context.store(StoreSection.INTERACTIONS)
+            notices = notices_of(bounded_context)
         return InteractionEntries(
             store,
             notices,
@@ -287,28 +288,32 @@ class Interaction(ApplicationService, Generic[StateT]):
 
     @classmethod
     def signal(
-        cls, bus: "UseFramework", dto: InteractionCommand, return_type: type | None = None
+        cls,
+        bounded_context: "BoundedContext",
+        dto: InteractionCommand,
+        return_type: type | None = None,
     ) -> Any:
         """Run one of the class's writes on the interaction `dto.id` names, from anywhere: an event
         subscriber, a webhook, a cron — no client, often no owner in play.
 
             BuyTicket.signal(sales, PaymentConfirmed(id=purchase_id, reference=ref))
 
-        It runs on `bus` as the owner that opened the interaction, over its latest state — no
-        version needed —, in the interaction's turn; a `call_id` makes a redelivered event run once.
-        An id never opened is `InteractionNotFound`; one open for several owners (a named id two
-        tenants share) runs as the owner the context in play names, and is refused without one.
+        It runs on `bounded_context` as the owner that opened the interaction, over its latest
+        state — no version needed —, in the interaction's turn; a `call_id` makes a redelivered
+        event run once. An id never opened is `InteractionNotFound`; one open for several owners
+        (a named id two tenants share) runs as the owner the context in play names, and is
+        refused without one.
         """
-        owner = cls._entries(bus).owner_of(dto.id or "")
+        owner = cls._entries(bounded_context).owner_of(dto.id or "")
         if owner is None:
             raise exceptions.InteractionNotFound(f"{cls.__name__} {dto.id} was never opened")
-        with ScopedValue(_from_server, True), bus.context(owner):
-            return bus(dto, return_type) if return_type else bus(dto)
+        with ScopedValue(_from_server, True), bounded_context.context(owner):
+            return bounded_context(dto, return_type) if return_type else bounded_context(dto)
 
     @classmethod
     def sweep(
         cls,
-        bus: "UseFramework",
+        bounded_context: "BoundedContext",
         now: datetime | None = None,
         scope: Sweep = Sweep.EVERY_OWNER,
     ) -> list[str]:
@@ -318,10 +323,10 @@ class Interaction(ApplicationService, Generic[StateT]):
             BuyTicket.sweep(sales)                              a cron: every owner
             BuyTicket.sweep(sales, scope=Sweep.OWNER_IN_PLAY)   inside one owner's context
 
-        Each `release` runs on `bus` as a client's would, inside its owner's context. A class
-        with no `release` drops the entry, and what was released before is dropped past its
-        deadline. `now` is the clock to judge by. Two sweeps at once may both call `release`:
-        what it gives back is a Feature's, and a Feature answers a repeat.
+        Each `release` runs on `bounded_context` as a client's would, inside its owner's
+        context. A class with no `release` drops the entry, and what was released before is
+        dropped past its deadline. `now` is the clock to judge by. Two sweeps at once may both
+        call `release`: what it gives back is a Feature's, and a Feature answers a repeat.
 
         Only what is due is read: each owner's index says when each of its interactions is due
         — a timer, a deadline —, and every owner is every owner that holds one now.
@@ -330,8 +335,8 @@ class Interaction(ApplicationService, Generic[StateT]):
         moment = now or datetime.now(UTC)
 
         def calling(owner: Mapping[str, Any], dto: InteractionCommand) -> None:
-            with ScopedValue(_from_server, True), bus.context(owner):
-                bus(dto)
+            with ScopedValue(_from_server, True), bounded_context.context(owner):
+                bounded_context(dto)
 
         def releasing(owner: Mapping[str, Any], interaction_id: str, version: int) -> None:
             if release is not None:
@@ -348,7 +353,7 @@ class Interaction(ApplicationService, Generic[StateT]):
                 )
                 calling(owner, cast(InteractionCommand, dto))
 
-        entries = cls._entries(bus)
+        entries = cls._entries(bounded_context)
         if scope is Sweep.OWNER_IN_PLAY:
             owner = entries.owner_values
             return sweeping.sweep(

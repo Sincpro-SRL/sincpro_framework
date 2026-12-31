@@ -1,1 +1,1 @@
-"""What a `UseFramework` mixes in to hear when its use cases begin."""
+"""What a `BoundedContext` mixes in to hear when its use cases begin."""

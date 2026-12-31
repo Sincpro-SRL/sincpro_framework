@@ -2,9 +2,9 @@
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     bus,
 )
 from tests.fixtures import CommandFeatureTest1, ResponseFeatureTest1
@@ -24,7 +24,7 @@ def test_inside_an_application_service_the_feature_bus_is_called_like_the_root_b
     class CommandTotal(DataTransferObject):
         amount: int
 
-    framework = UseFramework("callable-feature-bus", log_after_execution=False)
+    framework = BoundedContext("callable-feature-bus", log_after_execution=False)
 
     @framework.feature(CommandFeatureTest1)
     class Echo(Feature):

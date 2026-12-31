@@ -18,9 +18,9 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.context import in_context
@@ -105,8 +105,8 @@ def _by(answer: Any) -> str:
     return answer.by
 
 
-def _billing(auth: AccessControl[BillingPermission]) -> UseFramework:
-    billing = UseFramework("billing", log_after_execution=False)
+def _billing(auth: AccessControl[BillingPermission]) -> BoundedContext:
+    billing = BoundedContext("billing", log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE_INVOICE)
@@ -162,38 +162,38 @@ def auth() -> AccessControl[BillingPermission]:
 
 
 @pytest.fixture
-def billing(auth: AccessControl[BillingPermission]) -> UseFramework:
+def billing(auth: AccessControl[BillingPermission]) -> BoundedContext:
     return _billing(auth)
 
 
 # What is required, and who may
 
 
-def test_what_the_identity_holds_runs(billing: UseFramework) -> None:
+def test_what_the_identity_holds_runs(billing: BoundedContext) -> None:
     with security.as_identity(ACCOUNTANT):
         assert _by(billing(CommandIssueInvoice())) == "user:1"
 
 
-def test_what_it_lacks_is_denied_naming_the_permission(billing: UseFramework) -> None:
+def test_what_it_lacks_is_denied_naming_the_permission(billing: BoundedContext) -> None:
     with security.as_identity(NOBODY_SPECIAL), pytest.raises(PermissionDenied) as refused:
         billing(CommandIssueInvoice())
     assert refused.value.requirement == BillingPermission.ISSUE_INVOICE
     assert refused.value.subject == "user:2"
 
 
-def test_nobody_is_asked_to_authenticate(billing: UseFramework) -> None:
+def test_nobody_is_asked_to_authenticate(billing: BoundedContext) -> None:
     with pytest.raises(Unauthenticated):
         billing(CommandIssueInvoice())
 
 
-def test_any_of_is_met_by_one(billing: UseFramework) -> None:
+def test_any_of_is_met_by_one(billing: BoundedContext) -> None:
     with granting(BillingPermission.AUDIT):
         billing(CommandReadInvoices())
     with security.as_identity(NOBODY_SPECIAL), pytest.raises(PermissionDenied):
         billing(CommandReadInvoices())
 
 
-def test_public_needs_nobody_and_authenticated_needs_anybody(billing: UseFramework) -> None:
+def test_public_needs_nobody_and_authenticated_needs_anybody(billing: BoundedContext) -> None:
     billing(CommandHealth())
     with pytest.raises(Unauthenticated):
         billing(CommandMyProfile())
@@ -204,7 +204,7 @@ def test_public_needs_nobody_and_authenticated_needs_anybody(billing: UseFramewo
 # Skipping
 
 
-def test_what_declares_nothing_is_open(billing: UseFramework) -> None:
+def test_what_declares_nothing_is_open(billing: BoundedContext) -> None:
     assert _by(billing(CommandPrice())) == "price"
 
 
@@ -221,7 +221,7 @@ def test_disabled_checks_nothing() -> None:
     assert _by(billing(CommandIssueInvoice())) == "anonymous"
 
 
-def test_an_optional_step_is_skipped_not_failed(billing: UseFramework) -> None:
+def test_an_optional_step_is_skipped_not_failed(billing: BoundedContext) -> None:
     with security.as_identity(ACCOUNTANT):
         answer = billing(CommandCheckout())
     assert isinstance(answer, Answer)
@@ -238,7 +238,7 @@ def test_an_orchestrator_asks_before_an_optional_step(
         assert not auth.allows(BillingPermission.READ_CREDIT)
 
 
-def test_the_system_meets_every_requirement(billing: UseFramework) -> None:
+def test_the_system_meets_every_requirement(billing: BoundedContext) -> None:
     with security.as_system("cron: close cash registers"):
         billing(CommandIssueInvoice())
         assert billing(CommandCreditReport()) == Answer(credit="AAA")
@@ -248,7 +248,7 @@ def test_the_system_meets_every_requirement(billing: UseFramework) -> None:
 
 
 def test_an_orchestration_is_decided_once_and_nested_use_cases_inherit(
-    billing: UseFramework,
+    billing: BoundedContext,
 ) -> None:
     strict = _billing(AccessControl[BillingPermission]())
     with security.as_identity(ACCOUNTANT):
@@ -258,7 +258,7 @@ def test_an_orchestration_is_decided_once_and_nested_use_cases_inherit(
 
 def test_a_nested_use_case_that_declares_its_own_permission_is_checked_again() -> None:
     auth = AccessControl[BillingPermission]()
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
 
     @billing.feature(CommandReadInvoices)
     @auth.requires(BillingPermission.AUDIT)
@@ -280,7 +280,7 @@ def test_a_nested_use_case_that_declares_its_own_permission_is_checked_again() -
 
 def test_a_replacement_that_declares_nothing_keeps_what_it_replaces_required() -> None:
     auth = AccessControl[BillingPermission]()
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE_INVOICE)
@@ -305,7 +305,7 @@ def test_a_replacement_that_declares_nothing_keeps_what_it_replaces_required() -
 
 def test_an_interceptor_that_answers_by_itself_never_answers_before_the_guard() -> None:
     auth = AccessControl[BillingPermission]()
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE_INVOICE)
@@ -322,12 +322,14 @@ def test_an_interceptor_that_answers_by_itself_never_answers_before_the_guard() 
         billing(CommandIssueInvoice())
 
 
-def test_an_identity_written_into_the_context_is_not_who_acts(billing: UseFramework) -> None:
+def test_an_identity_written_into_the_context_is_not_who_acts(
+    billing: BoundedContext,
+) -> None:
     with billing.context({"identity": ACCOUNTANT}) as forged, pytest.raises(Unauthenticated):
         forged(CommandIssueInvoice())
 
 
-def test_who_acts_follows_the_execution_into_a_thread(billing: UseFramework) -> None:
+def test_who_acts_follows_the_execution_into_a_thread(billing: BoundedContext) -> None:
     seen: list[str] = []
     billing(CommandHealth())
     assert billing.bus is not None
@@ -539,7 +541,7 @@ def test_verify_names_a_declaration_that_never_runs() -> None:
 
 
 def test_describe_and_requirements_of_say_what_each_use_case_declared(
-    auth: AccessControl[BillingPermission], billing: UseFramework
+    auth: AccessControl[BillingPermission], billing: BoundedContext
 ) -> None:
     described = auth.describe()
     by_command = {
@@ -645,7 +647,7 @@ def test_one_resource_refused_with_a_reason_never_takes_a_batch_down() -> None:
 
 def test_describing_and_verifying_build_nothing_and_close_nothing() -> None:
     auth = AccessControl[BillingPermission]()
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
     hooks = Hooks(None)
     auth.on(billing)
     auth.on(hooks)
@@ -749,7 +751,7 @@ def test_the_call_to_another_service_carries_what_the_identitys_provider_issues(
 
 def test_wiring_mistakes_are_refused_where_they_are_made_and_a_repeat_is_said() -> None:
     auth = AccessControl[BillingPermission]()
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
     auth.on(billing)
     with capture_logs() as logs:
         auth.on(billing)

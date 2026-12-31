@@ -7,10 +7,10 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DryRunnable,
     Feature,
     Preview,
-    UseFramework,
 )
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.caching import IdempotencyOutcome
@@ -49,9 +49,9 @@ class NoCredit(Exception):
     pass
 
 
-def sales_bus(written: list[str]) -> UseFramework:
+def sales_bus(written: list[str]) -> BoundedContext:
     """A bus whose writes may be run dry — `written` is what reached the customer's system."""
-    bus = UseFramework("sales-dry-run", log_after_execution=False)
+    bus = BoundedContext("sales-dry-run", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
 
     @bus.feature(CommandCreateQuotation)
@@ -160,7 +160,7 @@ def test_a_dry_run_is_never_stored_and_the_run_is_once():
 
 
 def test_a_handler_with_no_preview_gets_the_dry_run_and_decides():
-    bus = UseFramework("sales-dry-run-by-hand", log_after_execution=False)
+    bus = BoundedContext("sales-dry-run-by-hand", log_after_execution=False)
 
     @bus.feature(CommandCreateContact)
     class CreateContact(Feature):
@@ -179,7 +179,7 @@ def test_a_project_previews_its_writes_by_default_on_its_own_base():
     class CommandSend(WriteCommand):
         to: str
 
-    bus = UseFramework("mail-dry-by-default", log_after_execution=False)
+    bus = BoundedContext("mail-dry-by-default", log_after_execution=False)
     sent: list[str] = []
 
     @bus.feature(CommandSend)

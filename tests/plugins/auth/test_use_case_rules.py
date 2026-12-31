@@ -10,7 +10,7 @@
 
 from dataclasses import dataclass
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Condition,
@@ -77,8 +77,8 @@ def members() -> list[Member]:
     ]
 
 
-def guarded(auth: AccessControl[MemberPermission]) -> UseFramework:
-    bus = UseFramework("members-dues", log_after_execution=False)
+def guarded(auth: AccessControl[MemberPermission]) -> BoundedContext:
+    bus = BoundedContext("members-dues", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository().add(*members()))
 
     @bus.feature(QueryListMembers)

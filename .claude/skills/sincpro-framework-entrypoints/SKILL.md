@@ -1,11 +1,11 @@
 ---
 name: sincpro-framework-entrypoints
-description: Expose a sincpro_framework bus over a transport — REST, JSON-RPC 2.0, gRPC, MCP, a queue, or one bounded context hosted by another service. Use whenever a task publishes, serves or mounts the bus (HTTP routes, RPC methods, gRPC services, MCP tools, a Kafka/RabbitMQ consumer, a context map), or adds declared exposure (@rest/@rpc/@grpc/@mcp/@queue/@internal). Read it before adding a route or endpoint to Features/ApplicationServices that already exist, before writing a FastAPI route by hand, and before uploading a file over HTTP.
+description: Expose a sincpro_framework bounded context over a transport — REST, JSON-RPC 2.0, gRPC, MCP, a queue, or one bounded context hosted by another service. Use whenever a task publishes, serves or mounts it (HTTP routes, RPC methods, gRPC services, MCP tools, a Kafka/RabbitMQ consumer, a context map), or adds declared exposure (@rest/@rpc/@grpc/@mcp/@queue/@internal). Read it before adding a route or endpoint to Features/ApplicationServices that already exist, before writing a FastAPI route by hand, and before uploading a file over HTTP.
 ---
 
 # sincpro-framework-entrypoints
 
-A `UseFramework` already knows every DTO it answers and what each means. An entrypoint publishes
+A `BoundedContext` already knows every DTO it answers and what each means. An entrypoint publishes
 that catalog over a transport **without the domain learning about the transport**. They are extras:
 `[rest]` (FastAPI), `[rpc]`, `[grpc]`, `[mcp]`, `[faststream]`. A service that only runs a bus
 installs none.
@@ -39,13 +39,13 @@ The same gateway installed on a customer's own machine, with its window: `sincpr
 | **mode** (`Exposure`) | What a gateway publishes: `DECLARED` = only use cases with a binding for its wire; `CATALOG` = every use case | enum | `sincpro_framework.entrypoints` |
 | **profile** (`Profile`) | How `RestGateway` derives its routes: `RESOURCE` = declared REST paths; `RPC` = every use case, RPC over HTTP | enum | `sincpro_framework.entrypoints` |
 | **catalog** | Every use case of one bus, narrowed by `include` / `exclude` / `layers` / `@internal`. The raw material | class `Catalog` | `sincpro_framework.entrypoints.services.catalog` |
-| **group** | One bounded context's conventions on a wire: prefix, version, tags, namespace, package | DTO `Group`, set with `gateway.group(bus, ...)` | `sincpro_framework.entrypoints` |
+| **group** | One bounded context's conventions on a wire: prefix, version, tags, namespace, package | DTO `Group`, set with `gateway.group(billing, ...)` | `sincpro_framework.entrypoints` |
 | **operation** | One published use case as facts: alias, Command, handler, schemas, Query or not, access | DTO `Operation` | `sincpro_framework.entrypoints` |
 | **resolved** | An operation with its final binding (precedence applied) and its group | DTO `Resolved` | `sincpro_framework.entrypoints` |
 | **surface** | The list of resolved operations: what the gateway actually publishes. Validated, or `ProgrammingError` | `gateway.surface()` | — |
 | **manifest** | The surface as frozen, JSON-safe rows, for a snapshot test | `gateway.manifest()` → `ManifestEntry` | — |
 | **port** (`Wire`) | The interface a project implements for a transport of its own | abstract class | `sincpro_framework.entrypoints` |
-| `bus_call(bus)` | FastAPI dependency: run a DTO on the bus from a hand-written route, the generated routes' way | function | `sincpro_framework.entrypoints.adapters.rest` |
+| `bus_call(billing)` | FastAPI dependency: run a DTO on the bus from a hand-written route, the generated routes' way | function | `sincpro_framework.entrypoints.adapters.rest` |
 | `failure_kind` | The class attribute that classifies an error for every wire | attribute + `FailureKind` enum | `from sincpro_framework.exceptions import FailureKind` |
 
 "Exposure" is what a use case declares, and the mode enum (`Exposure`). When this skill says *mode*, it
@@ -60,7 +60,7 @@ It reads catalogs, applies precedence, validates (fails closed) and hands the su
 wire's port. Each wire (`entrypoints/adapters/{rest,rpc,grpc,mcp,queue}/`) is an optional extra
 that translates the surface into its library's objects. The core never imports a web library.
 The queue wire runs on any `Broker`: a FastStream one (`[faststream]`) or `SqsBroker` (`[aws]`);
-`sincpro_framework.entrypoints.sqs_handler([bus])` is a Lambda fed by SQS on
+`sincpro_framework.entrypoints.sqs_handler([billing])` is a Lambda fed by SQS on
 the same wire (`docs/application_components/aws.md`).
 
 **Inside a service:**
@@ -68,8 +68,8 @@ the same wire (`docs/application_components/aws.md`).
 ```text
 my_service/
   domains/<ctx>/
-    infrastructure/framework.py   bus = UseFramework("<ctx>")   + auth.on(bus), interceptors
-    services/<use_case>.py        @bus.feature(Command…) + @rest.post(...) / @mcp() ← bindings here
+    infrastructure/framework.py   billing = BoundedContext("<ctx>")   + auth.on(billing), interceptors
+    services/<use_case>.py        @billing.feature(Command…) + @rest.post(...) / @mcp() ← bindings here
     domain/exceptions.py          class …(DomainError): failure_kind = …
   entrypoints/
     http/app.py                   RestGateway({...}).app()   ← gateway, built last
@@ -80,12 +80,12 @@ my_service/
 **One call:**
 
 ```text
-request ─▶ wire (FastAPI route) ─▶ validates DTO once ─▶ bus(dto) ─▶ auth guard, interceptors,
+request ─▶ wire (FastAPI route) ─▶ validates DTO once ─▶ billing(dto) ─▶ auth guard, interceptors,
          idempotency, span ─▶ Feature/ApplicationService.execute ─▶ answer
                                          └─ error ─▶ failure_kind ─▶ problem+json / RPC code / gRPC status
 ```
 
-**Bootstrap order:** bus created → services imported (decorators register) → `auth.on(bus)`,
+**Bootstrap order:** bus created → services imported (decorators register) → `auth.on(billing)`,
 interceptors, handlers → gateway created (this builds the bus; nothing more can be registered).
 
 ## The one rule
@@ -154,7 +154,7 @@ gets its `APIRouter`s and its application. `prefix="/api"` goes before every pat
 ## Mistakes an agent makes
 
 - **Registering a Feature, an ApplicationService or a bus in `entrypoints/`** to get a route
-  (`@bus.feature(BodyDto)` wrapping the real Command, `UseFramework(...)` for HTTP). That creates
+  (`@billing.feature(BodyDto)` wrapping the real Command, `BoundedContext(...)` for HTTP). That creates
   a second surface that MCP, RPC and the tests do not see, and it only exists if the router
   module happened to be imported. Instead, decorate the existing handler, or write a
   hand-written route with `bus_call`.
@@ -164,12 +164,12 @@ gets its `APIRouter`s and its application. `prefix="/api"` goes before every pat
   the other wires. Instead, use `DomainError` + `failure_kind` (below).
 - **A plain `Exception` for a refusal the caller should read.** It gets the status but no
   message. Subclass `DomainError`.
-- **`group(bus, prefix="")` to drop the alias, without knowing it.** `prefix=None` (the default)
+- **`group(billing, prefix="")` to drop the alias, without knowing it.** `prefix=None` (the default)
   gives `/{alias}`, `prefix=""` gives no segment, and `version` comes before both:
   `/{version}{prefix}{path}`.
 - **Sending the model with every answer, or writing a schema for the client by hand.** The
   discovery document already carries each exposed entity's contract (JSON Schema with
-  `x-sincpro`; MCP: the resource `metamodel://<context>`), and a read answers only
+  `x-sincpro`; MCP: the resource `metamodel://<bounded_context>`), and a read answers only
   `model_version`. A client reads the document once (`metaFromContract` in `@sincpro/criteria`,
   `restTransport` in the web framework) — docs/core/domain.md. In a document of several contexts
   a class is found by following the `$ref` of its operation, whose entities are named in
@@ -180,7 +180,7 @@ gets its `APIRouter`s and its application. `prefix="/api"` goes before every pat
   then `python -m sincpro_framework.entrypoints.service_client contracts/billing.contract.json --out clients`
   (`--check` in CI). `BillingClient(url).open_account(CommandOpenAccount(…), {"x-correlation-id": …})`
   answers the typed DTO; a refusal is `OperationFailed.problem` (`docs/entrypoints/python-client.md`).
-- **Creating the gateway before `auth.on(bus)` / interceptors.** The gateway reads the bus's
+- **Creating the gateway before `auth.on(billing)` / interceptors.** The gateway reads the bus's
   access when it is built, and a wiring error of what comes later waits for the next execution.
 - **Turning off `health_path` / `metrics_path` and rewriting `/health` or a readiness route.**
   `app()` gives `/healthz` (liveness), `/readyz` (readiness) and `/metrics` when Prometheus
@@ -188,7 +188,7 @@ gets its `APIRouter`s and its application. `prefix="/api"` goes before every pat
   check, timeout=)` — a 503 naming it when it fails, and gRPC's health follows it
   (`docs/entrypoints/readiness.md`).
 - **Calling `execute` from a route.** That skips auth, idempotency, the span and Sentry. Call the
-  bus (`bus_call`, or `bus(dto)` in-process).
+  bus (`bus_call`, or `billing(dto)` in-process).
 - **Sending a `DELETE`'s fields in its body, or a `POST`'s in its query string.** A field travels
   where its method reads it — the URL on `GET`/`DELETE`, the body otherwise; elsewhere it is a
   `422` naming it (`DELETE /issues/{id}?dry_run=true`, never `{"dry_run": true}` as a body).
@@ -352,7 +352,7 @@ handler inherits, wire by wire, the binding of the one it replaces.
 ## The rules that matter
 
 - **Gateways are made last.** Adding a bus to a gateway builds it, and a wiring error surfaces
-  there — register `auth.on(bus)`, interceptors and handlers first. What is registered later answers
+  there — register `auth.on(billing)`, interceptors and handlers first. What is registered later answers
   from the next execution.
 - **The build fails on what cannot be served, never on access.** Access is open unless a use case
   declares `@auth.authenticated` / `@auth.requires`; the gateway logs each use case it publishes

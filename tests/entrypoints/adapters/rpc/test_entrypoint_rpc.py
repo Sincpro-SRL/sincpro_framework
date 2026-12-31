@@ -7,19 +7,21 @@ its own tests (test_jsonrpc_naming.py)."""
 import json
 from typing import Any
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.common.failures import GUIDANCE_OF
 from sincpro_framework.ddd import ValueObject, exceptions
 from sincpro_framework.entrypoints import Exposure, RpcGateway
 from sincpro_framework.entrypoints.adapters.rpc.errors import INVALID_PARAMS, METHOD_NOT_FOUND
 from sincpro_framework.entrypoints.adapters.rpc.jrpc import DISCOVER_METHOD
-from sincpro_framework.entrypoints.entrypoint.gateway import Buses
+from sincpro_framework.entrypoints.entrypoint.gateway import BoundedContexts
 from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
 from sincpro_framework.exceptions import FailureKind
 
 
-def catalog_gateway(instances: Buses | None = None, **options: Any) -> RpcGateway:
-    return RpcGateway(instances, exposure=Exposure.CATALOG, **options)
+def catalog_gateway(
+    bounded_contexts: BoundedContexts | None = None, **options: Any
+) -> RpcGateway:
+    return RpcGateway(bounded_contexts, exposure=Exposure.CATALOG, **options)
 
 
 def rpc_object(payload: dict[str, Any] | list[Any] | None) -> dict[str, Any]:
@@ -89,8 +91,8 @@ class ChargeWithVOResponse(DataTransferObject):
     amount: PositiveAmount
 
 
-def _instance(name: str, with_app_service: bool = False) -> UseFramework:
-    framework = UseFramework(name, log_after_execution=False)
+def _instance(name: str, with_app_service: bool = False) -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=False)
 
     @framework.feature(ValidateCard)
     class ValidateCardFeature(Feature):
@@ -407,8 +409,8 @@ def test_request_without_context_headers_inherits_nothing():
 # --- what a failure is allowed to tell the caller -------------------------------------------
 
 
-def _blowing_up(error: Exception) -> UseFramework:
-    framework = UseFramework(f"boom-{id(error)}", log_after_execution=False)
+def _blowing_up(error: Exception) -> BoundedContext:
+    framework = BoundedContext(f"boom-{id(error)}", log_after_execution=False)
 
     @framework.feature(ChargePayment)
     class Explodes(Feature):
@@ -418,7 +420,7 @@ def _blowing_up(error: Exception) -> UseFramework:
     return framework
 
 
-def _asked(framework: UseFramework) -> Any:
+def _asked(framework: BoundedContext) -> Any:
     return catalog_gateway({"pay": framework}).handle(
         {
             "jsonrpc": "2.0",

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import RpcGateway, rpc
 from sincpro_framework.entrypoints.adapters.rpc.errors import INVALID_REQUEST
 
@@ -20,8 +20,8 @@ class CommandCount(DataTransferObject):
     pass
 
 
-def _counting(ran: list[int]) -> UseFramework:
-    bus = UseFramework("limits", log_after_execution=False)
+def _counting(ran: list[int]) -> BoundedContext:
+    bus = BoundedContext("limits", log_after_execution=False)
 
     @bus.feature(CommandCount)
     @rpc()

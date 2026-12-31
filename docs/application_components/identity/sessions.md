@@ -67,12 +67,12 @@ sequenceDiagram
 ```python
 from datetime import timedelta
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context import Session, store_context_in, use_context
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 store_context_in(InMemoryKeyValue())                     # RedisKeyValue(redis), with replicas
-sales = UseFramework("sessions-sales", log_after_execution=False)
+sales = BoundedContext("sessions-sales", log_after_execution=False)
 
 with sales.context({"tenant_id": "acme"}):
     sessions = use_context().sessions()                  # 30 days with no use, and no other end

@@ -20,10 +20,10 @@ from starlette.testclient import TestClient
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
     ReadOnly,
-    UseFramework,
 )
 from sincpro_framework.common.naming import kebab
 from sincpro_framework.ddd import exceptions
@@ -91,8 +91,8 @@ class Orders(DataTransferObject):
     count: int
 
 
-def _billing(auth: AccessControl[BillingPermission] | None = None) -> UseFramework:
-    billing = UseFramework("sincpro-billing", log_after_execution=False)
+def _billing(auth: AccessControl[BillingPermission] | None = None) -> BoundedContext:
+    billing = BoundedContext("sincpro-billing", log_after_execution=False)
 
     def guarded(cls: type) -> type:
         return auth.requires(BillingPermission.ISSUE)(cls) if auth else cls
@@ -139,8 +139,8 @@ def _billing(auth: AccessControl[BillingPermission] | None = None) -> UseFramewo
     return billing
 
 
-def _sales() -> UseFramework:
-    sales = UseFramework("sales", log_after_execution=False)
+def _sales() -> BoundedContext:
+    sales = BoundedContext("sales", log_after_execution=False)
 
     @sales.feature(CommandListOrders)
     class ListOrders(Feature):
@@ -312,7 +312,7 @@ def _references(node: Any) -> Iterator[str]:
         yield node
 
 
-def _document(*buses: UseFramework) -> dict[str, Any]:
+def _document(*buses: BoundedContext) -> dict[str, Any]:
     """The OpenAPI document of every use case of these buses."""
     return RestGateway(list(buses), profile=Profile.RPC).app().openapi()
 
@@ -356,7 +356,7 @@ def test_an_enum_is_documented_as_the_text_the_wire_reads() -> None:
     class Counted(DataTransferObject):
         status: Status
 
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(QueryCount)
     class Count(Feature):
@@ -451,11 +451,11 @@ def test_one_class_name_with_two_shapes_on_two_buses_documents_each_shape() -> N
     """Two contexts may name a use case alike with different fields; each operation points at
     its own schema, never at the other's."""
 
-    def bus_with(name: str, field: str) -> UseFramework:
+    def bus_with(name: str, field: str) -> BoundedContext:
         command = type(
             "CommandCreate", (DataTransferObject,), {"__annotations__": {field: str}}
         )
-        bus = UseFramework(name, log_after_execution=False)
+        bus = BoundedContext(name, log_after_execution=False)
 
         @bus.feature(command)
         class Create(Feature):

@@ -11,13 +11,13 @@ context, the buses it orchestrates injected by their own names.
 ```python
 from datetime import timedelta
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.entrypoints.adapters.cron import Cron as _Cron, Crons, Missed, Overlap, Tick
 
 
 class CronDependencyContextType:                 # infrastructure/dependencies.py
-    cybersource: UseFramework
-    siat_soap_sdk: UseFramework
+    cybersource: BoundedContext
+    siat_soap_sdk: BoundedContext
 
 
 class Cron(_Cron, CronDependencyContextType):    # infrastructure/framework.py

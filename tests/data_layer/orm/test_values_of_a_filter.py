@@ -34,7 +34,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.exceptions import InvalidCriteria
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -400,8 +400,8 @@ class QueryFindShipments(LiteralSearch[Shipment, ResponseShipments]):
 
 
 @pytest.fixture
-def desk(store: Store) -> UseFramework:
-    bus = UseFramework("shipping_desk", log_after_execution=False)
+def desk(store: Store) -> BoundedContext:
+    bus = BoundedContext("shipping_desk", log_after_execution=False)
     bus.add_dependency("repository", store)
 
     @bus.feature([QueryFindShipments])

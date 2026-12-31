@@ -11,9 +11,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.bus_pipeline.outcomes.events import ExecutionCompleted, ExecutionFailed
@@ -93,7 +93,7 @@ class Shop:
         self.calls: list[str] = []
         self.contexts: list[dict[str, Any]] = []
         self.store = store if store is not None else InMemoryContexts()
-        self.bus = UseFramework(name, log_after_execution=False)
+        self.bus = BoundedContext(name, log_after_execution=False)
         self.bus.store_context_in(self.store)
         calls, contexts = self.calls, self.contexts
         answers = answers or {}
@@ -405,7 +405,7 @@ def test_the_runs_of_one_tenant_are_not_the_runs_of_another():
 def test_with_no_context_store_the_runs_are_kept_in_the_memory_of_the_process():
     shop = Shop("pipe-memory")
     shop.bus.store_context_in(InMemoryContexts())  # replaced below: no store of its own
-    bare = UseFramework("pipe-bare", log_after_execution=False)
+    bare = BoundedContext("pipe-bare", log_after_execution=False)
 
     @bare.feature(CommandCollect)
     class Collect(Feature):
@@ -494,7 +494,7 @@ def test_runs_at_the_same_time_each_see_only_their_own_run():
 
     seen: list[tuple[str, str]] = []
     lock = threading.Lock()
-    bus = UseFramework("pipe-many", log_after_execution=False)
+    bus = BoundedContext("pipe-many", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
 
     @bus.feature(CommandCollect)

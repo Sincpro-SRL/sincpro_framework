@@ -1,5 +1,5 @@
-"""`BusIncomesMixin`: what a `UseFramework` mixes in to hear its use cases begin — a function, or a
-`Publisher` that hands each start on."""
+"""`BusIncomesMixin`: what a `BoundedContext` mixes in to hear its use cases begin — a function,
+or a `Publisher` that hands each start on."""
 
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
@@ -9,7 +9,7 @@ from sincpro_framework.bus_pipeline.listeners import to_publisher
 
 
 class BusIncomesMixin:
-    """What a `UseFramework` adds to hear when its use cases begin."""
+    """What a `BoundedContext` adds to hear when its use cases begin."""
 
     _registrations: list[Callable[[Any], Any]]
 
@@ -43,7 +43,9 @@ class BusIncomesMixin:
         if listener is None:
             return lambda given: self.on_start(given, use_cases, when)
         self._incomes.started.subscribe(listener, use_cases, when)
-        self._registrations.append(lambda bus: bus.on_start(listener, use_cases, when))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.on_start(listener, use_cases, when)
+        )
         return listener
 
     def publish_starts(
@@ -59,4 +61,6 @@ class BusIncomesMixin:
             billing.publish_starts(to=Publisher(FastStreamQueue(kafka)))
         """
         self._incomes.started.subscribe(to_publisher(to), use_cases, when)
-        self._registrations.append(lambda bus: bus.publish_starts(to, use_cases, when))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.publish_starts(to, use_cases, when)
+        )

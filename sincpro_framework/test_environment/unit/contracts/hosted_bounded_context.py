@@ -1,7 +1,8 @@
-"""`HostedContextContract`: a bounded context answers the same in this process and hosted by another
-service — the proof a project runs before it moves a context out, as a test class to inherit.
+"""`HostedBoundedContextContract`: a bounded context answers the same in this process and hosted
+by another service — the proof a project runs before it moves a context out, as a test class to
+inherit.
 
-    class TestBillingHostedElsewhere(HostedContextContract):
+    class TestBillingHostedElsewhere(HostedBoundedContextContract):
         def make_context(self):
             return build_billing(MemoryRepository())          a fresh bus, its own state
 
@@ -22,15 +23,15 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
-from sincpro_framework.remote_execution import Attach, serve_contexts
-from sincpro_framework.use_bus import UseFramework
+from sincpro_framework.bounded_context import BoundedContext
+from sincpro_framework.remote_execution import Attach, serve_bounded_contexts
 
 
-class HostedContextContract:
+class HostedBoundedContextContract:
     """Inherit, answer `make_context` and `calls` — `refusals` when some calls must fail — and
     run with pytest."""
 
-    def make_context(self) -> UseFramework:
+    def make_context(self) -> BoundedContext:
         """Answer a fresh bus of the bounded context, built from the project's own code — a
         new one each time, with state of its own."""
         raise NotImplementedError("answer a fresh bus of the bounded context")
@@ -45,10 +46,10 @@ class HostedContextContract:
         return []
 
     @contextmanager
-    def _hosted(self) -> Generator[UseFramework]:
+    def _hosted(self) -> Generator[BoundedContext]:
         """A bus that sends every call to another one of the context, hosted over gRPC on this
         process's threads — stopped once the block ends."""
-        host = serve_contexts([self.make_context()], "127.0.0.1:0", Attach.THREAD)
+        host = serve_bounded_contexts([self.make_context()], "127.0.0.1:0", Attach.THREAD)
         try:
             caller = self.make_context()
             caller.hosted_by(f"grpc://{host.address}")
@@ -75,16 +76,16 @@ class HostedContextContract:
         with self._hosted() as remote:
             for dto in self.refusals():
                 raised: list[BaseException] = []
-                for bus in (local, remote):
+                for bounded_context in (local, remote):
                     try:
-                        bus(dto)
+                        bounded_context(dto)
                     except (
                         Exception
                     ) as error:  # noqa: BLE001 - what each side raised, compared
                         raised.append(error)
                     else:
                         raise AssertionError(
-                            f"{type(dto).__name__} did not raise on {bus.name}"
+                            f"{type(dto).__name__} did not raise on {bounded_context.name}"
                         )
                 here, there = raised
                 if (type(here), str(here)) != (type(there), str(there)):

@@ -1,6 +1,6 @@
 """Test multiple instances of a container."""
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 
 
 class Command1(DataTransferObject):
@@ -11,8 +11,8 @@ class Command2(DataTransferObject):
     pass
 
 
-f1 = UseFramework("app-1")
-f2 = UseFramework("app-2")
+f1 = BoundedContext("app-1")
+f2 = BoundedContext("app-2")
 
 
 @f1.feature(Command1)

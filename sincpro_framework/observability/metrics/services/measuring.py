@@ -99,7 +99,9 @@ _announced: "WeakKeyDictionary[Recorder, set[tuple[str, ...]]]" = WeakKeyDiction
 _announcing = threading.Lock()
 
 
-def announce(recorder: Recorder, identity: ObservabilityIdentity, context: str) -> bool:
+def announce(
+    recorder: Recorder, identity: ObservabilityIdentity, bounded_context: str
+) -> bool:
     """`sincpro.context.info` once per context and recorder — whichever recorder records, even
     one chosen after the bus was built. Answers whether it had to be announced now.
 
@@ -113,7 +115,7 @@ def announce(recorder: Recorder, identity: ObservabilityIdentity, context: str) 
     Recorded straight on `recorder`, not through the shield: a recorder that raises reaches
     the caller, after the series was already marked as announced."""
     labels = {
-        "sincpro.context": context,
+        "sincpro.context": bounded_context,
         "sincpro.artifact": identity.service,
         "sincpro.version": identity.service_version,
         "sincpro.tenant": correlation.deployment_tenant(),
@@ -132,9 +134,9 @@ _declared: dict[tuple[str, type, int], Instrument] = {}
 
 
 def _declared_instrument(
-    context: str, use_case: type, declaration: MetricDeclaration
+    bounded_context: str, use_case: type, declaration: MetricDeclaration
 ) -> Instrument:
-    """The instrument a decorator declaration records into on the bus `context` — built the
+    """The instrument a decorator declaration records into on `bounded_context` — built the
     first time and stored per context, use case and declaration.
 
         @metrics.counts()           on billing  ->  counter    "billing.issue_invoice.runs"
@@ -144,7 +146,7 @@ def _declared_instrument(
     Context: with no description, the first line of the use case's docstring stands in, so a
     series is never undocumented on the backend.
     """
-    key = (context, use_case, id(declaration))
+    key = (bounded_context, use_case, id(declaration))
     known = _declared.get(key)
     if known is not None:
         return known
@@ -155,7 +157,7 @@ def _declared_instrument(
         MetricDecorator.MEASURES: InstrumentKind.HISTOGRAM,
     }[declaration.measure]
     instrument = Instrument(
-        name=metric_name(context, use_case, *rest),
+        name=metric_name(bounded_context, use_case, *rest),
         kind=kind,
         unit=declaration.unit,
         description=declaration.description
@@ -167,7 +169,7 @@ def _declared_instrument(
     return instrument
 
 
-def _record_declared(context: str, use_case: type, dto: Any, response: Any) -> None:
+def _record_declared(bounded_context: str, use_case: type, dto: Any, response: Any) -> None:
     """Record what `use_case` declared, read off a successful run's Command and Response.
 
     1. For each declaration: its instrument, and its labels read off `(dto, response)`.
@@ -177,7 +179,7 @@ def _record_declared(context: str, use_case: type, dto: Any, response: Any) -> N
     Final: a `None` value is skipped, any other emitted as a float.
     """
     for declaration in declarations_of(use_case):
-        instrument = _declared_instrument(context, use_case, declaration)
+        instrument = _declared_instrument(bounded_context, use_case, declaration)
         labels = read_labels(declaration.labels, (dto, response), use_case)
         if declaration.value is None:
             active_recorder.emit(instrument, 1, labels)
@@ -229,21 +231,21 @@ def replayed() -> None:
         running.replayed = True
 
 
-def _announce(context: str, who: BusObservability | None) -> None:
+def _announce(bounded_context: str, who: BusObservability | None) -> None:
     """Who runs this context, once per recorder — see `announce`."""
     identity = getattr(who, "identity", None)
     recorder = active_recorder.get()
     if identity is None or recorder is None:
         return
     try:
-        announce(recorder, identity, context)
+        announce(recorder, identity, bounded_context)
     except Exception as error:
-        logger.warning(f"metrics: {context} not announced — {error}")
+        logger.warning(f"metrics: {bounded_context} not announced — {error}")
 
 
 def _finish(
     execution: MeasuredExecution,
-    context: str,
+    bounded_context: str,
     dto: Any,
     handler: Any,
     layer: str,
@@ -258,7 +260,7 @@ def _finish(
     Final: executed, with no error — the declared metrics, read off the Command and the
     response.
     """
-    _announce(context, who)
+    _announce(bounded_context, who)
     identity = getattr(who, "identity", None)
     ran = (
         "dry_run"
@@ -267,20 +269,20 @@ def _finish(
     )
     labels: Mapping[str, str] = {
         correlation.SERVICE_NAME: identity.service_name if identity is not None else "",
-        "sincpro.context": context,
-        "sincpro.use_case": registered_name(type(dto), context),
+        "sincpro.context": bounded_context,
+        "sincpro.use_case": registered_name(type(dto), bounded_context),
         "sincpro.layer": layer,
         **outcome_of(execution.error, faulted(who, execution.error)),
         RUN: ran,
     }
     active_recorder.emit(USE_CASE_DURATION, time.perf_counter() - execution.started, labels)
     if execution.error is None and ran == "executed":
-        _record_declared(context, type(handler), dto, execution.response)
+        _record_declared(bounded_context, type(handler), dto, execution.response)
 
 
 @contextmanager
 def _recorded(
-    context: str, dto: Any, handler: Any, layer: str, who: BusObservability | None
+    bounded_context: str, dto: Any, handler: Any, layer: str, who: BusObservability | None
 ) -> Generator[MeasuredExecution]:
     """The run timed; an exception crossing it is its failure; the metrics recorded, shielded,
     whatever happened."""
@@ -293,13 +295,13 @@ def _recorded(
         raise
     finally:
         try:
-            _finish(execution, context, dto, handler, layer, who)
+            _finish(execution, bounded_context, dto, handler, layer, who)
         except Exception as error:
             logger.warning(f"metrics: {type(dto).__name__} not recorded — {error}")
 
 
 def measured(
-    context: str,
+    bounded_context: str,
     dto: Any,
     handler: Any,
     layer: str,
@@ -317,4 +319,4 @@ def measured(
     reaches the run."""
     if active_recorder.get() is None:
         return nullcontext(MeasuredExecution())
-    return _recorded(context, dto, handler, layer, who)
+    return _recorded(bounded_context, dto, handler, layer, who)

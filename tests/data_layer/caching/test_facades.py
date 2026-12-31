@@ -20,7 +20,7 @@ import pytest
 from structlog.testing import capture_logs
 
 import sincpro_framework
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import ContextStore, store_context_in, use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.data_layer.caching import (
@@ -55,9 +55,9 @@ def redis_on(server: fakeredis.FakeServer) -> RedisKeyValue:
     return RedisKeyValue(fakeredis.FakeRedis(server=server))
 
 
-def replica(name: str, server: fakeredis.FakeServer) -> UseFramework:
+def replica(name: str, server: fakeredis.FakeServer) -> BoundedContext:
     """A bus whose context is kept on the Redis `server`."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
     bus.store_context_in(KeyValueContexts(redis_on(server)))
     return bus
 
@@ -92,7 +92,7 @@ class CommandRate(DataTransferObject):
 
 
 def test_a_function_is_computed_once_per_arguments_with_nothing_built():
-    billing = UseFramework("facade-default", log_after_execution=False)
+    billing = BoundedContext("facade-default", log_after_execution=False)
     asked: list[str] = []
 
     @billing.cache
@@ -107,7 +107,7 @@ def test_a_function_is_computed_once_per_arguments_with_nothing_built():
 
 
 def test_the_default_keeps_a_minute_and_never_waits_long_for_another_caller():
-    strategy = UseFramework("facade-defaults", log_after_execution=False).cache()
+    strategy = BoundedContext("facade-defaults", log_after_execution=False).cache()
 
     assert strategy.policy.freshness == TimeToLive(
         ttl=timedelta(seconds=60), stale_for=timedelta(seconds=10)
@@ -116,7 +116,7 @@ def test_the_default_keeps_a_minute_and_never_waits_long_for_another_caller():
 
 
 def test_whose_an_answer_is_follows_the_context_and_nothing_is_assumed():
-    billing = UseFramework("facade-owner", log_after_execution=False)
+    billing = BoundedContext("facade-owner", log_after_execution=False)
     asked: list[tuple[str | None, str | None]] = []
 
     @billing.cache
@@ -137,7 +137,7 @@ def test_whose_an_answer_is_follows_the_context_and_nothing_is_assumed():
 
 
 def test_vary_by_adds_keys_of_the_projects_own():
-    billing = UseFramework("facade-vary", log_after_execution=False)
+    billing = BoundedContext("facade-vary", log_after_execution=False)
     asked: list[str | None] = []
 
     @billing.cache(vary_by="language")
@@ -153,7 +153,7 @@ def test_vary_by_adds_keys_of_the_projects_own():
 
 
 def test_a_methods_instance_never_splits_its_answer():
-    billing = UseFramework("facade-method", log_after_execution=False)
+    billing = BoundedContext("facade-method", log_after_execution=False)
     asked: list[str] = []
 
     class Siat:
@@ -169,7 +169,7 @@ def test_a_methods_instance_never_splits_its_answer():
 
 
 def test_an_answer_is_let_go_of_by_its_arguments():
-    billing = UseFramework("facade-invalidate", log_after_execution=False)
+    billing = BoundedContext("facade-invalidate", log_after_execution=False)
     asked: list[str] = []
 
     @billing.cache
@@ -185,7 +185,7 @@ def test_an_answer_is_let_go_of_by_its_arguments():
 
 
 def test_a_coroutine_is_kept_without_blocking_its_loop():
-    billing = UseFramework("facade-coroutine", log_after_execution=False)
+    billing = BoundedContext("facade-coroutine", log_after_execution=False)
     asked: list[str] = []
 
     @billing.cache
@@ -202,7 +202,7 @@ def test_a_coroutine_is_kept_without_blocking_its_loop():
 
 
 def test_a_generator_is_refused_when_decorated():
-    billing = UseFramework("facade-generator", log_after_execution=False)
+    billing = BoundedContext("facade-generator", log_after_execution=False)
 
     with pytest.raises(exceptions.ProgrammingError, match="generator"):
 
@@ -215,7 +215,7 @@ def test_a_generator_is_refused_when_decorated():
 
 
 def test_each_strategy_says_its_policy_by_its_name():
-    cache = UseFramework("facade-strategies", log_after_execution=False).cache
+    cache = BoundedContext("facade-strategies", log_after_execution=False).cache
 
     def version() -> str:
         return "v1"
@@ -240,7 +240,7 @@ def test_each_strategy_says_its_policy_by_its_name():
 
 
 def test_a_versioned_answer_is_computed_again_when_its_source_moves():
-    billing = UseFramework("facade-versioned", log_after_execution=False)
+    billing = BoundedContext("facade-versioned", log_after_execution=False)
     version = ["v1"]
     asked: list[str] = []
 
@@ -257,7 +257,7 @@ def test_a_versioned_answer_is_computed_again_when_its_source_moves():
 
 
 def test_a_strategy_is_a_tool_by_hand():
-    billing = UseFramework("facade-by-hand", log_after_execution=False)
+    billing = BoundedContext("facade-by-hand", log_after_execution=False)
     products = billing.cache.ttl(timedelta(hours=1))
     asked: list[str] = []
 
@@ -359,7 +359,7 @@ def test_a_bounded_context_with_its_own_store_keeps_there_and_the_rest_in_the_pr
     own, shared = fakeredis.FakeServer(), fakeredis.FakeServer()
     store_context_in(redis_on(shared))
     billing = replica("facade-own", own)
-    sales = UseFramework("facade-process", log_after_execution=False)
+    sales = BoundedContext("facade-process", log_after_execution=False)
 
     @billing.cache
     def rate(currency: str) -> Decimal:
@@ -380,7 +380,7 @@ def test_a_bounded_context_with_its_own_store_keeps_there_and_the_rest_in_the_pr
 
 def test_the_store_is_read_at_every_call_so_one_set_later_is_the_one_kept_on():
     server = fakeredis.FakeServer()
-    billing = UseFramework("facade-later", log_after_execution=False)
+    billing = BoundedContext("facade-later", log_after_execution=False)
 
     @billing.cache  # taken before the bus has a store of its own
     def rate(currency: str) -> Decimal:
@@ -431,7 +431,7 @@ class ContextsBesideADownStore(InMemoryContexts):
 
 
 def test_a_store_that_fails_never_fails_the_call():
-    billing = UseFramework("facade-down", log_after_execution=False)
+    billing = BoundedContext("facade-down", log_after_execution=False)
     billing.store_context_in(ContextsBesideADownStore())
     asked: list[str] = []
 
@@ -459,9 +459,9 @@ class CountedRedis(RedisKeyValue):
 
 def counted_replica(
     name: str, server: fakeredis.FakeServer
-) -> tuple[UseFramework, CountedRedis]:
+) -> tuple[BoundedContext, CountedRedis]:
     store = CountedRedis(fakeredis.FakeRedis(server=server))
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
     bus.store_context_in(KeyValueContexts(store))
     return bus, store
 
@@ -513,7 +513,7 @@ def test_an_invalidation_removes_the_near_copy_too():
 
 
 def test_a_version_asked_with_the_call_arguments_moves_only_its_own_answer():
-    billing = UseFramework("facade-versioned-by-argument", log_after_execution=False)
+    billing = BoundedContext("facade-versioned-by-argument", log_after_execution=False)
     versions = {"token-a": "v1", "token-b": "v1"}
     asked: list[str] = []
 
@@ -550,7 +550,7 @@ def test_a_cache_built_at_every_call_still_caches_and_warns_once_without_the_key
 
 
 def test_a_value_owned_by_nobody_is_one_for_every_caller():
-    billing = UseFramework("facade-nobodys", log_after_execution=False)
+    billing = BoundedContext("facade-nobodys", log_after_execution=False)
     asked: list[str] = []
 
     @billing.cache.ttl(timedelta(minutes=5), owned_by=())
@@ -566,7 +566,7 @@ def test_a_value_owned_by_nobody_is_one_for_every_caller():
 
 
 def test_a_facades_clock_is_the_tests_to_move():
-    billing = UseFramework("facade-clock", log_after_execution=False)
+    billing = BoundedContext("facade-clock", log_after_execution=False)
     clock = ManualClock(datetime(2026, 10, 26, 12, 0, tzinfo=UTC))
     billing.cache.now = clock.now
     asked: list[str] = []
@@ -620,9 +620,9 @@ def test_a_write_runs_once_across_replicas_sharing_the_context_store():
     assert any(key.startswith("idempotency:facade-once:") for key in keys_in(server))
 
 
-def _charges(name: str, charged: list[str]) -> UseFramework:
+def _charges(name: str, charged: list[str]) -> BoundedContext:
     """A bounded context whose charge runs once per request."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandCharge)
     @bus.idempotency
@@ -682,7 +682,7 @@ def test_the_outcome_is_read_back_from_a_call_on_the_async_bus():
 
 
 def test_the_idempotency_defaults_replay_a_day_and_never_wait():
-    billing = UseFramework("facade-once-defaults", log_after_execution=False)
+    billing = BoundedContext("facade-once-defaults", log_after_execution=False)
 
     @billing.idempotency
     class Charge(Feature):
@@ -705,7 +705,7 @@ def test_the_idempotency_defaults_replay_a_day_and_never_wait():
 
 
 def test_each_tenant_runs_its_own_write_with_the_same_request_key():
-    bus = UseFramework("facade-once-tenants", log_after_execution=False)
+    bus = BoundedContext("facade-once-tenants", log_after_execution=False)
     charged: list[str | None] = []
 
     @bus.feature(CommandCharge)
@@ -723,7 +723,7 @@ def test_each_tenant_runs_its_own_write_with_the_same_request_key():
 
 
 def test_a_duplicate_in_flight_is_refused_at_once():
-    billing = UseFramework("facade-in-flight", log_after_execution=False)
+    billing = BoundedContext("facade-in-flight", log_after_execution=False)
     policy = IdempotencyPolicy(expires_after=timedelta(minutes=5))
     codec = JsonCodec(ResponseCharge)
 
@@ -759,7 +759,7 @@ class CountedKeyValue(InMemoryKeyValue):
 
 def test_a_write_run_once_asks_the_store_twice_and_so_does_its_retry():
     store = CountedKeyValue()
-    bus = UseFramework("facade-round-trips", log_after_execution=False)
+    bus = BoundedContext("facade-round-trips", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(store))
     charged: list[str] = []
 
@@ -784,7 +784,7 @@ def test_a_write_run_once_asks_the_store_twice_and_so_does_its_retry():
 def test_an_idempotency_of_its_own_still_keeps_where_it_was_told():
     elsewhere = RedisKeyValue(fakeredis.FakeRedis())
     own = Idempotency(elsewhere)
-    bus = UseFramework("facade-once-own", log_after_execution=False)
+    bus = BoundedContext("facade-once-own", log_after_execution=False)
     charged: list[str] = []
 
     @bus.feature(CommandCharge)
@@ -804,7 +804,7 @@ def test_an_idempotency_of_its_own_still_keeps_where_it_was_told():
 def test_the_global_idempotency_keeps_where_the_process_keeps_its_context():
     server = fakeredis.FakeServer()
     store_context_in(redis_on(server))
-    bus = UseFramework("facade-once-global", log_after_execution=False)
+    bus = BoundedContext("facade-once-global", log_after_execution=False)
     charged: list[str] = []
 
     @bus.feature(CommandCharge)
@@ -838,7 +838,7 @@ class ResponseTotal(DataTransferObject):
     total: int
 
 
-def total_of(bus: UseFramework, computed: list[str]) -> MemoryRepository:
+def total_of(bus: BoundedContext, computed: list[str]) -> MemoryRepository:
     repository = MemoryRepository()
     repository.save(Invoice(id="i1", customer_id="c1", total=100))
     bus.add_dependency("repository", repository)
@@ -895,7 +895,7 @@ def test_a_write_invalidates_on_the_bounded_contexts_store_from_any_context():
 
 
 def test_the_global_cache_keeps_no_query():
-    with pytest.raises(exceptions.ProgrammingError, match="bus.cache.queries"):
+    with pytest.raises(exceptions.ProgrammingError, match="bounded_context.cache.queries"):
         sincpro_framework.cache.queries(QueryTotal)
 
 
@@ -922,7 +922,7 @@ class ContextsOfItsOwn(ContextStore):
 
 
 def test_a_bus_keeps_on_its_own_store_else_the_processs_else_memory():
-    bus = UseFramework("facade-order", log_after_execution=False)
+    bus = BoundedContext("facade-order", log_after_execution=False)
     in_memory = bus.store()
     process = store_context_in(InMemoryContexts())
     own = KeyValueContexts(RedisKeyValue(fakeredis.FakeRedis()))
@@ -944,7 +944,7 @@ def test_keep_context_in_takes_a_key_value_store_or_a_context_store():
 
 
 def test_a_store_of_a_projects_own_with_no_key_value_store_keeps_in_this_process():
-    billing = UseFramework("facade-own-kind", log_after_execution=False)
+    billing = BoundedContext("facade-own-kind", log_after_execution=False)
     billing.store_context_in(ContextsOfItsOwn())
     asked: list[str] = []
 

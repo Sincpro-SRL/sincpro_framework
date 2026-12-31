@@ -20,9 +20,9 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.common.failures import refined_failure_kind
@@ -33,9 +33,9 @@ from sincpro_framework.entrypoints.services.catalog import Catalog
 from sincpro_framework.event_driven import Subscriber
 from sincpro_framework.introspection.operations import operations_of
 from sincpro_framework.remote_execution.domain.exceptions import (
-    ContextFailed,
-    ContextTimeout,
-    ContextUnavailable,
+    BoundedContextFailed,
+    BoundedContextTimeout,
+    BoundedContextUnavailable,
     DTODoesNotFit,
 )
 from sincpro_framework.settings import framework_settings
@@ -117,9 +117,9 @@ class Heard:
         self.events: list[str] = []
 
 
-def _shop(place: str, heard: Heard, engine: Any = "an engine") -> UseFramework:
+def _shop(place: str, heard: Heard, engine: Any = "an engine") -> BoundedContext:
     """The `shop` context, as every service builds it from the same code."""
-    shop = UseFramework("contract-shop", log_after_execution=False)
+    shop = BoundedContext("contract-shop", log_after_execution=False)
     shop.add_dependency("heard", heard)
     shop.add_dependency("place", place)
     shop.add_dependency("engine", engine)
@@ -214,7 +214,7 @@ class Service:
     """Service A's `shop` — a reference to B's, or the context itself for `local` — and B's
     record of what ran there."""
 
-    def __init__(self, shop: UseFramework, on_b: Heard) -> None:
+    def __init__(self, shop: BoundedContext, on_b: Heard) -> None:
         self.shop = shop
         self.on_b = on_b
 
@@ -397,13 +397,13 @@ class CommandSell(DataTransferObject):
     sku: str
 
 
-def _sales(shop: UseFramework) -> UseFramework:
-    sales = UseFramework("contract-sales", log_after_execution=False)
+def _sales(shop: BoundedContext) -> BoundedContext:
+    sales = BoundedContext("contract-sales", log_after_execution=False)
     sales.add_dependency("shop", shop)
 
     @sales.app_service(CommandSell)
     class Sell(ApplicationService):
-        shop: UseFramework
+        shop: BoundedContext
 
         def execute(self, dto: CommandSell) -> ResponseQuote:
             quoted = self.shop(CommandQuote(sku=dto.sku, quantity=3), ResponseQuote)
@@ -479,7 +479,7 @@ def test_an_error_arrives_as_itself_with_its_attributes(service):
 
 
 def test_an_error_whose_class_only_the_host_knows_is_context_failed(remote):
-    with pytest.raises(ContextFailed, match="raised where it runs") as failed:
+    with pytest.raises(BoundedContextFailed, match="raised where it runs") as failed:
         remote.shop(CommandFail(how="only-here"))
 
     assert failed.value.kind.endswith("OnlyHere")
@@ -495,7 +495,7 @@ def test_a_host_that_is_down_did_not_run_it(scheme):
     shop = _shop("A", Heard(), engine=providers.Singleton(Exploding))
     shop.hosted_by(f"{scheme}://127.0.0.1:9?timeout=1")
 
-    with pytest.raises(ContextUnavailable) as unavailable:
+    with pytest.raises(BoundedContextUnavailable) as unavailable:
         shop(CommandQuote(sku="P-1"))
 
     assert refined_failure_kind(unavailable.value) == exceptions.FailureKind.UNAVAILABLE
@@ -504,7 +504,7 @@ def test_a_host_that_is_down_did_not_run_it(scheme):
 def test_a_deadline_passed_after_the_call_was_sent_may_have_run(remote):
     remote.shop.hosted_by(f"{remote.shop.hosted_at}".replace("timeout=5", "timeout=0.2"))
 
-    with pytest.raises(ContextTimeout, match="within 0.2s") as late:
+    with pytest.raises(BoundedContextTimeout, match="within 0.2s") as late:
         remote.shop(CommandSlow(seconds=0.4))  # past the 0.2 s deadline
 
     assert refined_failure_kind(late.value) == exceptions.FailureKind.UNKNOWN_OUTCOME

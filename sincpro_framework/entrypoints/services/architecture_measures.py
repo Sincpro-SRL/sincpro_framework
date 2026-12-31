@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.domain.patterns import effective_patterns
 from sincpro_framework.entrypoints.services.architecture_facts import (
     IntegrationKind,
@@ -18,7 +19,6 @@ from sincpro_framework.plugins.auth.access_control.entrypoint.access_control imp
     AccessControl,
 )
 from sincpro_framework.plugins.tenancy.entrypoint.tenancy import Tenancy
-from sincpro_framework.use_bus import UseFramework
 
 
 def _cycles(edges: Iterable[tuple[str, str]]) -> list[list[str]]:
@@ -105,7 +105,7 @@ def _pattern(mechanisms: Counter[str]) -> dict[str, Any]:
 
 
 def patterns_of(
-    contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict[str, Any]]
+    facts: Mapping[str, Mapping[str, Any]], integrations: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """Per design question, the mechanisms the composition answers it with and how many it
     really leans on (`effective_patterns`)."""
@@ -116,8 +116,8 @@ def patterns_of(
     materialized: Counter[str] = Counter()
     rules: Counter[str] = Counter()
     events: Counter[str] = Counter()
-    for context in contexts.values():
-        for handler in _handlers(context["use_cases"].values()).values():
+    for described in facts.values():
+        for handler in _handlers(described["use_cases"].values()).values():
             kinds[handler["kind"]] += 1
             if handler["kind"] == UseCaseKind.INTERACTION:
                 delegated = handler["delegates_to_feature"]
@@ -134,10 +134,10 @@ def patterns_of(
                 beyond["as_system"] += 1
             if handler["kind"] != UseCaseKind.RECORD_OPERATIONS and handler["reads"]:
                 reads["+".join(handler["reads"])] += 1
-        for use_case in context["use_cases"].values():
+        for use_case in described["use_cases"].values():
             if "access_kind" in use_case and not is_generated(use_case):
                 gates[use_case["access_kind"]] += 1
-        for entity in context["entities"].values():
+        for entity in described["entities"].values():
             if entity.get("foreign"):
                 continue
             for rule in entity["record_rules"]:
@@ -151,7 +151,7 @@ def patterns_of(
                 if rule["within"]:
                     beyond["within"] += 1
             rules["field_rule"] += len(entity["field_rules"])
-        for event in context["events"].values():
+        for event in described["events"].values():
             events["deliverable" if event["deliverable"] else "recorded"] += 1
     return {
         "use_case_kinds": _pattern(kinds),
@@ -166,7 +166,7 @@ def patterns_of(
 
 
 def complexity_of(
-    contexts: Mapping[str, Mapping[str, Any]],
+    facts: Mapping[str, Mapping[str, Any]],
     integrations: list[dict[str, Any]],
     patterns: Mapping[str, Mapping[str, Any]],
     problems: list[str],
@@ -196,20 +196,22 @@ def complexity_of(
 
     by_context = {
         name: scored(
-            patterns_of({name: context}, [one for one in integrations if one["from"] == name])
+            patterns_of(
+                {name: described}, [one for one in integrations if one["from"] == name]
+            )
         )
-        for name, context in sorted(contexts.items())
+        for name, described in sorted(facts.items())
     }
     return {**scored(patterns), "problems": len(problems), "by_context": by_context}
 
 
-def _exposure_counts(contexts: Mapping[str, Mapping[str, Any]]) -> dict[str, Any] | None:
+def _exposure_counts(facts: Mapping[str, Mapping[str, Any]]) -> dict[str, Any] | None:
     """How many written use cases a gateway serves and which none does — event handlers
     aside, which nobody calls —; `None` when the map was given no gateway."""
     served: list[str] = []
     internal: list[str] = []
-    for context in contexts.values():
-        for identity, use_case in context["use_cases"].items():
+    for described in facts.values():
+        for identity, use_case in described["use_cases"].items():
             if "exposed" not in use_case:
                 return None
             if is_generated(use_case) or use_case["kind"] == UseCaseKind.EVENT_HANDLER:
@@ -219,7 +221,7 @@ def _exposure_counts(contexts: Mapping[str, Mapping[str, Any]]) -> dict[str, Any
 
 
 def summary_of(
-    contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict[str, Any]]
+    facts: Mapping[str, Mapping[str, Any]], integrations: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """The map counted by category, for the whole composition: entities (Active Record, hooked,
     ruled), use cases by kind and by the entity they are tagged with, events with how many use
@@ -240,8 +242,8 @@ def summary_of(
     untagged: list[str] = []
     generated = 0
     handler_kinds: dict[str, str] = {}
-    for name, context in contexts.items():
-        use_cases = context["use_cases"]
+    for name, described in facts.items():
+        use_cases = described["use_cases"]
         for handler, one in _handlers(use_cases.values()).items():
             handler_kinds[handler] = one["kind"]
             rules["as_system"] += bool(one["as_system"])
@@ -254,7 +256,7 @@ def summary_of(
                 gates[use_case["access_kind"]] += 1
             if not use_case["entities"]:
                 untagged.append(identity)
-        for entity_name, entity in context["entities"].items():
+        for entity_name, entity in described["entities"].items():
             if entity.get("foreign"):
                 continue
             if entity.get("event_log"):
@@ -272,12 +274,12 @@ def summary_of(
             rules["field_rules"] += len(entity["field_rules"])
             for rule in entity["record_rules"]:
                 within.update(rule["within"])
-        for wire, event in context["events"].items():
+        for wire, event in described["events"].items():
             handlers[wire] = len(event["handled_by"])
             if event["deliverable"]:
                 deliverable.add(wire)
     return {
-        "contexts": len(contexts),
+        "contexts": len(facts),
         "entities": dict(sorted(entities.items())),
         "use_cases": {
             "total": sum(kinds.values()),
@@ -292,7 +294,7 @@ def summary_of(
             },
         },
         "access": dict(sorted(gates.items())),
-        "exposure": _exposure_counts(contexts),
+        "exposure": _exposure_counts(facts),
         "events": {
             "total": len(handlers),
             "deliverable": len(deliverable),
@@ -305,21 +307,21 @@ def summary_of(
 
 
 def problems_of(
-    contexts: Mapping[str, Mapping[str, Any]],
+    facts: Mapping[str, Mapping[str, Any]],
     integrations: list[dict[str, Any]],
-    buses: tuple[UseFramework, ...],
+    bounded_contexts: tuple[BoundedContext, ...],
 ) -> list[str]:
     """What the design declares that will hurt, one sentence each: the checks each guard and
     component already runs, and what only the whole map shows."""
     problems: list[str] = []
     guards: dict[int, AccessControl[Any]] = {}
     tenancies: dict[int, Tenancy] = {}
-    for bus in buses:
-        problems += find_interaction_problems(bus)
-        guard = AccessControl.of(bus)
+    for bounded_context in bounded_contexts:
+        problems += find_interaction_problems(bounded_context)
+        guard = AccessControl.of(bounded_context)
         if guard is not None:
             guards.setdefault(id(guard), guard)
-        tenancy = Tenancy.of(bus)
+        tenancy = Tenancy.of(bounded_context)
         if tenancy is not None:
             tenancies.setdefault(id(tenancy), tenancy)
     for guard in guards.values():
@@ -333,17 +335,17 @@ def problems_of(
             f"the contexts {_listed(cycle)} call one another in a cycle: contexts form a "
             "layered graph, and in a cycle none of them can change or move alone"
         )
-    for name, context in contexts.items():
+    for name, described in facts.items():
         publishes = any(
-            one.get("publishes_on_commit") for one in context["dependencies"].values()
+            one.get("publishes_on_commit") for one in described["dependencies"].values()
         )
-        for wire, event in context["events"].items():
+        for wire, event in described["events"].items():
             if event["deliverable"] and not publishes:
                 problems.append(
                     f"{wire} is deliverable but no repository of {name} publishes on commit: "
                     "nobody hands it on"
                 )
-        for identity, use_case in context["use_cases"].items():
+        for identity, use_case in described["use_cases"].items():
             if is_generated(use_case):
                 continue
             for model in use_case["models"]:

@@ -33,6 +33,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
 from starlette.convertors import CONVERTOR_TYPES
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.failures import HTTP_STATUS_OF
 from sincpro_framework.common.naming import kebab, qualified_name
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
@@ -81,7 +82,6 @@ from sincpro_framework.introspection.schemas import inlined, schema_of
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.plugins.auth import AccessControl
 from sincpro_framework.sincpro_abstractions import DryRunnable, Preview
-from sincpro_framework.use_bus import UseFramework
 
 TEMPLATE_FIELD = re.compile(r"\{([^{}]+)\}")
 PATH_PARAMETER = re.compile(r"\{[^{}:]+(?::([^{}]+))?\}")
@@ -221,10 +221,10 @@ def _body_without(command: type, path_fields: Sequence[str]) -> dict[str, Any]:
     return {BODY_EXTENSION: schema}
 
 
-def operation_extra(bus: UseFramework, command: type) -> dict[str, Any]:
-    """`openapi_extra` of the operation answering `command` on `bus` — its `security`, what it
-    requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the
-    schemes it names, whether it runs once.
+def operation_extra(bounded_context: BoundedContext, command: type) -> dict[str, Any]:
+    """`openapi_extra` of the operation answering `command` on `bounded_context` — its
+    `security`, what it requires (`x-sincpro-requires`), what tenancy does with it
+    (`x-sincpro-tenancy`), the schemes it names, whether it runs once.
 
     Context: a hand-written route passes it to `openapi_extra=` so its document says what a
     generated route's says — who may call it and the `Idempotency-Key` it needs.
@@ -240,12 +240,12 @@ def operation_extra(bus: UseFramework, command: type) -> dict[str, Any]:
     3. Final: a required `Idempotency-Key` header when the use case runs once and its Command
        does not identify itself.
     """
-    extra = dict(operation_security(bus, command))
-    extra.update(operation_tenancy(bus, command))
+    extra = dict(operation_security(bounded_context, command))
+    extra.update(operation_tenancy(bounded_context, command))
     if extra.get("security"):
-        extra[SCHEMES_EXTENSION] = security_schemes([bus])
-    handler = bus.handler_of(command)
-    if handler is not None and requires_idempotency_key(bus, command):
+        extra[SCHEMES_EXTENSION] = security_schemes([bounded_context])
+    handler = bounded_context.handler_of(command)
+    if handler is not None and requires_idempotency_key(bounded_context, command):
         extra["parameters"] = [
             {
                 "name": "Idempotency-Key",
@@ -274,10 +274,10 @@ def _kind_of_error(error: type) -> exceptions.FailureKind:
 
 
 def problem_responses(
-    bus: UseFramework, command: type, errors: Iterable[type] = ()
+    bounded_context: BoundedContext, command: type, errors: Iterable[type] = ()
 ) -> dict[int | str, dict[str, Any]]:
-    """`responses=` of the operation answering `command` on `bus`: every problem it can answer,
-    as `application/problem+json` — `errors` adds the domain errors it declares.
+    """`responses=` of the operation answering `command` on `bounded_context`: every problem it
+    can answer, as `application/problem+json` — `errors` adds the domain errors it declares.
 
     Context: a hand-written route passes it to `responses=` so a client generated from the
     document knows each status it may get, and that every one is a `Problem`.
@@ -297,12 +297,12 @@ def problem_responses(
         422: problem_response("Validation or the domain refused the request"),
         500: problem_response("Internal error — nothing of the inside is told"),
     }
-    access = AccessControl.of(bus)
+    access = AccessControl.of(bounded_context)
     declaration = access.requirements_of(command) if access else None
     if declaration is not None or (access is not None and access.checks):
         described[401] = problem_response("Who is calling is not known")
         described[403] = problem_response("The identity may not do this")
-    handler = bus.handler_of(command)
+    handler = bounded_context.handler_of(command)
     if handler is not None and Idempotency.declared_by(handler):
         described[409] = problem_response("The same request is still running")
     for error in errors:
@@ -408,7 +408,7 @@ def _documented(
     its answer from.
     """
     command = operation.command
-    extra = operation_extra(operation.bus, command)
+    extra = operation_extra(operation.bounded_context, command)
     parameters, definitions = _url_parameters(command, path_fields, from_url)
     extra["parameters"] = [*parameters, *extra.get("parameters", [])]
     if definitions:
@@ -586,7 +586,7 @@ class RestWire(Wire[RestBinding]):
         operation, binding = resolved.operation, resolved.binding
         command = operation.command
         description = operation.description or ""
-        answers = problem_responses(operation.bus, command, binding.responses)
+        answers = problem_responses(operation.bounded_context, command, binding.responses)
         shared: dict[str, Any] = {
             "status_code": status,
             "response_model": (
@@ -647,7 +647,7 @@ class RestWire(Wire[RestBinding]):
         status = binding.status or (NO_CONTENT if operation.response is type(None) else 200)
         operation_id = self.name_of(resolved)
         prefix = self.prefix_of(resolved.group)
-        call = bus_call(operation.bus)
+        call = bus_call(operation.bounded_context)
         shared = self._shared(resolved, status)
         methods = self._methods(resolved)
         for method in methods:

@@ -65,7 +65,7 @@ flowchart LR
 from decimal import Decimal
 from enum import StrEnum
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.observability import field_path, traces
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
@@ -75,7 +75,7 @@ class CommandPing(DataTransferObject):
     pass
 
 
-shop = UseFramework("shop", log_after_execution=False)
+shop = BoundedContext("shop", log_after_execution=False)
 
 
 @shop.feature(CommandPing)
@@ -127,7 +127,7 @@ class ResponseIssueInvoice(DataTransferObject):
     lines: int
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 @billing.feature(CommandIssueInvoice)
@@ -188,7 +188,7 @@ class ResponseSendInvoice(DataTransferObject):
     reception_code: str
 
 
-tax = UseFramework("tax-office", log_after_execution=False)
+tax = BoundedContext("tax-office", log_after_execution=False)
 
 
 @tax.feature(CommandSendInvoice)
@@ -250,7 +250,7 @@ class ResponsePriceOrder(DataTransferObject):
     total: Decimal
 
 
-pricing = UseFramework("pricing", log_after_execution=False)
+pricing = BoundedContext("pricing", log_after_execution=False)
 
 
 @pricing.feature(CommandPriceOrder)
@@ -306,7 +306,7 @@ class ResponseAsk(DataTransferObject):
     output_tokens: int
 
 
-assistant = UseFramework("assistant", log_after_execution=False)
+assistant = BoundedContext("assistant", log_after_execution=False)
 
 
 @assistant.feature(CommandAsk)

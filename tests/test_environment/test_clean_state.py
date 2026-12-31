@@ -9,7 +9,7 @@ import fakeredis
 import pytest
 from sqlalchemy import Column, MetaData, String, Table, insert, select
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context import ContextStore
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.data_layer.caching import CachePolicy, IdempotencyPolicy
@@ -84,7 +84,7 @@ def clean_state(databases=(), store: ContextStore | None = None, files=()) -> Cl
     """Of an application whose one bounded context stands on `store`, when one is given."""
     contexts = []
     if store is not None:
-        contexts.append(UseFramework("payments", log_after_execution=False))
+        contexts.append(BoundedContext("payments", log_after_execution=False))
         contexts[0].store_context_in(store)
     return CleanState(databases, lambda: contexts, files)
 

@@ -17,7 +17,7 @@ import pytest
 from sqlalchemy import Boolean, Column, DateTime, MetaData, Numeric, Text, event, select
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table.entity import (
@@ -882,7 +882,7 @@ class CommandEditBill(Edit[Bill, ResponseEditBill]):
 
 
 def test_an_edit_answers_the_record_it_saved_with_its_computed_field(engine_url):
-    bus = UseFramework("bills-edit", log_after_execution=False)
+    bus = BoundedContext("bills-edit", log_after_execution=False)
     bus.add_dependency("repository", Repository(fresh(engine_url, analytics.metadata)))
 
     @bus.feature(CommandEditBill)

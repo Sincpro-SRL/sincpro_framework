@@ -43,14 +43,14 @@ once — adopting tenancy in a service that has none), `IGNORE`.
 ```text
 infrastructure/tenancy.py       tenancy = Tenancy(...); tenancy.discriminator(Invoice)
 infrastructure/dependencies.py  tenancy: Tenancy            (typing of self.tenancy)
-infrastructure/framework.py     auth.on(bus); tenancy.on(bus)   before the bus is built
-services/*.py                   @bus.feature(Cmd) + @tenancy.isolated
+infrastructure/framework.py     auth.on(billing); tenancy.on(billing)   before the bus is built
+services/*.py                   @billing.feature(Cmd) + @tenancy.isolated
 ```
 
 The tenant arrives in the context: a frontend sends it in `sincpro-context`, a service in
 `baggage`, auth binds the token's, a queue's message carries it, the code opens
 `with self.tenancy.with_tenant(t)`. A caller's tenant is validated against its memberships; the
-code's is the code's decision — in a test, `bus.context({...}, kind=EntrypointKind.REST)` plays a
+code's is the code's decision — in a test, `billing.context({...}, kind=EntrypointKind.REST)` plays a
 caller. A request that names its tenant for nobody (a sign-in on the subdomain) is in it when the
 catalog serves it — auth decides what it may do; a host the catalog does not hold names none, a
 header naming one is refused.
@@ -60,14 +60,14 @@ a port asked on every request goes behind `CachedMemberships(port, ttl=, cache=)
 `CachedTenantCatalog(...)` — what changes through it is forgotten at once, on every replica
 sharing the cache's store. What the framework stores for a caller is partitioned by tenant with
 nothing declared: a cached Query's answer (whatever its `QueryCachePolicy`, unless `owned_by=()`
-for reference data), `bus.cache`, idempotency records and drafts (tenant and user), pipeline runs.
+for reference data), `billing.cache`, idempotency records and drafts (tenant and user), pipeline runs.
 
 ## Tenancy models — pool, silo, bridge
 
 | Mode | How |
 |---|---|
 | pool — one table, a discriminator | `tenancy.discriminator(X)` + `@tenancy.isolated` |
-| silo — a database, schema or Odoo per customer | `repos = tenancy.per_tenant(build)` with `build` annotated `-> Repository` (or `kind=`) so built-ins take the routed one; `bus.add_dependency("repository", repos.routed())` |
+| silo — a database, schema or Odoo per customer | `repos = tenancy.per_tenant(build)` with `build` annotated `-> Repository` (or `kind=`) so built-ins take the routed one; `billing.add_dependency("repository", repos.routed())` |
 | bridge — pooled and siloed together | `per_tenant(build)` answering the shared resource or a tenant's own |
 | one deployment per customer | `Tenancy(identifiers=[ByDeployment()])` |
 | a company and its branches | `Tenant(parent=...)` + `Tenancy(hierarchy=True)` — a caller's choice brings its active branches; the code's is exact (`with_tenant(t, branches=True)` for the subtree) |
@@ -82,7 +82,7 @@ every call, and settled before auth decides: permissions are the ones held in th
 | the client names another of the person's per call (selector, tabs) | `Tenancy(memberships=, identity_tenant=IdentityTenant.DEFAULT)`; by caller: `identity_tenant=lambda who: ...` |
 | the client cannot name it, sessions of a `TokenIssuer` | `Tenancy(sessions=issuer)` + `SwitchTenant` / `self.tenancy.switch_session(t)` |
 | … sessions of Keycloak, Entra, Auth0 | `Tenancy(active_tenants=KeyValueActiveTenants())`; `by=RememberedBy.SUBJECT` for every device; an `ActiveTenants` of the project's (`find`, `save`) for its own table |
-| a tenancy of the project's own | an adapter injected and called in the use case; or `select_tenants(bus, selection)` (auth's `TenantSelection`) so the guard judges permissions there |
+| a tenancy of the project's own | an adapter injected and called in the use case; or `select_tenants(billing, selection)` (auth's `TenantSelection`) so the guard judges permissions there |
 
 `docs/application_components/identity/choosing.md` — each case, runnable.
 
@@ -121,7 +121,7 @@ with `tenants=` and `--every-tenant`) — one tenant that stops never stops the 
   `sincpro.tenancy`; every wire publishes it as `x-sincpro-tenancy` (OpenAPI, OpenRPC, MCP
   `_meta`) and `tenancy` on the manifest.
 - **Prove the isolation in CI**: a test class inherits `TenantIsolationContract`
-  (`sincpro_framework.test_environment.unit`) with `make_bus()` and `seed(bus, tenant) -> [ids]`; every
+  (`sincpro_framework.test_environment.unit`) with `make_bounded_context()` and `seed(billing, tenant) -> [ids]`; every
   read of the bus runs as each tenant, every `Get`/`GetMany` names the other's records —
   `reads` / `reads_of` add the reads that take arguments.
 - **Two companies in one write** is an ApplicationService: one unit of work,

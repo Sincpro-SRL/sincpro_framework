@@ -109,7 +109,7 @@ class PipelineRecorder:
             },
         )
 
-    def _opened(self, dto: Any, name: str, bus: str, run_id: str) -> PipelineRun:
+    def _opened(self, dto: Any, name: str, bounded_context: str, run_id: str) -> PipelineRun:
         """The run this execution drives, opened and saved.
 
         1. The recipe this input runs, and its version — a hash of its steps' names, `always`
@@ -120,7 +120,7 @@ class PipelineRecorder:
         if self.pipeline.always is not None:
             recipe.append(self.pipeline.always)
         names = [
-            step.step if isinstance(step, Await) else registered_name(step, bus)
+            step.step if isinstance(step, Await) else registered_name(step, bounded_context)
             for step in recipe
         ]
         version = hashlib.sha256("|".join(names).encode()).hexdigest()[:12]
@@ -160,7 +160,7 @@ class PipelineRecorder:
                 pipeline=name,
                 run_id=run_id,
                 version=version,
-                input_name=registered_name(type(dto), bus),
+                input_name=registered_name(type(dto), bounded_context),
                 input=dto.model_dump(mode="json") if hasattr(dto, "model_dump") else {},
                 steps=[StepState(command=one) for one in names],
                 correlation_id=correlation,
@@ -173,7 +173,7 @@ class PipelineRecorder:
         dto: Any,
         call_next: Callable[[Any], Any],
         name: str,
-        bus: str,
+        bounded_context: str,
         run_id: str,
         lease: Lease | None,
     ) -> Any:
@@ -183,7 +183,7 @@ class PipelineRecorder:
         Final: the run closed — failed with the exception that escaped, or by its steps — and
         what the caller gets is the run as saved. A run whose lease was lost is not closed: it
         is no longer this execution's to write."""
-        holder = RunInProgress(self._opened(dto, name, bus, run_id), lease=lease)
+        holder = RunInProgress(self._opened(dto, name, bounded_context, run_id), lease=lease)
         context = use_context()
         context.set(RunInProgress, holder)
         context.set(
@@ -200,21 +200,23 @@ class PipelineRecorder:
         closed = self._close(dto, holder, "")
         return closed if isinstance(response, PipelineRun) else response
 
-    def _run(self, dto: Any, call_next: Callable[[Any], Any], name: str, bus: str) -> Any:
+    def _run(
+        self, dto: Any, call_next: Callable[[Any], Any], name: str, bounded_context: str
+    ) -> Any:
         """The run driven — under its lease when the pipeline holds one: taken before the run is
         touched, so a second execution of the same run is refused (`LeaseTaken`) before it writes
         or runs a step, and renewed while its steps run. The lease lives on the store the runs
         live on, so a reclaimer that reads the runs reads their leases too."""
         run_id = str(getattr(dto, "run_id", "") or new_entity_id())
         if self.pipeline.lease is None:
-            return self._driven(dto, call_next, name, bus, run_id, None)
+            return self._driven(dto, call_next, name, bounded_context, run_id, None)
         execution = context_executions.current()
         with self._runs().store.leases().held(
             self._runs().lease_name(name, run_id),
             owner=execution.execution_id if execution is not None else "",
             ttl=self.pipeline.lease,
         ) as lease:
-            return self._driven(dto, call_next, name, bus, run_id, lease)
+            return self._driven(dto, call_next, name, bounded_context, run_id, lease)
 
     def _mark(
         self,
@@ -260,13 +262,17 @@ class PipelineRecorder:
         self._save(holder, {"steps": steps, "current": current})
 
     def _step(
-        self, dto: Any, call_next: Callable[[Any], Any], holder: RunInProgress, bus: str
+        self,
+        dto: Any,
+        call_next: Callable[[Any], Any],
+        holder: RunInProgress,
+        bounded_context: str,
     ) -> Any:
         """The step marked running; then succeeded, or failed — by what it answered (`ok=False`)
         or by the exception it raised, with its kind and when to try again."""
         if holder.lease is not None:
             holder.lease.check()
-        step = registered_name(type(dto), bus)
+        step = registered_name(type(dto), bounded_context)
         self._mark(holder, step, StepStatus.RUNNING)
         try:
             response = call_next(dto)
@@ -301,13 +307,13 @@ class PipelineRecorder:
         untouched.
         """
         execution = context_executions.current()
-        bus = execution.bus if execution is not None else ""
-        name = registered_name(self.command, bus)
+        bounded_context = execution.bounded_context if execution is not None else ""
+        name = registered_name(self.command, bounded_context)
         if type(dto) is self.command:
-            return self._run(dto, call_next, name, bus)
+            return self._run(dto, call_next, name, bounded_context)
         context = use_context()
         said = context.get(ContextKey.PIPELINE_CONTEXT) or {}
         holder = context.get(RunInProgress)
         if holder is not None and said.get("pipeline") == name:
-            return self._step(dto, call_next, holder, bus)
+            return self._step(dto, call_next, holder, bounded_context)
         return call_next(dto)

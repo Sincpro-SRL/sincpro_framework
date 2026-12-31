@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from functools import partial
 from typing import Self
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.domain.layers import Layer, RunFn, Wrapper
 from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppService
 from sincpro_framework.entrypoints.infrastructure import json_schema
@@ -23,11 +24,10 @@ from sincpro_framework.entrypoints.services.scalar_execution import ScalarExecut
 from sincpro_framework.introspection import inspector
 from sincpro_framework.introspection.schemas import json_schema_for
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.use_bus import UseFramework
 
 
 class Catalog:
-    """One UseFramework instance as a filtered list of Features/ApplicationServices.
+    """One bounded context as a filtered list of Features/ApplicationServices.
 
     `include`/`exclude`/`wrap` narrow the DTO surface or decorate one `run` (auth,
     audit, extra logging). Hosts (MCP, JSON-RPC, REST, CLI) call
@@ -35,8 +35,8 @@ class Catalog:
     the `PackedFeatureOrAppService` list to their wire.
     """
 
-    def __init__(self, framework_instance: UseFramework):
-        """Hold `framework_instance` with nothing narrowed — every use case it answers.
+    def __init__(self, bounded_context: BoundedContext):
+        """Hold `bounded_context` with nothing narrowed — every use case it answers.
 
         Context: the bus is built here, so a catalog made before the first call already sees
         every Feature and ApplicationService registered; its revision is noted so a later
@@ -51,16 +51,16 @@ class Catalog:
         Final: no change of its own — `revision` is the bus's.
         """
 
-        framework_instance.build_root_bus()
+        bounded_context.build_root_bus()
 
-        self.framework_instance = framework_instance
+        self.bounded_context = bounded_context
         self._include: set[str] | None = None
         self._exclude: set[str] = set()
         self._wrappers: dict[str, Wrapper] = {}
         self._packed: dict[bool, list[PackedFeatureOrAppService]] = {}
         """What `get_scalar_use_cases` answered, by its filter — the schemas computed once;
         `include` / `exclude` / `wrap`, or something registered on the bus, let it go."""
-        self._packed_from = framework_instance.revision
+        self._packed_from = bounded_context.revision
         """The bus's revision the packed answers were read from."""
         self._changes = 0
         """Bumped by every include/exclude/wrap."""
@@ -69,7 +69,7 @@ class Catalog:
     def revision(self) -> int:
         """Grows with every include/exclude/wrap and with every registration on the bus after it
         was built — what a gateway's resolved surface checks."""
-        return self._changes + self.framework_instance.revision
+        return self._changes + self.bounded_context.revision
 
     @staticmethod
     def _names(*dtos: type | str) -> set[str]:
@@ -91,7 +91,7 @@ class Catalog:
         4. Final: a PackedFeatureOrAppService carrying the metadata's description and
            its JSON schema.
         """
-        execution = ScalarExecution(self.framework_instance)
+        execution = ScalarExecution(self.bounded_context)
         result: list[PackedFeatureOrAppService] = []
         for name, metadata in metadata_map.items():
             if self._include is not None and name not in self._include:
@@ -101,7 +101,7 @@ class Catalog:
                 continue
 
             if entrypoint_bindings.is_internal(
-                metadata.dto, self.framework_instance.handler_of(metadata.dto)
+                metadata.dto, self.bounded_context.handler_of(metadata.dto)
             ):
                 continue
 
@@ -141,7 +141,7 @@ class Catalog:
         if unknown:
             logger.warning(
                 f"{', '.join(unknown)}: no Feature or ApplicationService of "
-                f"'{self.framework_instance.name}' answers it, so include/exclude/wrap does "
+                f"'{self.bounded_context.name}' answers it, so include/exclude/wrap does "
                 f"nothing with it — it answers {', '.join(sorted(known))}"
             )
 
@@ -208,10 +208,10 @@ class Catalog:
         """
         if filter_binaries_schema:
             return self._json_safe(self.get_scalar_use_cases())
-        self.framework_instance.build_root_bus()
+        self.bounded_context.build_root_bus()
 
-        described_features = inspector.features(self.framework_instance)
-        described_app_services = inspector.app_services(self.framework_instance)
+        described_features = inspector.features(self.bounded_context)
+        described_app_services = inspector.app_services(self.bounded_context)
         self._warn_unknown_names(set(described_features) | set(described_app_services))
         features = self._convert_to_scalar_use_case(described_features, Layer.FEATURES)
         app_services = self._convert_to_scalar_use_case(
@@ -245,9 +245,9 @@ class Catalog:
         4. Final: drop binary-schema entries when filter_binaries_schema is True — the answer
            cached, so a wire that asks on every request computes it once.
         """
-        if self._packed_from != self.framework_instance.revision:
+        if self._packed_from != self.bounded_context.revision:
             self._packed.clear()
-            self._packed_from = self.framework_instance.revision
+            self._packed_from = self.bounded_context.revision
         cached = self._packed.get(filter_binaries_schema)
         if cached is not None:
             return list(cached)

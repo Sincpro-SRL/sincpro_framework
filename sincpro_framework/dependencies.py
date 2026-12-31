@@ -1,4 +1,4 @@
-"""Read-only locator for dependencies registered on a UseFramework instance.
+"""Read-only locator for dependencies registered on a `BoundedContext`.
 
 framework.add_dependency("siat", SiatClient())
 framework.deps.siat              ->  the SiatClient — as `self.siat` inside a Feature
@@ -20,7 +20,7 @@ TDeps = TypeVar("TDeps", default=Any)
 class DependencyLocator:
     """Attribute / item view over the framework dependency registry.
 
-    Runtime object behind ``UseFramework.deps``. Type checkers see ``TDeps``
+    Runtime object behind ``BoundedContext.deps``. Type checkers see ``TDeps``
     (typically ``DependencyContextType``) instead of this class, so
     ``framework.deps.my_adapter`` has the same autocomplete as ``self.my_adapter``
     on a Feature.

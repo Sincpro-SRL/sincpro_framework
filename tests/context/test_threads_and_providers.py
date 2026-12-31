@@ -9,7 +9,7 @@ from typing import Any, TypedDict
 import pytest
 from pydantic import Secret
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.context import (
     Context,
     ContextExecutor,
@@ -28,8 +28,8 @@ class CommandSend(DataTransferObject):
     pass
 
 
-def _bus(name: str, seen: list[Context]) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def _bus(name: str, seen: list[Context]) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandWork)
     class Work(Feature):
@@ -74,7 +74,7 @@ def test_a_thread_starts_where_its_creator_stood():
 
 
 def test_many_threads_writing_never_see_each_others_scope():
-    bus = UseFramework("context-threads-many", log_after_execution=False)
+    bus = BoundedContext("context-threads-many", log_after_execution=False)
     found: dict[str, Any] = {}
     barrier = threading.Barrier(8)
 
@@ -116,7 +116,7 @@ class SiatContext(TypedDict, total=False):
 
 def test_a_provider_gives_what_it_derives_once_per_scope():
     asked: list[str] = []
-    sdk = UseFramework("context-providers", log_after_execution=False)
+    sdk = BoundedContext("context-providers", log_after_execution=False)
     seen: list[Context] = []
 
     @sdk.context_provider(needs=["nit_id"], gives=["TOKEN", "SIAT_ENV"])
@@ -158,7 +158,7 @@ def test_a_schema_types_what_a_scope_is_opened_with():
 
 
 def test_a_declared_requirement_refuses_and_nothing_declared_is_never_checked():
-    sdk = UseFramework("context-required", log_after_execution=False)
+    sdk = BoundedContext("context-required", log_after_execution=False)
     ran: list[str] = []
 
     @sdk.feature(CommandSend)
@@ -200,7 +200,7 @@ def test_an_async_call_keeps_what_it_writes_to_itself():
     next async call. Every call opens its own scope, async as sync."""
     import asyncio
 
-    bus = UseFramework("context-async-isolation", log_after_execution=False)
+    bus = BoundedContext("context-async-isolation", log_after_execution=False)
     seen: list[Any] = []
 
     @bus.feature(CommandWork)

@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.data_layer.repositories.memory_repository import MemoryRepository
@@ -74,13 +74,13 @@ def register() -> list[Member]:
 
 
 @pytest.fixture(params=["memory", *ENGINES])
-def bus(request) -> UseFramework:
+def bus(request) -> BoundedContext:
     if request.param == "memory":
         repository = MemoryRepository()
     else:
         repository = Repository(fresh(request.param, members.metadata))
     repository.save(register())
-    framework = UseFramework("grouped-navigation", log_after_execution=False)
+    framework = BoundedContext("grouped-navigation", log_after_execution=False)
     framework.add_dependency("repository", repository)
 
     @framework.feature(QueryListMembers)
@@ -90,7 +90,7 @@ def bus(request) -> UseFramework:
     return framework
 
 
-def listed(bus: UseFramework, criteria: dict) -> ResponseMembers:
+def listed(bus: BoundedContext, criteria: dict) -> ResponseMembers:
     return bus(QueryListMembers(criteria=Criteria.model_validate(criteria)), ResponseMembers)
 
 

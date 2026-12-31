@@ -13,7 +13,7 @@ import fakeredis
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.data_layer.caching import (
     IDEMPOTENCY_KEY,
     IdempotencyPolicy,
@@ -217,8 +217,8 @@ def _billing(
     issued: list[str],
     idempotency: Idempotency,
     vary_by: tuple[str, ...] = (),
-) -> UseFramework:
-    billing = UseFramework("billing-idempotency", log_after_execution=False)
+) -> BoundedContext:
+    billing = BoundedContext("billing-idempotency", log_after_execution=False)
     billing.add_dependency("issued", issued)
 
     @billing.feature(CommandIssueInvoice)
@@ -285,7 +285,7 @@ def test_the_command_says_its_key_and_the_rest_of_it_is_still_checked():
     first invoice's answer as if it were the second's."""
     issued: list[int] = []
     idempotency = Idempotency(InMemoryKeyValue())
-    billing = UseFramework("billing-by-request", log_after_execution=False)
+    billing = BoundedContext("billing-by-request", log_after_execution=False)
 
     @billing.feature(CommandIssueByRequest)
     @idempotency.once(expires_after=timedelta(minutes=2))
@@ -325,7 +325,7 @@ def test_a_request_key_from_the_transport_keys_a_command_that_names_none():
 def test_the_commands_own_key_outranks_the_transports():
     issued: list[int] = []
     idempotency = Idempotency(InMemoryKeyValue())
-    billing = UseFramework("billing-own-key", log_after_execution=False)
+    billing = BoundedContext("billing-own-key", log_after_execution=False)
 
     @billing.feature(CommandIssueByRequest)
     @idempotency.once(expires_after=timedelta(minutes=2))
@@ -344,7 +344,7 @@ def test_the_commands_own_key_outranks_the_transports():
 def test_a_subclass_that_keeps_execute_keeps_once():
     issued: list[str] = []
     idempotency = Idempotency(InMemoryKeyValue())
-    billing = UseFramework("billing-subclass", log_after_execution=False)
+    billing = BoundedContext("billing-subclass", log_after_execution=False)
 
     @idempotency.once(expires_after=timedelta(minutes=2))
     class IssueInvoice(Feature):
@@ -416,7 +416,7 @@ def test_an_async_caller_racing_duplicates_through_the_async_bus_writes_once():
 
     issued: list[str] = []
     idempotency = Idempotency(InMemoryKeyValue())
-    billing = UseFramework("billing-async-callers", log_after_execution=False)
+    billing = BoundedContext("billing-async-callers", log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
     @idempotency.once(
@@ -452,7 +452,7 @@ def test_a_replayed_answer_is_still_authorized():
 
     issued: list[str] = []
     idempotency = Idempotency(InMemoryKeyValue())
-    billing = UseFramework("billing-authorized", log_after_execution=False)
+    billing = BoundedContext("billing-authorized", log_after_execution=False)
     auth = AccessControl[BillingPermission]()
     auth.on(billing)
 
@@ -474,7 +474,7 @@ def test_a_replayed_answer_is_still_authorized():
 
 def test_a_use_case_whose_answer_has_no_type_cannot_be_declared_once():
     idempotency = Idempotency(InMemoryKeyValue())
-    billing = UseFramework("billing-untyped", log_after_execution=False)
+    billing = BoundedContext("billing-untyped", log_after_execution=False)
 
     @billing.feature(CommandPing)
     @idempotency.once(expires_after=timedelta(minutes=2))
@@ -508,7 +508,7 @@ def _deployed(
     idempotency: Idempotency,
     added_to_command: bool,
     added_to_response: bool,
-) -> tuple[UseFramework, type, type]:
+) -> tuple[BoundedContext, type, type]:
     """`billing-deploys` as one deployment builds it: a newer one may have added a field with a
     default to its Command, or a required one to its response."""
 
@@ -523,7 +523,7 @@ def _deployed(
         if added_to_response:
             series: str
 
-    billing = UseFramework("billing-deploys", log_after_execution=False)
+    billing = BoundedContext("billing-deploys", log_after_execution=False)
     billing.add_dependency("issued", issued)
 
     @billing.feature(CommandIssueOnce)

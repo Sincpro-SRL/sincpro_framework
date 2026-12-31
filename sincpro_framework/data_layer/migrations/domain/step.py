@@ -1,4 +1,5 @@
-"""The vocabulary: a chain of steps per (context × store), and where a store stands on it."""
+"""The vocabulary: a chain of steps per (bounded context × store), and where a store stands on
+it."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -12,29 +13,30 @@ from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 class Chain:
     """One store of one context: its steps run in order, and it has a position of its own.
 
-    Context: `folder` is where the store's step bodies live — `<context folder>/<store>`."""
+    Context: `folder` is where the store's step bodies live — `<bounded context folder>/<store>`.
+    """
 
-    context: str
+    bounded_context: str
     store: str
     folder: Path
 
     @property
     def key(self) -> str:
-        """`context/store` — how a chain is named in a status, a refusal and a `requires`,
+        """`bounded_context/store` — how a chain is named in a status, a refusal and a `requires`,
         and what `InMemoryEngine` keys its positions by.
 
             Chain("chat", "main", folder).key  ->  "chat/main"
         """
-        return f"{self.context}/{self.store}"
+        return f"{self.bounded_context}/{self.store}"
 
 
 class Step(ImmutableDataTransferObject):
     """One migration of one chain. `id` is a UUIDv7 in hex, so ids sort by when they were made;
     `file` is its body, relative to its chain's folder — `chain.folder / step.file`; `requires`
-    names steps of other chains — `context/store/id` — that must run first."""
+    names steps of other chains — `bounded_context/store/id` — that must run first."""
 
     id: str
-    context: str
+    bounded_context: str
     store: str
     parent: str | None
     message: str
@@ -45,17 +47,17 @@ class Step(ImmutableDataTransferObject):
 
     @property
     def chain_key(self) -> str:
-        """The key of the chain the step belongs to — `context/store`."""
-        return f"{self.context}/{self.store}"
+        """The key of the chain the step belongs to — `bounded_context/store`."""
+        return f"{self.bounded_context}/{self.store}"
 
     @property
     def key(self) -> str:
-        """The step's key across every chain — `context/store/id` — the form a `requires`
+        """The step's key across every chain — `bounded_context/store/id` — the form a `requires`
         names it in.
 
             step.key  ->  "chat/main/0192a1f3…"
         """
-        return f"{self.context}/{self.store}/{self.id}"
+        return f"{self.bounded_context}/{self.store}/{self.id}"
 
 
 @dataclass(frozen=True)

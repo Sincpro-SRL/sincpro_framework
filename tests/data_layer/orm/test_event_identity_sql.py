@@ -11,7 +11,7 @@ from sqlalchemy import Column, Text
 from sqlalchemy.orm import registry
 from structlog.testing import capture_logs
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.orm import (
     Repository,
     map_aggregates,
@@ -213,7 +213,7 @@ def test_getting_an_unknown_row_answers_none_and_a_known_one_still_answers(repos
 def test_an_entity_s_domain_events_leave_the_unknown_row_out(repository):
     item = an_item_received(repository)
     a_row_nobody_can_read(repository, "Item", item.id)
-    bus = UseFramework("stock-events", log_after_execution=False)
+    bus = BoundedContext("stock-events", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(QueryItemEvents)

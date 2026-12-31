@@ -84,7 +84,7 @@ The call's language, from the header, read by a use case; and a refusal told in 
 ```python
 from fastapi.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.entrypoints import RestGateway, rest
@@ -103,7 +103,7 @@ class CommandClose(DataTransferObject):
     month: str
 
 
-desk = UseFramework("desk", log_after_execution=False)
+desk = BoundedContext("desk", log_after_execution=False)
 GREETING = MultiLanguage("Hello", es="Hola")
 
 

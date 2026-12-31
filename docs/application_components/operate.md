@@ -72,7 +72,7 @@ between releases. See [read the composed service](../entrypoints/deployment.md#m
 Its sibling, `architecture module:targets`, prints how each context is built and how the contexts
 meet, with the patterns they use and what will hurt ([architecture map](architecture-map.md)).
 
-**Prove local equals remote.** `HostedContextContract` builds the context twice, serves one copy
+**Prove local equals remote.** `HostedBoundedContextContract` builds the context twice, serves one copy
 over gRPC on loopback and sends every call to both. The answers must be equal and every refusal
 must arrive as the same class with the same message. A `Decimal`, `bytes`, a nested DTO and a
 domain error either survive the wire or the test names the call that did not.
@@ -102,10 +102,10 @@ gRPC extra and only uses loopback.
 ```python
 from decimal import Decimal
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.ddd import DomainError
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
-from sincpro_framework.test_environment.unit import HostedContextContract, QueueContract
+from sincpro_framework.test_environment.unit import HostedBoundedContextContract, QueueContract
 
 
 class CreditLimitExceeded(DomainError):
@@ -123,8 +123,8 @@ class ResponseAuthorizePayment(DataTransferObject):
     authorized: Decimal
 
 
-def build_payments() -> UseFramework:
-    payments = UseFramework("payments", log_after_execution=False)
+def build_payments() -> BoundedContext:
+    payments = BoundedContext("payments", log_after_execution=False)
 
     @payments.feature(CommandAuthorizePayment)
     class AuthorizePayment(Feature):
@@ -140,8 +140,8 @@ In a project the class below lives in the test suite and pytest collects its two
 Here they are called directly.
 
 ```python
-class PaymentsAnswersTheSameHostedElsewhere(HostedContextContract):
-    def make_context(self) -> UseFramework:
+class PaymentsAnswersTheSameHostedElsewhere(HostedBoundedContextContract):
+    def make_context(self) -> BoundedContext:
         return build_payments()
 
     def calls(self):
@@ -215,14 +215,14 @@ The [draft lifecycle](drafts.md#request-to-activation) locates the responsible o
 
 | Name | Module | What it proves |
 |---|---|---|
-| `HostedContextContract` | `sincpro_framework.test_environment.unit` | A context answers and refuses the same locally and hosted over gRPC. Implement `make_context`, `calls`, and `refusals` when some calls must fail. |
+| `HostedBoundedContextContract` | `sincpro_framework.test_environment.unit` | A context answers and refuses the same locally and hosted over gRPC. Implement `make_context`, `calls`, and `refusals` when some calls must fail. |
 | `QueueContract` | `sincpro_framework.test_environment.unit` | A queue delivers an event once per listening context, intact, with its tenant, correlation and causation. Implement `delivered(subscriber, publish)`. |
 | `KeyValueStoreContract`, `IdempotencyRecordsContract`, `NoticeChannelContract`, `ObjectStoreContract` | `sincpro_framework.test_environment.unit` | A store adapter keeps the guarantees of its port. Implement the contract's factory method. |
 | `TenantIsolationContract`, `MembershipsContract`, `TenantCatalogContract` | `sincpro_framework.test_environment.unit` | Tenancy adapters keep their isolation and catalog guarantees. |
 | `AuthProviderContract`, `GrantStoreContract`, `ApiKeyStoreContract`, `RefreshTokensContract`, `RevocationsContract`, `TokenSourceContract`, `SessionAttributesContract` | `sincpro_framework.test_environment.unit` | Identity adapters keep the guarantees of their ports. |
 | `ExtensionContract`, `ComputedFieldsContract` | `sincpro_framework.test_environment.unit` | A module's extension keeps its core's records, and a computed field is the same in Python and in the database. |
 | `RecorderContract` | `sincpro_framework.test_environment.unit` | A backend of metrics adds up, counts and loses nothing under threads. |
-| `unregistered_dependencies(bus)` | `sincpro_framework.test_environment.unit` | Maps each handler to the dependencies it declares and nobody registered; `{}` when the wiring is whole. |
+| `unregistered_dependencies(billing)` | `sincpro_framework.test_environment.unit` | Maps each handler to the dependencies it declares and nobody registered; `{}` when the wiring is whole. |
 | `import_cycles(package)`, `layer_violations(package)` | `sincpro_framework.test_environment.unit` | Architecture guards for CI. |
 | `python -m sincpro_framework.entrypoints map <module:targets>` | Command | What the composition publishes, where each operation runs, what each context hears. |
 | `GET /readyz` | Every HTTP gateway | Each registered dependency answers within its timeout. |
@@ -232,14 +232,14 @@ The [draft lifecycle](drafts.md#request-to-activation) locates the responsible o
 - The contracts prove the framework's seams for the DTOs and adapters the project hands them.
   They do not replace the deployment exercises against the production database, broker and
   identity provider.
-- `HostedContextContract` serves the host on loopback inside the test process. It proves
+- `HostedBoundedContextContract` serves the host on loopback inside the test process. It proves
   serialization and error transport, not network latency, TLS or the remote host's own
   configuration.
 - The map and the readiness report read one process. A topology of several services is verified
   by running both on each of them.
 
 [Contract tests](../../sincpro_framework/test_environment/unit/contracts/) ·
-[Hosted-context contract tests](../../tests/remote_execution/test_hosted_context_contract.py) ·
+[Hosted-context contract tests](../../tests/remote_execution/test_hosted_bounded_context_contract.py) ·
 [Service map](../../sincpro_framework/entrypoints/entrypoint/service_map.py) ·
 [Deploy a service](../entrypoints/deployment.md) · [Readiness](../entrypoints/readiness.md) ·
 [Context stores](../core/context.md#store-selection) · [Transactions](../core/persistence/transactions.md) ·

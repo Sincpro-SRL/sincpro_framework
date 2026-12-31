@@ -10,9 +10,9 @@ its own engine into any store. The core needs no database; Alembic for SQL is `[
 ## Where things live
 
 ```
-domains/<context>/infrastructure/tables.py        # the context's MetaData
-domains/<context>/entrypoints/migrations/
-  __init__.py              # ContextMigrations("<context>", Path(__file__).parent)
+domains/<bounded_context>/infrastructure/tables.py        # the context's MetaData
+domains/<bounded_context>/entrypoints/migrations/
+  __init__.py              # BoundedContextMigrations("<bounded_context>", Path(__file__).parent)
   meta_migration.json      # written by the framework — never by hand
   main/                    # one folder of step bodies per store
 entrypoints/migrations.py  # the composition root: every context, and the command line
@@ -24,12 +24,12 @@ entrypoints/migrations.py  # the composition root: every context, and the comman
 # domains/billing/entrypoints/migrations/__init__.py
 from pathlib import Path
 
-from sincpro_framework.data_layer.migrations import ContextMigrations
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
 )
 
-billing_migrations = ContextMigrations("billing", Path(__file__).parent)
+billing_migrations = BoundedContextMigrations("billing", Path(__file__).parent)
 billing_migrations.store("main", AlembicEngine(billing_tables, database))   # MetaData, Database
 
 # entrypoints/migrations.py
@@ -44,7 +44,7 @@ if __name__ == "__main__":
   relative path read from another directory finds no `meta_migration.json` and silently sees a
   context with no steps.
 - Each store is one **chain**, storing its own position in the store itself — for Alembic, the
-  table `alembic_version__<context>__<store>` (plus `<that>_dirty` on SQLite/MySQL). Context and
+  table `alembic_version__<bounded_context>__<store>` (plus `<that>_dirty` on SQLite/MySQL). Context and
   store names must fit that name in 63 characters.
 - `Migrations` refuses a context registered twice and two contexts sharing one folder.
 - `AlembicEngine(metadata, database, render_types=None)`: `metadata` is the context's own
@@ -67,7 +67,7 @@ migrates — there are no locks: `make migrate` once, then `make run`. Set
 
 `revision` (gives a UUIDv7 id, autogenerates the body) → read and adjust → `hash` (prints the steps
 it approved) → `upgrade`. `requires` names steps of other chains that must run first
-(`context/store/id`).
+(`bounded_context/store/id`).
 
 - **A step body imports only `sqlalchemy` and `alembic`** — never the project's models or types,
   which change while the step must run as written. A `TypeDecorator` is written as the type it

@@ -1,7 +1,7 @@
 # Hooks and mixins
 
 A hook runs **inside the write**, on one aggregate: it validates, computes or refuses. It has what a
-Feature of its bus has — other repositories, `self.bus`, `self.context` — but a write back through
+Feature of its bus has — other repositories, `self.bounded_context`, `self.context` — but a write back through
 the repository that fired it is refused rather than left to recurse.
 
 In the framework repo, `docs/core/persistence/hooks.md` and `docs/core/persistence/transactions.md` go deeper;
@@ -45,7 +45,7 @@ class NumberNewInvoices(Hook):
             invoice.number = self.numbering.next()
 
 
-accounting = UseFramework("accounting")
+accounting = BoundedContext("accounting")
 accounting.add_dependency("numbering", Numbering())
 invoicing_hooks.inject(accounting)
 numbered = Repository(database, invoicing_hooks)
@@ -56,8 +56,8 @@ In a project the pieces live apart:
 ```text
 infrastructure/hooks.py           billing_hooks = Hooks("myapp.billing.services.hooks")   names the package it walks
 infrastructure/dependencies.py    from .hooks import billing_hooks
-                                  billing_hooks.inject(framework)
-                                  framework.add_dependency("repository", Repository(database, billing_hooks))
+                                  billing_hooks.inject(bounded_context)
+                                  bounded_context.add_dependency("repository", Repository(database, billing_hooks))
 infrastructure/framework.py       class BillingHook(Hook[BillingContext], DependencyContextType)
 services/hooks/__init__.py        (empty)
 services/hooks/invoices.py        from myapp.billing.infrastructure.hooks import billing_hooks
@@ -79,8 +79,8 @@ implements no moment, or `extends=X` on a class that is not a subclass of `X`, i
 `on(...)`. `assert list(billing_hooks)` in a test reads the collection at once.
 
 `self.<name>` is any dependency of the injected bus, `self.context` the request in play (`{}`
-outside one), `self.bus` the bus (to execute a Query). Without `inject(bus)` reading a dependency
-or `self.bus` raises `DependencyNotRegistered`; `self.context` answers `{}`. One instance per hook per repository serves every request:
+outside one), `self.bounded_context` its own (to execute a Query). Without `inject(billing)` reading a dependency
+or `self.bounded_context` raises `DependencyNotRegistered`; `self.context` answers `{}`. One instance per hook per repository serves every request:
 request state lives in locals, never on `self`.
 
 ## The moments, in order

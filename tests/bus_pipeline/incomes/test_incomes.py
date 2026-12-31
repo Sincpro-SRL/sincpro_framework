@@ -8,9 +8,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
 )
 from sincpro_framework.bus_pipeline.incomes.events import ExecutionStarted
 from sincpro_framework.bus_pipeline.incomes.listeners import start_listeners
@@ -49,8 +49,8 @@ def nobody_listens_after():
     failure_listeners.clear()
 
 
-def _warehouse(name: str) -> UseFramework:
-    warehouse = UseFramework(name, log_after_execution=False)
+def _warehouse(name: str) -> BoundedContext:
+    warehouse = BoundedContext(name, log_after_execution=False)
 
     @warehouse.feature(CommandReserveStock)
     class ReserveStock(Feature):
@@ -66,8 +66,8 @@ def _warehouse(name: str) -> UseFramework:
     return warehouse
 
 
-def _failing(name: str) -> UseFramework:
-    shop = UseFramework(name, log_after_execution=False)
+def _failing(name: str) -> BoundedContext:
+    shop = BoundedContext(name, log_after_execution=False)
 
     @shop.feature(CommandReserveStock)
     class ReserveStock(Feature):
@@ -81,7 +81,7 @@ def test_a_use_case_that_begins_goes_out_with_its_dto_before_it_runs():
     order: list[str] = []
     executions: list[Any] = []
     heard: list[ExecutionStarted] = []
-    shop = UseFramework("starts-began", log_after_execution=False)
+    shop = BoundedContext("starts-began", log_after_execution=False)
 
     @shop.feature(CommandReserveStock)
     class ReserveStock(Feature):
@@ -149,7 +149,7 @@ def test_every_use_case_an_application_service_runs_begins_on_its_own():
 
 def test_a_start_carries_what_the_context_providers_derived():
     heard: list[ExecutionStarted] = []
-    shop = UseFramework("starts-providers", log_after_execution=False)
+    shop = BoundedContext("starts-providers", log_after_execution=False)
 
     @shop.context_provider(needs=["nit_id"], gives=["region"])
     def region_of(context: Any) -> dict[str, str]:
@@ -182,7 +182,7 @@ def test_a_start_is_followed_by_the_failure_that_escapes():
 
 def test_a_use_case_a_missing_requirement_stops_announces_no_start():
     heard: list[ExecutionStarted] = []
-    shop = UseFramework("starts-required", log_after_execution=False)
+    shop = BoundedContext("starts-required", log_after_execution=False)
 
     @shop.feature(CommandReserveStock)
     @requires_context("TOKEN")
@@ -203,7 +203,7 @@ def test_a_use_case_a_missing_requirement_stops_announces_no_start():
 def test_the_income_is_the_dto_as_it_was_handed_not_as_an_interceptor_adjusted_it():
     heard: list[ExecutionStarted] = []
     handled: list[str] = []
-    shop = UseFramework("starts-adjusted", log_after_execution=False)
+    shop = BoundedContext("starts-adjusted", log_after_execution=False)
 
     @shop.feature(CommandReserveStock)
     class ReserveStock(Feature):
@@ -226,7 +226,7 @@ def test_an_interceptor_that_answers_by_itself_still_starts_and_completes_the_ca
     began: list[ExecutionStarted] = []
     done: list[ExecutionCompleted] = []
     ran: list[str] = []
-    shop = UseFramework("starts-cached", log_after_execution=False)
+    shop = BoundedContext("starts-cached", log_after_execution=False)
 
     @shop.feature(CommandReserveStock)
     class ReserveStock(Feature):
@@ -292,7 +292,7 @@ def test_a_bus_hears_only_its_own_starts_and_a_broken_listener_changes_nothing()
 
 def test_starts_handed_to_a_bus_never_announce_their_own_hearing():
     trail: list[str] = []
-    audit = UseFramework("starts-audit", log_after_execution=False)
+    audit = BoundedContext("starts-audit", log_after_execution=False)
 
     @audit.feature(ExecutionStarted)
     class KeepTrail(Feature):

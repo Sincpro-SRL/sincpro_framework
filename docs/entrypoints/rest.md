@@ -42,7 +42,7 @@ is the code around them.
 - **FastAPI is underneath, and at hand.** It validates, serves and documents. The project gets the
   application and its routers, so a route by hand, a middleware or a `lifespan` are the ones of FastAPI.
 - **Nothing is public by forgetting.** `Profile.RESOURCE`, the default, publishes only what declares a
-  route. `Profile.RPC` publishes every use case as a procedure at `POST /{context}/{name-of-the-dto}`,
+  route. `Profile.RPC` publishes every use case as a procedure at `POST /{alias}/{name-of-the-dto}`,
   and logs each one: for an internal service whose clients call operations and not resources.
 - **The surface is checked before it is served.** Two operations on one path, a path that names a field
   the DTO does not have, a `GET` that writes, a 204 with an answer: the application is not built, and
@@ -50,7 +50,7 @@ is the code around them.
 - **The DTO is validated once.** The fields in the path join the body before it is validated, and the
   path wins. A field sent where the route does not read it is refused, never dropped: a `dry_run` lost
   on the way would run the real write.
-- **A route of the project's runs the same path.** `bus_call(bus)` is what a generated route uses, so
+- **A route of the project's runs the same path.** `bus_call(billing)` is what a generated route uses, so
   one written by hand skips neither the permissions, nor the idempotency, nor the trace. The use case
   runs on [the threads of its bus](../core/async.md), so an `execute` that waits never stops the server.
 - **A fixed path answers before one with a field.** `/invoices/names` is added before `/invoices/{id}`,
@@ -85,7 +85,7 @@ sequenceDiagram
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, exceptions
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext, exceptions
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.entrypoints import RestGateway, rest
 from sincpro_framework.entrypoints.adapters.rest import (
@@ -141,7 +141,7 @@ auth = AccessControl[BillingPermission](
         )
     ]
 )
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 @billing.feature(CommandIssueInvoice)
@@ -292,7 +292,7 @@ class DocumentUnreadable(DomainError):
     failure_kind = exceptions.FailureKind.INVALID
 
 
-documents = UseFramework("documents", log_after_execution=False)
+documents = BoundedContext("documents", log_after_execution=False)
 
 
 @documents.feature(CommandMeasureDocument)
@@ -353,7 +353,7 @@ class ResponseMovements(ResponsePaginatedQuery):
     movements: list[int]
 
 
-ledger = UseFramework("ledger", log_after_execution=False)
+ledger = BoundedContext("ledger", log_after_execution=False)
 
 
 @ledger.feature(QueryMovements)
@@ -395,7 +395,7 @@ class CommandCloseMonth(DataTransferObject):
     month: str
 
 
-closing = UseFramework("closing", log_after_execution=False)
+closing = BoundedContext("closing", log_after_execution=False)
 
 
 @closing.feature(CommandCloseMonth)
@@ -447,14 +447,14 @@ else:
 
 | `RestGateway(…)` | |
 |---|---|
-| `RestGateway([bus, …], title=, version=, layers=, profile=Profile.RESOURCE, exposure=None, prefix="", port=None)` | The surface of one or more buses. `port` takes a `RestWire` of the project's, to derive, name or order its routes another way |
-| `.add(bus, include=, exclude=)`, `.add("alias", bus)` | One more context, narrowed |
-| `.group(bus, prefix=, version=, tags=)` | Its conventions: `{prefix of the gateway}/{version}{prefix}` |
+| `RestGateway([billing, …], title=, version=, layers=, profile=Profile.RESOURCE, exposure=None, prefix="", port=None)` | The surface of one or more buses. `port` takes a `RestWire` of the project's, to derive, name or order its routes another way |
+| `.add(billing, include=, exclude=)`, `.add("alias", billing)` | One more context, narrowed |
+| `.group(billing, prefix=, version=, tags=)` | Its conventions: `{prefix of the gateway}/{version}{prefix}` |
 | `.route(Command, "GET /invoices/{id}/summary")` | A route written where the application is composed. It wins over the decorator |
 | `.override(Command, status=201)`, `.bind(Command, RestBinding(…))` | Change some fields of a route; publish a use case that declares none |
 | `.app(…)` | The whole application |
 | `.run(host="127.0.0.1", port=8080)` | Serves it with uvicorn, to try it |
-| `.router(bus, exclude=[…])`, `.routers()` | Its routes, for an application of the project's |
+| `.router(billing, exclude=[…])`, `.routers()` | Its routes, for an application of the project's |
 | `.verify()`, `.verify(app)` | Why it would be refused; with an application, what its routes break together |
 | `.find_problems()` | What is served and a reader would not find |
 | `.manifest()`, `.surface()`, `.addresses()` | What it publishes, as data: for a snapshot in a test |
@@ -470,7 +470,7 @@ handler, who may call it and what it is for its entity.
 | `/openapi.json`, `/docs`, `/redoc` | those of `FastAPI(…)` | The document, with an `ETag`: a client that has it is answered 304 |
 | `/healthz`, `/readyz` | `health_path`, `ready_path` | [Liveness and readiness](readiness.md) |
 | `/metrics` | `metrics_path` | The scrape, when the process records to [Prometheus](../application_components/metrics.md) |
-| `/client-contract/{context}.json` | `contract_path` | The [contract](contracts.md) a client is generated from |
+| `/client-contract/{alias}.json` | `contract_path` | The [contract](contracts.md) a client is generated from |
 | `/changes` | `changes_path`, `changes_lasting`, `changes_topics_max` | [Live changes](changes.md), when a read answers a topic |
 | `/files/{token}`, `/media/{key}` | `files`, `files_path`, `public_path` | The [stored files](../application_components/object-storage.md), given a storage |
 
@@ -510,10 +510,10 @@ The kind of each error and its status are in [failures](../core/failures.md#fail
 
 | Name | What it does |
 |---|---|
-| `Depends(bus_call(bus))` | Gives the route `call`: `await call(dto)` runs it as a generated route does |
+| `Depends(bus_call(billing))` | Gives the route `call`: `await call(dto)` runs it as a generated route does |
 | `install_problem_handlers(app)` | Every failure of the application as a problem, and its document saying so. `app()` does it already |
-| `problem_responses(bus, Command, errors=())` | `responses=` of a route: the failures it can answer |
-| `operation_extra(bus, Command)` | `openapi_extra=` of a route: who may call it, and the `Idempotency-Key` it needs |
+| `problem_responses(billing, Command, errors=())` | `responses=` of a route: the failures it can answer |
+| `operation_extra(billing, Command)` | `openapi_extra=` of a route: who may call it, and the `Idempotency-Key` it needs |
 | `failure_answer(request, error)` | The answer to an error, for a handler of the project's |
 | `acting_credentials`, `request_context` | The dependencies `bus_call` uses: who the request says is calling, and what it carries |
 

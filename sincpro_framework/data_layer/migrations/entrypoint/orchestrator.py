@@ -13,8 +13,8 @@ delegates every call to them.
 
 from collections.abc import Mapping, Sequence
 
-from sincpro_framework.data_layer.migrations.domain.context_migrations import (
-    ContextMigrations,
+from sincpro_framework.data_layer.migrations.domain.bounded_context_migrations import (
+    BoundedContextMigrations,
 )
 from sincpro_framework.data_layer.migrations.domain.status import MigrationStatus
 from sincpro_framework.data_layer.migrations.domain.step import Chain, Step
@@ -24,8 +24,8 @@ from sincpro_framework.data_layer.migrations.services.system import MigrationSys
 
 
 class Migrations:
-    """The orchestrator: every registered context's chains as one timeline, read, checked and
-    moved forward or back as one.
+    """The orchestrator: every registered bounded context's chains as one timeline, read,
+    checked and moved forward or back as one.
 
         migrations.status()                 where each store stands, and the timeline
         migrations.upgrade()                every pending step, in timeline order
@@ -34,33 +34,34 @@ class Migrations:
         migrations.check()                  what CI refuses, as sentences
 
     Context: it reads where each store stands from its engine and what the code declares from
-    each context's manifest; a run is refused before anything executes when the code is not
-    intact or a store is ahead or dirty.
+    each bounded context's manifest; a run is refused before anything executes when the code is
+    not intact or a store is ahead or dirty.
     """
 
-    def __init__(self, contexts: Sequence[ContextMigrations]) -> None:
-        """The contexts the system migrates, checked and introduced to each other.
+    def __init__(self, bounded_contexts: Sequence[BoundedContextMigrations]) -> None:
+        """The bounded contexts the system migrates, checked and introduced to each other.
 
             Migrations([common_migrations, billing_migrations])
-                ->  migrations.contexts == {"common": common_migrations, "billing": ...}
+                ->  migrations.bounded_contexts == {"common": common_migrations, "billing": ...}
             Migrations([billing_migrations, billing_migrations])
                 ->  ValueError("contexts registered twice: billing")
 
-        Two contexts sharing one folder are refused too; every engine is told which others
+        Two bounded contexts sharing one folder are refused too; every engine is told which others
         migrate beside it (`MigrationEngine.coexist`).
         """
-        self.system: MigrationSystem = MigrationSystem(contexts)
+        self.system: MigrationSystem = MigrationSystem(bounded_contexts)
         self.moves: Moves = Moves(self.system)
         self.authoring: Authoring = Authoring(self.system)
 
     @property
-    def contexts(self) -> Mapping[str, ContextMigrations]:
-        """The registered contexts by name."""
-        return self.system.contexts
+    def bounded_contexts(self) -> Mapping[str, BoundedContextMigrations]:
+        """The registered bounded contexts by name."""
+        return self.system.bounded_contexts
 
-    def chain(self, context: str, store: str) -> Chain:
-        """The chain of one store of one context, refused when either is not registered."""
-        return self.system.chain(context, store)
+    def chain(self, bounded_context: str, store: str) -> Chain:
+        """The chain of one store of one bounded context, refused when either is not
+        registered."""
+        return self.system.chain(bounded_context, store)
 
     def status(self) -> MigrationStatus:
         """Where the whole system stands, reading every store once; nothing is refused but a
@@ -90,7 +91,7 @@ class Migrations:
             migrations.warnings(step)   ->  ["drops column invoice.total with everything it holds"]
         """
         return self.system.engine(step).warnings(
-            self.system.chain(step.context, step.store), step
+            self.system.chain(step.bounded_context, step.store), step
         )
 
     def upgrade(self, to: str | None = None) -> list[Step]:
@@ -110,20 +111,20 @@ class Migrations:
 
     def downgrade(self, to: str) -> list[Step]:
         """Put the whole system back to the step `to` — `"base"` for nothing applied — reverting
-        every later applied step, newest first, across every context and store. Refused, before
-        anything runs, as `downgrade_plan` says."""
+        every later applied step, newest first, across every bounded context and store. Refused,
+        before anything runs, as `downgrade_plan` says."""
         return self.moves.downgrade(to)
 
     def revision(
         self,
-        context: str,
+        bounded_context: str,
         store: str,
         message: str,
         requires: Sequence[str] = (),
         irreversible: bool = False,
     ) -> Step:
-        """A new step at the end of the chain: its engine writes the body, the context's
-        manifest records it. `requires` names steps of other chains — `context/store/id`.
+        """A new step at the end of the chain: its engine writes the body, the bounded context's
+        manifest records it. `requires` names steps of other chains — `bounded_context/store/id`.
 
             migrations.revision("chat", "main", "add read_at")
                 ->  Step(id="0192…c2", parent="0192…b7", message="add read_at",
@@ -131,9 +132,11 @@ class Migrations:
             migrations.revision("billing", "main", "x", requires=["common/main/nope"])
                 ->  MigrationRefused("requires common/main/nope, which no chain has")
         """
-        return self.authoring.revision(context, store, message, requires, irreversible)
+        return self.authoring.revision(
+            bounded_context, store, message, requires, irreversible
+        )
 
-    def resolve(self, context: str, store: str, at: str | None) -> None:
+    def resolve(self, bounded_context: str, store: str, at: str | None) -> None:
         """After a human looked at a dirty store: record the step it really stands on — `None`
         for none.
 
@@ -143,9 +146,9 @@ class Migrations:
         `at` is a step id of this chain or its start; one that is neither is refused, and
         nothing is recorded.
         """
-        self.moves.resolve(context, store, at)
+        self.moves.resolve(bounded_context, store, at)
 
-    def adopt(self, context: str, store: str) -> Step:
+    def adopt(self, bounded_context: str, store: str) -> Step:
         """Record a store that already holds what the code declares — a database another tool
         migrated — on its chain's last step, and answer that step. Refused, recording nothing,
         when the store already stands on a step, when its engine cannot tell drift — `resolve
@@ -156,7 +159,7 @@ class Migrations:
                 ->  MigrationRefused("billing/main does not hold what its steps lead to:
                     column invoice.due_date is declared but no step adds it")
         """
-        return self.moves.adopt(context, store)
+        return self.moves.adopt(bounded_context, store)
 
     def hash(self, offline: bool = False) -> list[str]:
         """Checksum every step body again and rewrite each manifest — after writing the body of a

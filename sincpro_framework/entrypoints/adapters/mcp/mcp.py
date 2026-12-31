@@ -26,8 +26,8 @@ from sincpro_framework.problem import Problem, problem_of
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.plugins.auth import AccessControl
-    from sincpro_framework.use_bus import UseFramework
 
 EMPTY = inspect.Parameter.empty
 
@@ -107,7 +107,7 @@ def tool_function(
     name: str,
     description: str,
     run: Callable[[dict[str, Any]], Any],
-    bus: "UseFramework | None" = None,
+    bounded_context: "BoundedContext | None" = None,
     on_failure: Callable[[Exception], Any] = tool_error,
 ) -> Callable[..., Any]:
     """Build a typed function FastMCP inspects to generate the MCP schema.
@@ -118,9 +118,9 @@ def tool_function(
         await fn(amount=10, customer_id="C-1")             ->  {"invoice_id": "F-1", ...}
 
     1. Forward keyword arguments to `run` — the bus, DTO validation inside — on the framework's
-       workers, acting as whoever called, authenticated by `bus`'s `AccessControl` when a bus is
-       given; a failure is what `on_failure` makes of it — by default a tool error carrying its
-       `Problem` (`tool_error`). A tool call the agent cancels sets the call's
+       workers, acting as whoever called, authenticated by `bounded_context`'s `AccessControl`
+       when a bus is given; a failure is what `on_failure` makes of it — by default a tool error
+       carrying its `Problem` (`tool_error`). A tool call the agent cancels sets the call's
        `self.context.cancelled`.
     2. Stamp a keyword-only signature from the Command's fields so FastMCP sees
        Pydantic types (Value Objects, Field descriptions) instead of a nested
@@ -137,10 +137,10 @@ def tool_function(
         """One tool call on a worker: the arguments as the payload `run` validates, run as
         whoever called and — given a bus — inside its context opened as an MCP entrypoint."""
         try:
-            with acting_for_tool_call(bus):
-                if bus is None:
+            with acting_for_tool_call(bounded_context):
+                if bounded_context is None:
                     return run(kwargs)
-                with bus.context(kind=EntrypointKind.MCP):
+                with bounded_context.context(kind=EntrypointKind.MCP):
                     return run(kwargs)
         except Exception as error:
             return on_failure(error)
@@ -150,7 +150,7 @@ def tool_function(
 
         await tool_fn(amount=10, customer_id="C-1")  ->  {"invoice_id": "F-1", ...}
         """
-        return await on_async_thread(bus, called, kwargs)
+        return await on_async_thread(bounded_context, called, kwargs)
 
     parameters: list[inspect.Parameter] = []
     annotations: dict[str, Any] = {"return": dict[str, Any]}
@@ -175,20 +175,20 @@ def tool_function(
 
 
 def fastmcp_callable(
-    operation: PackedFeatureOrAppService, bus: "UseFramework | None" = None
+    operation: PackedFeatureOrAppService, bounded_context: "BoundedContext | None" = None
 ) -> Callable[..., Any]:
     """A catalog entry as a function FastMCP registers — `tool_function` over its DTO, name,
     description and bound run."""
     return tool_function(
-        operation.dto, operation.name, operation.description, operation.run, bus
+        operation.dto, operation.name, operation.description, operation.run, bounded_context
     )
 
 
 def publish_metamodel(
-    mcp: Any, name: str, bus: "UseFramework", operations: list[str]
+    mcp: Any, name: str, bounded_context: "BoundedContext", operations: list[str]
 ) -> None:
     """The bounded context's models, as a resource an agent reads before it filters or writes:
-    `metamodel://<name>` answers `metamodel_of(bus)` — each model's contract, the operations
+    `metamodel://<name>` answers `metamodel_of(billing)` — each model's contract, the operations
     that belong to it, the version —, read when asked, so a model that changed answers the new
     one. Only the models the tools exposed here reach are in it.
 
@@ -198,7 +198,7 @@ def publish_metamodel(
 
     def metamodel() -> dict[str, Any]:
         """The models of the bounded context, each as its published contract."""
-        return metamodel_of(bus, operations)
+        return metamodel_of(bounded_context, operations)
 
     mcp.resource(
         f"metamodel://{name}",
@@ -215,7 +215,7 @@ def publish_metamodel(
 def catalog_server(
     name: str,
     operations: Iterable[PackedFeatureOrAppService],
-    bus: "UseFramework",
+    bounded_context: "BoundedContext",
     auth: "AccessControl[Any] | None" = None,
     base_url: str | None = None,
 ) -> Any:
@@ -228,7 +228,8 @@ def catalog_server(
     1. Import FastMCP or raise with the extra-install hint.
     2. Register each entry with mcp.tool(fn, name=..., description=..., tags=layer,
        annotations=...) — the hints derived as the declared surface derives them, a declared
-       `@mcp` shaping only its hints; each call acts as whoever called, when `bus` is guarded.
+       `@mcp` shaping only its hints; each call acts as whoever called, when `bounded_context`
+       is guarded.
     3. The models those tools reach as the resource `metamodel://<name>` (`publish_metamodel`).
     Final: the server — with `auth`, FastMCP verifies bearer tokens itself, and with
     `base_url` publishes the resource metadata.
@@ -241,12 +242,14 @@ def catalog_server(
     verifier = token_verifier(auth, base_url) if auth is not None else None
     mcp = FastMCP(name, auth=verifier)
     listed = list(operations)
-    publish_metamodel(mcp, name, bus, [one.name for one in listed])
-    tenancy = Tenancy.of(bus)
+    publish_metamodel(mcp, name, bounded_context, [one.name for one in listed])
+    tenancy = Tenancy.of(bounded_context)
     for operation in listed:
-        decided = None if tenancy is None else tenancy.decision_of(bus, operation.dto)
+        decided = (
+            None if tenancy is None else tenancy.decision_of(bounded_context, operation.dto)
+        )
         mcp.tool(
-            fastmcp_callable(operation, bus),
+            fastmcp_callable(operation, bounded_context),
             name=operation.name,
             description=operation.description,
             tags={operation.layer, *(one.__name__ for one in operation.entities)},
@@ -285,10 +288,10 @@ def surface_server(
     listed = list(tools)
     exposed: dict[str, tuple[Any, list[str]]] = {}
     for tool in listed:
-        held = exposed.setdefault(tool.operation.alias, (tool.operation.bus, []))
+        held = exposed.setdefault(tool.operation.alias, (tool.operation.bounded_context, []))
         held[1].append(tool.operation.command.__name__)
-    for alias, (bus, names) in exposed.items():
-        publish_metamodel(mcp, alias, bus, names)
+    for alias, (bounded_context, names) in exposed.items():
+        publish_metamodel(mcp, alias, bounded_context, names)
     for tool in listed:
         operation = tool.operation
         mcp.tool(
@@ -297,7 +300,7 @@ def surface_server(
                 tool.name,
                 tool.description,
                 operation.run,
-                operation.bus,
+                operation.bounded_context,
             ),
             name=tool.name,
             title=tool.title,

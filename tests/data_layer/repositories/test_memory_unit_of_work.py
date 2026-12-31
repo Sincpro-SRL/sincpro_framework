@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd.criteria import Condition, Criteria
 from sincpro_framework.ddd.entity import Entity
@@ -507,7 +507,7 @@ class TakenElsewhere(DomainError):
 
 def test_a_feature_that_writes_in_a_unit_of_work_needs_no_mock():
     hall, _ = a_hall("A1")
-    bus = UseFramework("memory-unit-of-work", log_after_execution=False)
+    bus = BoundedContext("memory-unit-of-work", log_after_execution=False)
     bus.add_dependency("repository", hall)
 
     @bus.feature(CommandTakeSeat)

@@ -34,7 +34,7 @@ billing with a folder of SQL, the chat with a script, catalog with nothing.
 
 ## How Sincpro does it, and why
 
-- **Each context owns its steps, and there is one timeline.** `ContextMigrations` says which stores a context
+- **Each context owns its steps, and there is one timeline.** `BoundedContextMigrations` says which stores a context
   has. `Migrations` orders the steps of all by date and by what they need of each other, so one command moves
   the service.
 - **The step is written by comparing.** `revision` looks at what the code declares and at what the store has,
@@ -75,7 +75,7 @@ from pathlib import Path
 
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, String, Table
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations
 from sincpro_framework.data_layer.orm import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
@@ -96,10 +96,10 @@ Table(
     Column("partner_id", Integer, ForeignKey(partner.c.id)),   # another context: its column
 )
 
-common_migrations = ContextMigrations("common", Path("domains/common/entrypoints/migrations"))
+common_migrations = BoundedContextMigrations("common", Path("domains/common/entrypoints/migrations"))
 common_migrations.store("main", AlembicEngine(common_tables, database))
 
-billing_migrations = ContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
+billing_migrations = BoundedContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
 billing_migrations.store("main", AlembicEngine(billing_tables, database))
 
 migrations = Migrations([common_migrations, billing_migrations])
@@ -196,7 +196,7 @@ def order_tables(*states: str, total: str = "total") -> MetaData:
 
 
 def purchases(tables: MetaData) -> Migrations:
-    context = ContextMigrations("purchases", Path("domains/purchases/entrypoints/migrations"))
+    context = BoundedContextMigrations("purchases", Path("domains/purchases/entrypoints/migrations"))
     context.store("main", AlembicEngine(tables, database))
     return Migrations([context])
 
@@ -263,7 +263,7 @@ with pytest.raises(MigrationRefused, match="was applied with another body"):
 ```
 
 There are three ways out: put the body back and write a new step, rebuild the store, or, when
-someone looked at the store and it already holds what the step leads to, `resolve <context> <store>
+someone looked at the store and it already holds what the step leads to, `resolve <bounded_context> <store>
 --at <step>`, which records the bodies this code has.
 
 ```python
@@ -363,7 +363,7 @@ class JsonFileEngine(MigrationEngine):
         return body
 
 
-chat_migrations = ContextMigrations("chat", Path("domains/chat/entrypoints/migrations"))
+chat_migrations = BoundedContextMigrations("chat", Path("domains/chat/entrypoints/migrations"))
 chat_migrations.store("messages", JsonFileEngine(Path("chat-store.json")))
 migrations = Migrations([common_migrations, billing_migrations, chat_migrations])
 
@@ -394,13 +394,13 @@ with existing.engine.begin() as connection:
 ```python
 catalog_folder = Path("domains/catalog/entrypoints/migrations")
 
-scratch = ContextMigrations("catalog", catalog_folder)
+scratch = BoundedContextMigrations("catalog", catalog_folder)
 scratch.store("main", AlembicEngine(catalog_tables, Database("sqlite:///empty.sqlite3")))
 baseline = Migrations([scratch]).revision("catalog", "main", "catalog baseline")
 ```
 
 ```python
-catalog_migrations = ContextMigrations("catalog", catalog_folder)
+catalog_migrations = BoundedContextMigrations("catalog", catalog_folder)
 catalog_migrations.store("main", AlembicEngine(catalog_tables, existing))
 migrations = Migrations(
     [common_migrations, billing_migrations, chat_migrations, catalog_migrations]
@@ -430,7 +430,7 @@ Table("entry", ledger_tables, Column("id", Integer, primary_key=True), Column("a
 databases = {one: Database(f"sqlite:///{one}.sqlite3") for one in ("acme", "globex", "newco")}
 
 def ledger_migrations_of(tenant: Tenant) -> Migrations:        # one tenant's, on its database
-    ledger = ContextMigrations("ledger", Path("domains/ledger/entrypoints/migrations"))
+    ledger = BoundedContextMigrations("ledger", Path("domains/ledger/entrypoints/migrations"))
     ledger.store("main", AlembicEngine(ledger_tables, databases[tenant.id]))
     return Migrations([ledger])
 
@@ -459,11 +459,11 @@ if __name__ == "__main__":
 | `status` | Where each store stands, and the timeline |
 | `upgrade`, `upgrade --to <step>`, `upgrade --plan` | Runs what is pending; up to a step; says what it would run |
 | `downgrade --to <step>`, `--to base`, `--plan` | Goes back to a step, in every context and store; to nothing |
-| `revision <context> <store> -m "add due date"` | A new step at the end, with its body written. `--requires` names steps of other contexts, `--irreversible` says that it cannot go back |
+| `revision <bounded_context> <store> -m "add due date"` | A new step at the end, with its body written. `--requires` names steps of other contexts, `--irreversible` says that it cannot go back |
 | `hash`, `hash --offline` | Records the checksum of the bodies that were edited before they ran |
 | `check` | For CI: exits with 1 when something of what is described above does not agree |
-| `adopt <context> <store>` | A database that another tool made, which already has the tables, is recorded on the last step |
-| `resolve <context> <store> --at <step>` | Records where a store really stands, after somebody looked at it |
+| `adopt <bounded_context> <store>` | A database that another tool made, which already has the tables, is recorded on the last step |
+| `resolve <bounded_context> <store> --at <step>` | Records where a store really stands, after somebody looked at it |
 | `--tenant acme`, `--every-tenant`, `--concurrency 4` | For `status` and `upgrade`: the databases of the [companies](../../application_components/identity/tenancy.md) |
 
 It exits with 0 when it did what was asked, and with 1 when it refused, a step failed or `check` found

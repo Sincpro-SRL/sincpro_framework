@@ -10,7 +10,7 @@ from decimal import Decimal
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.caching.domain.failure import FailSafe
 from sincpro_framework.data_layer.caching.domain.policies import QueryCachePolicy
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -207,7 +207,7 @@ class Box(Entity):
 
 
 def placed(after: object) -> list[str]:
-    hooks = Hooks(None).inject(UseFramework("one-or-several", log_after_execution=False))
+    hooks = Hooks(None).inject(BoundedContext("one-or-several", log_after_execution=False))
     ran: list[str] = []
 
     @hooks.on(Box)

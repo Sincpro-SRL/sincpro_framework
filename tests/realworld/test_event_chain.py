@@ -6,7 +6,7 @@ that caused each next one named by `causation_id`.
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
@@ -37,8 +37,8 @@ def balances_of(ledger: Repository, account_ids) -> dict[str, object]:
 
 
 def test_posting_moves_every_touched_account_and_notifications_hears_each(
-    ledger_context: UseFramework,
-    reporting: UseFramework,
+    ledger_context: BoundedContext,
+    reporting: BoundedContext,
     ledger: Repository,
     new_draft,
     heard: list[Heard],
@@ -64,7 +64,7 @@ def test_posting_moves_every_touched_account_and_notifications_hears_each(
 
 
 def test_posting_twice_is_refused_and_nothing_more_is_heard(
-    ledger_context: UseFramework, new_draft, heard: list[Heard]
+    ledger_context: BoundedContext, new_draft, heard: list[Heard]
 ):
     entry = new_draft()
     ledger_context(CommandPostEntry(entry_id=entry.id), ResponsePostEntry)
@@ -77,7 +77,7 @@ def test_posting_twice_is_refused_and_nothing_more_is_heard(
 
 
 def test_an_unbalanced_entry_is_refused_before_anything_moves(
-    ledger_context: UseFramework, ledger: Repository, new_draft, heard: list[Heard]
+    ledger_context: BoundedContext, ledger: Repository, new_draft, heard: list[Heard]
 ):
     entry = new_draft(unbalanced=True)
     before = balances_of(ledger, expected_moves(entry))
@@ -92,7 +92,7 @@ def test_an_unbalanced_entry_is_refused_before_anything_moves(
 
 
 def test_the_typed_publish_waits_for_reporting_to_answer(
-    reporting: UseFramework, ledger: Repository, post_by_hand
+    reporting: BoundedContext, ledger: Repository, post_by_hand
 ):
     entry, posted = post_by_hand()
 

@@ -79,7 +79,7 @@ its dependencies:
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     ActiveRecordMixin,
@@ -95,7 +95,7 @@ class DuesModel(ActiveRecordMixin):
 
 
 repository = MemoryRepository()
-dues = UseFramework("dues", log_after_execution=False)
+dues = BoundedContext("dues", log_after_execution=False)
 dues.add_dependency("repository", repository)
 dues.configure_active_record_model(DuesModel, repository)
 ```
@@ -200,7 +200,7 @@ else:
 
 | API | Behavior |
 |---|---|
-| `bus.configure_active_record_model(Mixin, repository)` | Binds the context's mixin, and every model that inherits it, to `repository` — the instance its Features use. Binding another repository to the same mixin is refused |
+| `billing.configure_active_record_model(Mixin, repository)` | Binds the context's mixin, and every model that inherits it, to `repository` — the instance its Features use. Binding another repository to the same mixin is refused |
 | `Model.get(id, detail=...)` | The aggregate or `None`, with the repository's locking options |
 | `Model.browse(ids)` | The visible records in the order asked; check completeness when every key is required |
 | `Model.search(criteria)` | One page (`EntityCollection`) with its metadata |

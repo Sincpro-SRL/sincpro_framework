@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import Column, MetaData, Table, Text, select
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import (
     Repository,
     map_aggregates,
@@ -156,7 +156,7 @@ def test_a_purge_deletes_the_long_archived_and_leaves_each_deletion_in_the_histo
     old = Product(name="old", archived_at=utc_now() - timedelta(days=40))
     recent = Product(name="recent", archived_at=utc_now() - timedelta(days=5))
     repository.save([old, recent])
-    shop = UseFramework("facts-shop", log_after_execution=False)
+    shop = BoundedContext("facts-shop", log_after_execution=False)
     shop.add_dependency("repository", repository)
 
     @shop.feature(CommandPurgeProducts)
@@ -223,7 +223,7 @@ def test_an_event_table_made_before_its_envelope_grew_still_keeps_every_field(en
     repository = Repository(fresh(engine_url, older.metadata))
     product = OlderProduct(name="mug")
     repository.save(product)
-    bus = UseFramework("facts-older", log_after_execution=False)
+    bus = BoundedContext("facts-older", log_after_execution=False)
 
     with bus.context({"user_id": "ana"}):
         repository.remove(repository.get(OlderProduct, product.id))

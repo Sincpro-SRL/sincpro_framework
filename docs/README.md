@@ -55,10 +55,10 @@ that runs it (a `Feature`, or an `ApplicationService` that coordinates Features)
 response. The DTO is the operation's identity and contract. A test, a REST route, an MCP tool, a
 queue message and a cron tick all end in the same call: `billing(CommandPostInvoice(...))`.
 
-**One bus per bounded context.** A `UseFramework` instance is a bounded context in the sense of
-Domain-Driven Design: it owns its vocabulary, its rules and its data. The bus registers the
-context's operations, builds their dependencies and runs every call through the same path:
-context, access checks, interceptors, handler, error handlers and observation.
+**One object per bounded context.** A `BoundedContext` is a bounded context in the sense of
+Domain-Driven Design: it owns its vocabulary, its rules and its data. Its operations and their
+dependencies are registered on it, and its bus runs every call through the same path: context,
+access checks, interceptors, handler, error handlers and observation.
 
 **One memory of what is running.** The [context](core/context.md) knows who is calling, for which company, in
 which language and as part of what, and any code reads it with nothing passed to it. What outlives a call is
@@ -99,7 +99,7 @@ flowchart LR
         Q["Queue"]
         Cron["Cron · workers"]
     end
-    subgraph Context["Bounded context · UseFramework"]
+    subgraph Context["Bounded context · BoundedContext"]
         Bus["Bus: context, access, interceptors"] --> Case["Feature or ApplicationService"]
         Case --> Model["Domain model"]
         Case --> Repo["Repository port"]
@@ -190,7 +190,7 @@ implementations selected at composition time.
 
 ## Read a service from its composition root
 
-1. Find the `UseFramework` instances and their dependency registrations. The composition names
+1. Find the `BoundedContext` instances and their dependency registrations. The composition names
    the repositories, adapters and optional application components in use.
 2. Find the input DTO and its registered Feature or ApplicationService. The domain operation
    holds the invariant; the use case holds its transaction and access checks.

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from pydantic import Field
 
-from sincpro_framework import DataTransferObject, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject
 from sincpro_framework.context import Owner
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.exceptions import ClientError
@@ -50,13 +50,13 @@ class Leave(InteractionCommand):
     pass
 
 
-def _bus(name: str) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def _bus(name: str) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
     return bus
 
 
-def _call(bus: UseFramework, dto: DataTransferObject, who: dict[str, str] = ANA) -> Any:
+def _call(bus: BoundedContext, dto: DataTransferObject, who: dict[str, str] = ANA) -> Any:
     with bus.context(who):
         return bus(dto)
 
@@ -483,11 +483,11 @@ def test_two_replicas_on_one_store_take_turns_and_a_signal_on_one_is_read_on_the
     store = InMemoryContexts()
     replicas = []
     for _ in range(2):
-        bus = UseFramework("shop-replicas", log_after_execution=False)
+        bus = BoundedContext("shop-replicas", log_after_execution=False)
         bus.store_context_in(store)
         replicas.append(bus)
 
-    def declare(bus: UseFramework) -> type:
+    def declare(bus: BoundedContext) -> type:
         @bus.interaction
         class Purchase(Interaction[Checkout]):
             concurrency = Concurrency.LATEST

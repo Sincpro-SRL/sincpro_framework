@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from sincpro_framework import Preview, UseFramework, exceptions
+from sincpro_framework import BoundedContext, Preview, exceptions
 from sincpro_framework.data_layer.object_storage import Access, Grant, ObjectStorage
 from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -34,8 +34,8 @@ class CommandLoadCourses(Import[Course, ResponseImport]):
     pass
 
 
-def bus_with(repository: MemoryRepository, storage: ObjectStorage | None) -> UseFramework:
-    bus = UseFramework("imports-uploaded", log_after_execution=False)
+def bus_with(repository: MemoryRepository, storage: ObjectStorage | None) -> BoundedContext:
+    bus = BoundedContext("imports-uploaded", log_after_execution=False)
     bus.add_dependency("repository", repository)
     if storage is not None:
         bus.add_dependency("storage", storage)

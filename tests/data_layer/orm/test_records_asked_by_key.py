@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import Column, Integer, Text, Uuid
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework, problem_of
+from sincpro_framework import BoundedContext, problem_of
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -153,7 +153,7 @@ def desk(store: Store):
     """The forms of pages and vouchers, over the pages 7 and 8 and one voucher."""
     store.save([Page(number=7, text="seven"), Page(number=8, text="eight")])
     store.save(Voucher(code=CODE, amount=50))
-    desk = UseFramework("keyed", log_after_execution=False)
+    desk = BoundedContext("keyed", log_after_execution=False)
     desk.add_dependency("repository", store)
     desk.store_context_in(InMemoryContexts())
 

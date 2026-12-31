@@ -204,7 +204,7 @@ behind a switch that plays the broker going down.
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import Feature, BoundedContext
 from sincpro_framework.ddd import DeliverableEventMixin, DomainEvent, Entity
 
 
@@ -229,7 +229,7 @@ class Invoice(Entity):
         self.record(InvoicePaid(amount=amount))        # recorded, never published here
 
 
-accounting = UseFramework("accounting", log_after_execution=False)
+accounting = BoundedContext("accounting", log_after_execution=False)
 ledger: list[tuple[str, int]] = []
 
 

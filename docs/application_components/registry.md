@@ -30,14 +30,14 @@ contexts a process serves, and the registry is the single place an entrypoint re
 ## How Sincpro does it, and why
 
 - **The import is the build order.** A context package configures its bus and calls
-  `registry.add(bus)` once. An entrypoint imports the packages it wants and reads
+  `registry.add(billing)` once. An entrypoint imports the packages it wants and reads
   `registry.all()`. The registry never imports contexts and never sorts them, so there is no second
   ordering to keep in sync.
 - **Only what this process serves.** A bus that only forwards (`hosted_by`, or the context map
   pointing elsewhere) is not remembered, and one that turns into a reference after it was added is
   dropped. When Sales moves out, every entrypoint stops serving it with no list to edit.
 - **Names are unique per process.** Adding the same bus twice does nothing; a different bus under a
-  name already taken raises `BusAlreadyRegistered`.
+  name already taken raises `BoundedContextAlreadyRegistered`.
 - **Creating a bus does not register it.** Tests build many buses under one name, so registration
   is an explicit `add`.
 - **Process memory.** Each replica builds its own registry; a context hosted by another service is
@@ -61,29 +61,29 @@ flowchart LR
 The example uses its own `Registry()` so it does not touch the process-wide `registry`:
 
 ```python
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.registry import Registry
 
 served = Registry()
-billing = UseFramework("billing", log_after_execution=False)
-catalog = UseFramework("catalog", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
+catalog = BoundedContext("catalog", log_after_execution=False)
 
 served.add(billing)
 served.add(catalog)
 served.add(billing)  # the same object again: nothing
-assert [bus.name for bus in served.all()] == ["billing", "catalog"]
+assert [bounded_context.name for bounded_context in served.all()] == ["billing", "catalog"]
 assert served.get("catalog") is catalog
 
 try:
-    served.add(UseFramework("billing", log_after_execution=False))
+    served.add(BoundedContext("billing", log_after_execution=False))
     raise AssertionError("two buses shared a name")
-except exceptions.BusAlreadyRegistered:
+except exceptions.BoundedContextAlreadyRegistered:
     pass
 
 try:
     served.get("shipping")
     raise AssertionError("an unknown context was found")
-except exceptions.BusNotRegistered:
+except exceptions.BoundedContextNotRegistered:
     pass
 ```
 
@@ -92,8 +92,8 @@ except exceptions.BusNotRegistered:
 | Name | What it does |
 |---|---|
 | `registry` | The process-wide `Registry` (`sincpro_framework.registry`) |
-| `Registry.add(bus)` | Remember a served bus; a reference is skipped; a second bus under a taken name raises `BusAlreadyRegistered` |
-| `Registry.get(name)` | The bus under `name`; `BusNotRegistered` when none |
+| `Registry.add(billing)` | Remember a served bus; a reference is skipped; a second bus under a taken name raises `BoundedContextAlreadyRegistered` |
+| `Registry.get(name)` | The bus under `name`; `BoundedContextNotRegistered` when none |
 | `Registry.all()` | Every served bus, in the order added |
 | `Registry.forget(name)` | Drop a name (tests rebuild the same name) |
 | `name in registry`, `len(registry)` | Membership and size |

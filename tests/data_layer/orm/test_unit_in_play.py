@@ -3,7 +3,7 @@ several flows validated together, committed together — or none of them."""
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.common.units import in_a_unit_of_work
 from sincpro_framework.context import ContextThread
 from sincpro_framework.data_layer.orm import Repository
@@ -42,8 +42,8 @@ class ResponseOpenAndWithdraw(DataTransferObject):
     account_id: str
 
 
-def ledger_bus(repository: Repository) -> UseFramework:
-    bus = UseFramework("ledger", log_after_execution=False)
+def ledger_bus(repository: Repository) -> BoundedContext:
+    bus = BoundedContext("ledger", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandOpen)

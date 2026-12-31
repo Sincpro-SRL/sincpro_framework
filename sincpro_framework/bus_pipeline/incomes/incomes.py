@@ -13,9 +13,9 @@ if TYPE_CHECKING:
 class Incomes:
     """The starts of one bus: who hears them, and announcing one."""
 
-    def __init__(self, bus: str) -> None:
+    def __init__(self, bounded_context: str) -> None:
         """Nobody listening yet but the process's listeners of starts, who hear every bus."""
-        self.bus = bus
+        self.bounded_context = bounded_context
         """The bounded context whose use cases it announces."""
         self.started: Listeners = Listeners(process=start_listeners)
 
@@ -40,9 +40,11 @@ class Incomes:
             return
         try:
             self.started.announce(
-                ExecutionStarted.of_execution(dto, self.bus, level, node.execution)
+                ExecutionStarted.of_execution(
+                    dto, self.bounded_context, level, node.execution
+                )
             )
         except Exception:  # noqa: BLE001 - announcing a start never stops the use case
             logger.exception(
-                f"the start of {type(dto).__name__} on '{self.bus}' could not be announced"
+                f"the start of {type(dto).__name__} on '{self.bounded_context}' could not be announced"
             )

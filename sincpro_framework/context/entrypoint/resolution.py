@@ -81,7 +81,7 @@ def store_context_in(
     and the global (`global`, every service that set the store) — shared from the next
     generation a bus builds, its first execution, once the service is known — and what every
     bounded context with no store of its own saves: caches, idempotency, drafts, pipeline runs,
-    leases, circuits. A bounded context that set its own (`bus.store_context_in(...)`) saves
+    leases, circuits. A bounded context that set its own (`billing.store_context_in(...)`) saves
     everything of its own there instead; its executions are shared only through that one.
 
     `sections` puts a section on a store of its own (`StoreSection`: `cache`, `idempotency`,

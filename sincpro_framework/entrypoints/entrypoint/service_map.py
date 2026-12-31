@@ -21,6 +21,7 @@ bus — theirs and the ones named — what it hears.
 from collections.abc import Sequence
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.bus_pipeline.incomes.listeners import start_listeners
 from sincpro_framework.bus_pipeline.outcomes.listeners import (
     completion_listeners,
@@ -29,7 +30,6 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
 from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.entrypoint import route_table
-from sincpro_framework.use_bus import UseFramework
 
 
 def _aligned(header: tuple[str, ...], lines: Sequence[tuple[str, ...]]) -> str:
@@ -56,19 +56,26 @@ def service_map(targets: Any) -> str:
        the process, registered where no bus shows them; `none` when nobody does.
     """
     listed = list(targets) if isinstance(targets, Sequence) else [targets]
-    gateways = [one for one in listed if not isinstance(one, UseFramework)]
-    buses = {id(one): one for one in listed if isinstance(one, UseFramework)}
+    gateways = [one for one in listed if not isinstance(one, BoundedContext)]
+    bounded_contexts = {id(one): one for one in listed if isinstance(one, BoundedContext)}
     for gateway in gateways:
-        for bus in gateway.buses():
-            buses.setdefault(id(bus), bus)
+        for bounded_context in gateway.bounded_contexts():
+            bounded_contexts.setdefault(id(bounded_context), bounded_context)
     operations = [
-        (*line, f"hosted at {bus.hosted_at}" if bus.is_reference else "here")
-        for line, bus in route_table.served(gateways)
+        (
+            *line,
+            (
+                f"hosted at {bounded_context.hosted_at}"
+                if bounded_context.is_reference
+                else "here"
+            ),
+        )
+        for line, bounded_context in route_table.served(gateways)
     ]
     heard = sorted(
-        (dto.name, bus.name, handler.__name__)
-        for bus in buses.values()
-        for dto, handler in bus.handlers().items()
+        (dto.name, bounded_context.name, handler.__name__)
+        for bounded_context in bounded_contexts.values()
+        for dto, handler in bounded_context.handlers().items()
         if isinstance(dto, type) and issubclass(dto, DomainEvent)
     )
     listening = [
@@ -83,7 +90,7 @@ def service_map(targets: Any) -> str:
     return "\n\n".join(
         [
             "operations\n" + _aligned((*route_table.COLUMNS, "runs"), operations),
-            "events heard\n" + _aligned(("event", "context", "handler"), heard),
+            "events heard\n" + _aligned(("event", "bounded context", "handler"), heard),
             "process listeners\n"
             + (_aligned(("kind", "listener"), listening) if listening else "none"),
         ]

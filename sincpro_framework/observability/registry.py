@@ -36,13 +36,14 @@ class ObservabilityRegistry:
         """Identity the process announced, so transport and buses agree on it."""
         return self._process_identity
 
-    def register_tracer_provider(self, bus: str, provider: Any) -> None:
-        """Store the provider built for `bus` — or for the process, under `PROCESS`."""
-        self._tracer_providers[bus] = provider
+    def register_tracer_provider(self, bounded_context: str, provider: Any) -> None:
+        """Store the provider built for `bounded_context` — or for the process, under
+        `PROCESS`."""
+        self._tracer_providers[bounded_context] = provider
 
-    def tracer_provider(self, bus: str) -> Any | None:
-        """The provider built for `bus` (or `PROCESS`) — `None` when none was."""
-        return self._tracer_providers.get(bus)
+    def tracer_provider(self, bounded_context: str) -> Any | None:
+        """The provider built for `bounded_context` (or `PROCESS`) — `None` when none was."""
+        return self._tracer_providers.get(bounded_context)
 
     def owns_tracer_provider(self, provider: Any) -> bool:
         """True when ``provider`` is one this framework built for some bus."""

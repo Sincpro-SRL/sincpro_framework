@@ -1,6 +1,6 @@
 from typing import assert_type
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 
 
 class TokenAdapter:
@@ -13,10 +13,10 @@ class DependencyContextType:
 
 
 def verify_typed_deps_from_root() -> None:
-    framework = UseFramework[DependencyContextType]("typed-deps")
+    framework = BoundedContext[DependencyContextType]("typed-deps")
     framework.add_dependency("token_adapter", TokenAdapter())
 
     adapter = framework.deps.token_adapter
     assert_type(adapter, TokenAdapter)
     assert_type(adapter.generate(), str)
-    assert_type(framework, UseFramework[DependencyContextType])
+    assert_type(framework, BoundedContext[DependencyContextType])

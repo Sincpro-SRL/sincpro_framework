@@ -8,7 +8,7 @@ import signal
 
 import pytest
 
-from sincpro_framework import Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, Feature, exceptions
 from sincpro_framework.event_driven import Publisher, Queue, Subscriber
 from sincpro_framework.event_driven.adapters.background_queue import BackgroundQueue
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
@@ -66,7 +66,7 @@ def test_who_hears_in_the_background_works_for_the_tenant_and_the_user_who_publi
     """The incident: over a `SyncQueue` a listener knew whose work it was, and in the background it
     wrote for nobody. What a broker carries, this queue carries too."""
     queue = BackgroundQueue(ContextSubscriber(answers)).start()
-    desk = UseFramework("desk", log_after_execution=False)
+    desk = BoundedContext("desk", log_after_execution=False)
     event = TicketClosed(reason="paid")
     try:
         with desk.context({"tenant_id": "acme", "user_id": "ana", "correlation_id": "req-7"}):
@@ -95,7 +95,7 @@ def test_who_hears_in_the_background_reads_the_context_of_the_publisher_through_
     travelled — what the publisher writes on it once the event is gone included."""
     url = f"sqlite:///{tmp_path / 'context.sqlite3'}"
     told = multiprocessing.get_context("spawn").Queue()
-    desk = UseFramework("desk-shared-context", log_after_execution=False)
+    desk = BoundedContext("desk-shared-context", log_after_execution=False)
     desk.store_context_in(context_table(url))
     queue = BackgroundQueue(SharedContextSubscriber(url, told, answers)).start()
 
@@ -255,7 +255,7 @@ def test_the_sync_queue_takes_a_function_and_builds_it_on_the_first_publish(hear
     queue is built before a single bus exists, and nothing is asked for until somebody
     publishes."""
     built: list[int] = []
-    buses: list[UseFramework] = []
+    buses: list[BoundedContext] = []
 
     def build_subscriber() -> Subscriber:
         built.append(1)

@@ -8,7 +8,7 @@ data, so a guard kept on the instance let the idiomatic write walk straight out 
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.ddd.criteria import Condition, Criteria
@@ -23,9 +23,9 @@ class ThingHook(Hook):
     seen: list
 
 
-def _wired(database: Database, hooks: Hooks) -> tuple[Repository, UseFramework]:
+def _wired(database: Database, hooks: Hooks) -> tuple[Repository, BoundedContext]:
     """The repository, and a bus that holds it — the hooks read it as `self.repository`."""
-    bus = UseFramework("things", log_after_execution=False)
+    bus = BoundedContext("things", log_after_execution=False)
     hooks.inject(bus)
     repository = Repository(database, hooks)
     bus.add_dependency("repository", repository)

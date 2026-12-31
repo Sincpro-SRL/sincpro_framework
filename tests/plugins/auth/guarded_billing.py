@@ -1,7 +1,7 @@
 """A bounded context guarded by an `AccessControl`, and use cases stored as source that declare
 their own access — what the runtime registry loads onto each new generation of the bus."""
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.plugins.auth import AccessControl, Permission
 
 
@@ -20,7 +20,7 @@ class ResponseComputeTax(DataTransferObject):
 
 
 auth = AccessControl[BillingPermission]()
-billing = UseFramework("guarded-billing", log_after_execution=False)
+billing = BoundedContext("guarded-billing", log_after_execution=False)
 
 
 @billing.feature(CommandComputeTax)

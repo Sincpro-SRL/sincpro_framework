@@ -22,9 +22,9 @@ from sincpro_framework.test_environment.domain.databases import IsolatedDatabase
 from sincpro_framework.test_environment.domain.datasets import Dataset
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.data_layer.object_storage import ObjectStore
     from sincpro_framework.data_layer.store import KeyValueStore
-    from sincpro_framework.use_bus import UseFramework
 
 type BusinessRule = Callable[[], Any]
 """A rule that always holds: answers what breaks it — empty when nothing does."""
@@ -68,7 +68,7 @@ class TestEnvironmentConfiguration:
 
     target: EnvironmentTarget
     data_policy: DataPolicy
-    bounded_contexts: "list[UseFramework[Any]]"
+    bounded_contexts: "list[BoundedContext[Any]]"
     databases: list[IsolatedDatabase] = field(default_factory=list)
     object_storages: "list[ObjectStore]" = field(default_factory=list)
     datasets: "list[type[Dataset[Any]]]" = field(default_factory=list)

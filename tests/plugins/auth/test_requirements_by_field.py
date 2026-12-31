@@ -5,7 +5,7 @@ from enum import StrEnum
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
@@ -33,9 +33,9 @@ class CommandRegisterPayment(DataTransferObject):
     amount: int
 
 
-def finance() -> tuple[UseFramework, AccessControl[FinancePermission]]:
+def finance() -> tuple[BoundedContext, AccessControl[FinancePermission]]:
     auth = AccessControl[FinancePermission]()
-    bus = UseFramework("finance-by-field", log_after_execution=False)
+    bus = BoundedContext("finance-by-field", log_after_execution=False)
 
     @bus.feature(CommandRegisterPayment)
     @auth.requires(
@@ -103,7 +103,7 @@ class AgentsProvider(AuthProvider):
 
 def test_a_provider_words_the_refusal_of_a_whole_any_of():
     auth = AccessControl[FinancePermission](providers=[AgentsProvider()])
-    bus = UseFramework("finance-any-of", log_after_execution=False)
+    bus = BoundedContext("finance-any-of", log_after_execution=False)
 
     @bus.feature(CommandRegisterPayment)
     @auth.requires(auth.any_of(FinancePermission.RECEIVE, FinancePermission.PAY))
@@ -124,7 +124,7 @@ def test_a_provider_words_the_refusal_of_a_whole_any_of():
 
 def test_without_its_own_words_the_reasons_are_joined():
     plain = AccessControl[FinancePermission]()
-    plain_bus = UseFramework("finance-any-of-plain", log_after_execution=False)
+    plain_bus = BoundedContext("finance-any-of-plain", log_after_execution=False)
 
     @plain_bus.feature(CommandRegisterPayment)
     @plain.requires(plain.any_of(FinancePermission.RECEIVE, FinancePermission.PAY))

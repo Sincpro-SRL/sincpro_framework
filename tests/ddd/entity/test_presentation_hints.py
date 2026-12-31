@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -448,7 +448,7 @@ def test_nothing_refuses_a_write_because_of_a_hint():
 def test_a_project_that_wants_a_rule_writes_its_hook_and_reads_the_same_condition():
     """The recipe: the server keeps what the form shows by reading the published condition,
     so the rule is written once."""
-    hooks = Hooks(None).inject(UseFramework("billing-hints", log_after_execution=False))
+    hooks = Hooks(None).inject(BoundedContext("billing-hints", log_after_execution=False))
 
     @hooks.on(Invoice)
     class PaymentNeedsItsReference(Hook):
@@ -581,7 +581,7 @@ class QueryGetInvoice(Get[Invoice, ResponseInvoice]):
 
 
 def test_the_screen_gets_the_record_from_the_read_and_its_hints_from_the_contract():
-    bus = UseFramework("billing-screen", log_after_execution=False)
+    bus = BoundedContext("billing-screen", log_after_execution=False)
     confirmed = Invoice(partner_id="p1", number="F-0001", state=InvoiceState.CONFIRMED)
     bus.add_dependency("repository", MemoryRepository().add(confirmed))
 

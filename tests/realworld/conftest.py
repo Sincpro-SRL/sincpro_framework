@@ -23,7 +23,7 @@ from time import perf_counter
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.event_driven import Publisher, Subscriber
@@ -165,24 +165,24 @@ def heard() -> list[Heard]:
 
 
 @pytest.fixture
-def notifications(heard: list[Heard]) -> UseFramework:
+def notifications(heard: list[Heard]) -> BoundedContext:
     return notifications_bus(heard)
 
 
 @pytest.fixture
-def reporting(ledger: Repository, notifications: UseFramework) -> UseFramework:
+def reporting(ledger: Repository, notifications: BoundedContext) -> BoundedContext:
     """Reporting publishes to notifications, synchronously."""
     return reporting_bus(ledger, Publisher(SyncQueue(Subscriber(notifications))))
 
 
 @pytest.fixture
-def publisher(reporting: UseFramework) -> Publisher:
+def publisher(reporting: BoundedContext) -> Publisher:
     """What the ledger context publishes through: a sync queue with reporting on it."""
     return Publisher(SyncQueue(Subscriber(reporting)))
 
 
 @pytest.fixture
-def ledger_context(ledger: Repository, publisher: Publisher) -> UseFramework:
+def ledger_context(ledger: Repository, publisher: Publisher) -> BoundedContext:
     return ledger_bus(ledger, publisher)
 
 

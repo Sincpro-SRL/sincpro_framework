@@ -76,7 +76,7 @@ message and every client that used the old name.
 
 ```mermaid
 flowchart LR
-    Bus["UseFramework billing"] --> Rest["RestGateway"]
+    Bus["BoundedContext billing"] --> Rest["RestGateway"]
     Bus --> Rpc["RpcGateway"]
     Rest --> Export["client_contracts([rest, rpc])"]
     Rpc --> Export
@@ -103,7 +103,7 @@ Each context is written to `<out_dir>/<alias>.contract.json`; `--events` adds it
 One Feature published over REST and JSON-RPC; the contract names it once and lists both bindings.
 
 ```python
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.entrypoints import (
     RestGateway,
     RpcGateway,
@@ -122,7 +122,7 @@ class ResponseInvoice(DataTransferObject):
     number: str
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 @billing.feature(CommandIssueInvoice)

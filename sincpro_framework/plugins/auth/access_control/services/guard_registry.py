@@ -1,14 +1,15 @@
 """How an `AccessControl` is wired onto what it guards: the guard on a bus and on every generation
 `fresh()` makes of it, itself as the handlers' `auth`, the gate of a `Hooks` collection — and one
-`AccessControl` put in the place of another (`on(bus, replaces=...)`).
+`AccessControl` put in the place of another (`on(billing, replaces=...)`).
 
     wiring = GuardRegistry(auth)
     wiring.guard(billing)                   # what auth.on(billing) does
     wiring.guard(test_bus, replaced=auth)   # what other.on(test_bus, replaces=auth) does
 
-Context: a bus is wired through an extension (`bus.extend`), so a generation `fresh()` makes runs
-the same wiring against itself; the registry of who guards each bus (`guarded_buses`) is where
-an entrypoint and another bounded context find the one guarding it.
+Context: a bus is wired through an extension (`billing.extend`), so a generation `fresh()` makes
+runs the same wiring against itself; the registry of who guards each bus
+(`guarded_bounded_contexts`) is where an entrypoint and another bounded context find the one
+guarding it.
 """
 
 import functools
@@ -26,7 +27,9 @@ from sincpro_framework.plugins.auth.access_control.services.guard import (
     BusGuard,
     HookGuard,
 )
-from sincpro_framework.plugins.auth.access_control.services.guarded_buses import guarded_buses
+from sincpro_framework.plugins.auth.access_control.services.guarded_bounded_contexts import (
+    guarded_bounded_contexts,
+)
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.domain.identity import Identity
 from sincpro_framework.plugins.auth.common.domain.permissions import Rule
@@ -36,7 +39,7 @@ from sincpro_framework.plugins.auth.common.infrastructure.security_context impor
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 _wirings: "WeakKeyDictionary[Any, GuardRegistry]" = WeakKeyDictionary()
 """The wiring of each `AccessControl` of the process — what a replacement finds the guard of the
@@ -65,19 +68,19 @@ class GuardRegistry:
     def __init__(self, access: Access) -> None:
         """Nothing guarded yet: no bus, no generation, no `Hooks`."""
         self.access = access
-        self.buses: WeakSet["UseFramework"] = WeakSet()
+        self.bounded_contexts: WeakSet["BoundedContext"] = WeakSet()
         """Every bus guarded — those given to `on` and the generations made of them."""
-        self.guards: "WeakKeyDictionary[UseFramework, BusGuard]" = WeakKeyDictionary()
-        """The guard put on each bus — what `on(bus, replaces=this)` replaces."""
-        self.roots: list["UseFramework"] = []
+        self.guards: "WeakKeyDictionary[BoundedContext, BusGuard]" = WeakKeyDictionary()
+        """The guard put on each bus — what `on(billing, replaces=this)` replaces."""
+        self.roots: list["BoundedContext"] = []
         self.hooks: list[Hooks] = []
         self.hook_guard: HookGuard = HookGuard(access)
         self._warned_names: set[str] = set()
         """The provider names a clash was already warned about."""
         _wirings[access] = self
 
-    def attach(self, bus: "UseFramework") -> None:
-        """What `guard(bus)` wires, and what every generation `fresh()` makes of the bus wires
+    def attach(self, bounded_context: "BoundedContext") -> None:
+        """What `guard(billing)` wires, and what every generation `fresh()` makes of the bus wires
         again against itself: the guard, and the `AccessControl` as the handlers' `auth` — and,
         once per name, a warning when another `AccessControl` of the process gives a provider of
         another kind the name of one of these."""
@@ -89,51 +92,53 @@ class GuardRegistry:
                 "apart",
                 provider=name,
             )
-        guard = BusGuard(self.access, bus)
-        bus.interceptor(sequence=GUARD_SEQUENCE)(guard)
-        bus.add_dependency("auth", self.access)
-        self.guards[bus] = guard
-        self.buses.add(bus)
-        guarded_buses[bus] = self.access
+        guard = BusGuard(self.access, bounded_context)
+        bounded_context.interceptor(sequence=GUARD_SEQUENCE)(guard)
+        bounded_context.add_dependency("auth", self.access)
+        self.guards[bounded_context] = guard
+        self.bounded_contexts.add(bounded_context)
+        guarded_bounded_contexts[bounded_context] = self.access
 
-    def replace(self, replaced: Access, bus: "UseFramework") -> None:
-        """What `guard(bus, replaced)` wires, and every generation `fresh()` makes of the bus
+    def replace(self, replaced: Access, bounded_context: "BoundedContext") -> None:
+        """What `guard(billing, replaced)` wires, and every generation `fresh()` makes of the bus
         wires again: this guard in the place of the one guarding the bus, and this
         `AccessControl` as the handlers' `auth`.
 
         1. `replaced` guards the bus: its guard and its `auth` are replaced.
         2. Another `AccessControl` guards it: that one is replaced, with a warning.
-        3. Nothing guards it: guarded as `guard(bus)` guards, with a warning.
+        3. Nothing guards it: guarded as `guard(billing)` guards, with a warning.
         Final: the one replaced guards the bus no more.
         """
         own = _wirings.get(replaced)
-        guarding = own if own is not None and bus in own.guards else None
+        guarding = own if own is not None and bounded_context in own.guards else None
         if guarding is None:
-            found = guarded_buses.get(bus)
+            found = guarded_bounded_contexts.get(bounded_context)
             guarding = None if found is None else _wirings.get(found)
-        if guarding is None or bus not in guarding.guards:
+        if guarding is None or bounded_context not in guarding.guards:
             logger.warning(
                 "replaces= names an AccessControl and nothing guards the bus: guarded as on() "
                 "guards it",
-                bus=bus.name,
+                bounded_context=bounded_context.name,
             )
-            self.attach(bus)
+            self.attach(bounded_context)
             return
         if guarding.access is not replaced:
             logger.warning(
                 "replaces= names an AccessControl that does not guard the bus: the one "
                 "guarding it is replaced",
-                bus=bus.name,
+                bounded_context=bounded_context.name,
             )
-        guard = BusGuard(self.access, bus)
-        bus.interceptor(sequence=GUARD_SEQUENCE, replaces=guarding.guards[bus])(guard)
-        bus.add_dependency("auth", self.access, replaces=guarding.access)
-        self.guards[bus] = guard
-        self.buses.add(bus)
-        guarding.buses.discard(bus)
-        guarded_buses[bus] = self.access
+        guard = BusGuard(self.access, bounded_context)
+        bounded_context.interceptor(
+            sequence=GUARD_SEQUENCE, replaces=guarding.guards[bounded_context]
+        )(guard)
+        bounded_context.add_dependency("auth", self.access, replaces=guarding.access)
+        self.guards[bounded_context] = guard
+        self.bounded_contexts.add(bounded_context)
+        guarding.bounded_contexts.discard(bounded_context)
+        guarded_bounded_contexts[bounded_context] = self.access
 
-    def guard(self, target: "UseFramework | Hooks", replaced: Access | None = None) -> None:
+    def guard(self, target: "BoundedContext | Hooks", replaced: Access | None = None) -> None:
         """Guard every use case of a bus — the bus not built yet — and inject the
         `AccessControl` in its handlers as `auth`; or every hook of a collection, and of every
         copy made of it.
@@ -169,7 +174,8 @@ class GuardRegistry:
             return
         if target in self.roots:
             logger.warning(
-                "AccessControl already guards the bus: guarded once", bus=target.name
+                "AccessControl already guards the bus: guarded once",
+                bounded_context=target.name,
             )
             return
         target.extend(self.attach)
@@ -177,18 +183,25 @@ class GuardRegistry:
         self.roots.append(target)
 
     def find_refusal(
-        self, bus: "UseFramework", command: type, identity: Identity | None, dto: Any
+        self,
+        bounded_context: "BoundedContext",
+        command: type,
+        identity: Identity | None,
+        dto: Any,
     ) -> exceptions.AuthError | None:
         """Why `identity` — the one in play when none is given — may not run `command` on
-        `bus`, without running it: the very decision the bus's guard takes. `None` when it may.
+        `bounded_context`, without running it: the very decision the bus's guard takes. `None`
+        when it may.
 
         Context: a bus another `AccessControl` guards is answered by that one, and a bus nobody
         guards runs anything — `None`.
         """
         who = identity or current_identity()
-        guard = self.guards.get(bus)
+        guard = self.guards.get(bounded_context)
         if guard is not None:
             return guard.find_refusal(command, who, dto)
-        found = guarded_buses.get(bus)
+        found = guarded_bounded_contexts.get(bounded_context)
         other = None if found is None or found is self.access else _wirings.get(found)
-        return None if other is None else other.find_refusal(bus, command, who, dto)
+        return (
+            None if other is None else other.find_refusal(bounded_context, command, who, dto)
+        )

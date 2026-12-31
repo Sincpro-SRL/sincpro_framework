@@ -25,11 +25,11 @@ received. One an error handler answered for did not complete: no event.
 where the caller receives it — and never when an error handler answered instead: whoever contained
 the error decided it does not travel. A failure caught by a handler's own `try` never escaped either.
 
-**Each says where and in which flow.** `use_case`, `bus` and `level` name the use case; `execution_id`
-is the execution, `causation_id` names it too, `correlation_id` is its flow — the same identity its
-log line, its span and its error report carry. `context` is what the flow carried (the keys that
-travel). A failure adds `escaped_from`, the bus whose caller received it, and names the use case
-where it first failed: its DTO, its bus and its execution.
+**Each says where and in which flow.** `use_case`, `bounded_context` and `level` name the use
+case; `execution_id` is the execution, `causation_id` names it too, `correlation_id` is its flow
+— the same identity its log line, its span and its error report carry. `context` is what the
+flow carried (the keys that travel). A failure adds `escaped_from`, the bus whose caller
+received it, and names the use case where it first failed: its DTO, its bus and its execution.
 
 **A failure says what to do about it.** `kind` is the failure's `FailureKind` — the classification
 every wire answers its caller with (`common.failures`); `retry_after` is how long to wait before

@@ -187,7 +187,7 @@ class TenantUseCases(Feature):
     """The Feature that answers every built-in use case of tenancy, each overridable alone."""
 
     tenancy: "Tenancy"
-    """Injected by `tenancy.on(bus)`."""
+    """Injected by `tenancy.on(billing)`."""
 
     def _catalog(self) -> TenantCatalog:
         """The catalog of the bus's `Tenancy`."""

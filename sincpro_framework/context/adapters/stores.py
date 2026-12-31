@@ -289,7 +289,7 @@ def in_memory_contexts() -> InMemoryContexts:
             logger.warning(
                 "what the context saves — drafts, pipeline runs, leases, caches, idempotency "
                 "records — is saved in this process's memory: save the context in a store "
-                "(store_context_in(...), bus.store_context_in(...)) to share it across restarts and "
+                "(store_context_in(...), bounded_context.store_context_in(...)) to share it across restarts and "
                 "replicas"
             )
         return _process

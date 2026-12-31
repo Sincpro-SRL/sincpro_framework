@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Table, Text, inspect
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations
 from sincpro_framework.data_layer.orm import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
@@ -53,9 +53,9 @@ def database(tmp_path: Path, engine_url: str) -> Database:
 
 
 def project(tmp_path: Path, database: Database, core: MetaData):
-    sales = ContextMigrations("sales", tmp_path / "sales")
+    sales = BoundedContextMigrations("sales", tmp_path / "sales")
     sales.store("main", AlembicEngine(core, database))
-    delivery = ContextMigrations("sales_delivery", tmp_path / "delivery")
+    delivery = BoundedContextMigrations("sales_delivery", tmp_path / "delivery")
     delivery.store("main", AlembicEngine(module_tables(), database))
     return Migrations([sales, delivery])
 

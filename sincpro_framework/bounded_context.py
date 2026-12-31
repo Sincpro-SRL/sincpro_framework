@@ -1,7 +1,7 @@
-"""`UseFramework`: one bounded context's bus — what a project registers its use cases on,
-wires its dependencies into, and calls.
+"""`BoundedContext`: one bounded context of a service — what a project registers its use cases
+on, wires its dependencies into, and calls.
 
-    billing = UseFramework[BillingDeps]("billing")
+    billing = BoundedContext[BillingDeps]("billing")
     billing.add_dependency("invoices", InvoiceRepository(session))
 
     @billing.feature(CommandIssueInvoice)
@@ -11,13 +11,15 @@ wires its dependencies into, and calls.
     with billing.context({"tenant_id": "acme"}):                  a scope for the block
         billing(CommandIssueInvoice(total=100), ResponseInvoice)
 
-**Registrations are stored, the bus is built from them.** Every registration is stored as a call
-that repeats it, so a registration after the build asks for a new *generation* — new buses,
-new handler instances — built on the next call; a request already running finishes on the
-generation it started on. `fresh()` replays them all on a new, unbuilt bus.
+**Registrations are stored, its bus is built from them.** The bus is what takes each DTO to the
+use case that answers it. Every registration is stored as a call that repeats it, so a
+registration after the build asks for a new *generation* — new buses, new handler instances —
+built on the next call; a request already running finishes on the generation it started on.
+`fresh()` replays them all on a new bounded context, not built.
 
-The other worlds a bus offers — context, interceptors, incomes, outcomes, interactions, error
-handlers, observability, hosting, cache and idempotency — are mixins, each in its own package.
+The other worlds it offers — the execution's context, interceptors, incomes, outcomes,
+interactions, error handlers, observability, hosting, cache and idempotency — are mixins, each
+in its own package.
 """
 
 import threading
@@ -56,7 +58,7 @@ from .observability import Observability
 from .observability.correlation import declare_metric_labels
 from .observability.errors.record_error import ErrorKind
 from .observability.mixins.bus_observability import BusObservabilityMixin
-from .remote_execution.entrypoint.hosted_context import HostedContextMixin
+from .remote_execution.entrypoint.hosted_bounded_context import HostedBoundedContextMixin
 from .sincpro_abstractions import TypeDTO, TypeDTOResponse
 
 if TYPE_CHECKING:
@@ -74,7 +76,7 @@ class _ReplacesNothing(Enum):
 REPLACES_NOTHING: Final = _ReplacesNothing.NOTHING
 
 
-class UseFramework(
+class BoundedContext(
     BusContextMixin,
     BusInterceptorsMixin,
     BusIncomesMixin,
@@ -82,35 +84,35 @@ class UseFramework(
     BusInteractionsMixin,
     BusErrorHandlersMixin,
     BusObservabilityMixin,
-    HostedContextMixin,
+    HostedBoundedContextMixin,
     BusStoreMixin,
     BusCachingMixin,
     Generic[TDeps],
 ):
-    """One bounded context's bus — where its use cases are registered, its dependencies
+    """One bounded context of a service — where its use cases are registered, its dependencies
     wired, and it is called.
 
-    Parameterize with the bounded context's ``DependencyContextType`` so registered
-    adapters are typed on ``framework.deps``::
+    Parameterize with its ``DependencyContextType`` so registered adapters are typed on
+    ``billing.deps``::
 
-        framework = UseFramework[DependencyContextType]("my-context")
-        framework.add_dependency("my_adapter", MyAdapter())
-        framework.deps.my_adapter  # MyAdapter, same name Features get as self.my_adapter
+        billing = BoundedContext[BillingDependencyContextType]("billing")
+        billing.add_dependency("invoices", InvoiceRepository(session))
+        billing.deps.invoices  # InvoiceRepository, same name Features get as self.invoices
 
     Each world it offers lives in its own component and is mixed in here: the context
     (`BusContextMixin`), interceptors (`BusInterceptorsMixin`), incomes (`BusIncomesMixin`),
     outcomes (`BusOutcomesMixin`), interactions (`BusInteractionsMixin`), error handlers
     (`BusErrorHandlersMixin`), traces (`BusObservabilityMixin`), where the context is hosted
-    (`HostedContextMixin`), where it saves what it saves (`BusStoreMixin`) and its cache and
-    idempotency (`BusCachingMixin`). What stays here is the bus itself: registering, building and
-    executing.
+    (`HostedBoundedContextMixin`), where it saves what it saves (`BusStoreMixin`) and its cache
+    and idempotency (`BusCachingMixin`). What stays here is what its bus is made of and answers:
+    registering, building and executing.
     """
 
     _name: str
 
     def __init__(
         self,
-        bundled_context_name: str = "sincpro_framework",
+        name: str = "sincpro_framework",
         log_after_execution: bool = True,
         log_app_services: bool = True,
         log_features: bool = True,
@@ -119,14 +121,14 @@ class UseFramework(
         metric_labels: Iterable[Any] = (),
         async_threads: int | None = None,
     ):
-        """A bus for the bounded context `bundled_context_name` — not built yet: the first
-        call, or `build_root_bus()`, builds it.
+        """The bounded context `name`, its bus not built yet: the first call, or
+        `build_root_bus()`, builds it.
 
-            UseFramework("billing", hide_in_logs=["TOKEN"], metric_labels=["company"])
-            UseFramework("sandbox", async_threads=8)
+            BoundedContext("billing", hide_in_logs=["TOKEN"], metric_labels=["company"])
+            BoundedContext("sandbox", async_threads=8)
 
-        Context: the name is the bounded context's identity everywhere — its logger, its
-        GlitchTip app, its node of the context, the prefix of its use cases' names.
+        Context: `name` is its identity everywhere — its logger, its GlitchTip app, its node of
+        the execution's context, the prefix of its use cases' names.
         - `log_after_execution=False` silences every execution log line; `log_app_services`
           and `log_features` silence one kind only.
         - `package` is the Poetry distribution named in the Sentry release and the OTel
@@ -137,20 +139,20 @@ class UseFramework(
           service, version and tenant every series carries — a key (`"company"`) or a field
           reference (`field_path(BillingContext).company`). Declared here, before the build,
           because a backend fixes a series' labels when it creates it.
-        - `async_threads` gives the bus threads of its own for the calls its async doors hand
-          over — REST, JSON-RPC, MCP, a queue, `get_async_bus()` —, so a slow context waits on
+        - `async_threads` gives it threads of its own for the calls its async doors hand over —
+          REST, JSON-RPC, MCP, a queue, `get_async_bus()` —, so a slow bounded context waits on
           its own threads and never on the others'. Unset, it shares the process's
           (`SINCPRO_FRAMEWORK_ASYNC_THREADS`, `docs/core/async.md`). Fewer than one
           thread can run nothing: refused with `ProgrammingError`.
 
-        1. The settings stored as given, so `fresh()` builds a bus with the same ones.
+        1. The settings stored as given, so `fresh()` makes another with the same ones.
         2. Logger, observability, context, incomes and outcomes, each component's own state.
         3. The container the buses and handlers come from, the dependency registry, error
            handlers and interceptors.
-        Final: an unbuilt bus, its hosting read from the context map.
+        Final: a bounded context whose bus is not built, its hosting read from the context map.
         """
         self._settings = (
-            bundled_context_name,
+            name,
             log_after_execution,
             log_app_services,
             log_features,
@@ -161,18 +163,16 @@ class UseFramework(
         )
         if async_threads is not None and async_threads < 1:
             raise exceptions.ProgrammingError(
-                f"UseFramework({bundled_context_name!r}, async_threads={async_threads}): a bus "
-                "with fewer than one thread runs nothing — leave it unset to share the "
-                "process's async threads"
+                f"BoundedContext({name!r}, async_threads={async_threads}): with fewer than one "
+                "thread nothing runs — leave it unset to share the process's async threads"
             )
         self.async_threads: int | None = async_threads
-        """How many of its own async threads this bus has; `None` when it shares the
-        process's."""
-        self._name: str = bundled_context_name
-        """The bounded context's name: defined here, once. Everything else — its logger, its
-        signals, its node of the context, the identity of its use cases — reads it through `name`."""
-        self._registrations: list[Callable[[UseFramework], Any]] = []
-        """Every registration, in order, as a call that repeats it on another bus — `fresh`."""
+        """How many async threads of its own it has; `None` when it shares the process's."""
+        self._name: str = name
+        """Defined here, once. Everything else — its logger, its signals, its node of the
+        execution's context, the identity of its use cases — reads it through `name`."""
+        self._registrations: list[Callable[[BoundedContext], Any]] = []
+        """Every registration, in order, as a call that repeats it on another one — `fresh`."""
 
         # Logger
         self._logger: LoggerProxy | None = None
@@ -220,7 +220,7 @@ class UseFramework(
         self._extending: bool = False
         """While an extension runs: what it registers asks for one generation, all together."""
 
-        self._init_hosting(bundled_context_name)
+        self._init_hosting(name)
 
     @property
     def name(self) -> str:
@@ -241,7 +241,9 @@ class UseFramework(
             self._logger = create_logger(self.name)
         return self._logger
 
-    def _registered(self, replay: Callable[["UseFramework[TDeps]"], Any], what: str) -> None:
+    def _registered(
+        self, replay: Callable[["BoundedContext[TDeps]"], Any], what: str
+    ) -> None:
         """Store `replay` to repeat this registration on a generation `fresh()` makes; and when the
         bus is already built, ask for a new generation — the next execution builds it.
 
@@ -278,7 +280,7 @@ class UseFramework(
             with self._build_lock:
                 answer = register(handler)
                 self._registered(
-                    lambda bus: bus.feature(dto, replaces)(handler),
+                    lambda bounded_context: bounded_context.feature(dto, replaces)(handler),
                     f"Feature {handler.__name__}",
                 )
             return answer
@@ -308,7 +310,9 @@ class UseFramework(
             with self._build_lock:
                 answer = register(handler)
                 self._registered(
-                    lambda bus: bus.app_service(dto, replaces)(handler),
+                    lambda bounded_context: bounded_context.app_service(dto, replaces)(
+                        handler
+                    ),
                     f"ApplicationService {handler.__name__}",
                 )
             return answer
@@ -346,16 +350,16 @@ class UseFramework(
         read without building the bus, so a check made at startup changes nothing."""
         return {**self.feature_handlers(), **self.app_service_handlers()}
 
-    def extend(self, extension: Callable[["UseFramework[TDeps]"], None]) -> None:
-        """Wire a component into this bus and into every generation `fresh()` makes of it —
-        `extension(bus)` registers its interceptors, dependencies or handlers.
+    def extend(self, extension: Callable[["BoundedContext[TDeps]"], None]) -> None:
+        """Wire a component into this bounded context and into every generation `fresh()` makes of
+        it — `extension(bounded_context)` registers its interceptors, dependencies or handlers.
 
             billing.extend(access_control.attach)
 
         Context: what `extension` registers is not stored one by one; the extension is, so a
-        `fresh()` bus runs it again against itself, and a component bound to the bus it was
-        wired into — an interceptor that reads its bus — is bound to that one. After the bus was
-        built, the extension answers from the next execution, whole: it runs under the build
+        `fresh()` one runs it again against itself, and a component bound to the bounded context
+        it was wired into — an interceptor that reads it — is bound to that one. After the bus
+        was built, the extension answers from the next execution, whole: it runs under the build
         lock, so no execution builds a generation with half of it.
         """
         with self._build_lock:
@@ -367,14 +371,14 @@ class UseFramework(
                 self._extending = outer
                 del self._registrations[registered_before:]
             self._registered(
-                lambda bus: bus.extend(extension),
+                lambda bounded_context: bounded_context.extend(extension),
                 f"extension {getattr(extension, '__qualname__', extension)}",
             )
 
-    def fresh(self) -> "UseFramework[TDeps]":
-        """A new bus of this context, not built: the same settings and observability, and every
-        Feature, ApplicationService, dependency, interceptor and error handler registered on this
-        one, again, in the order they were — what a new generation of the bus starts from.
+    def fresh(self) -> "BoundedContext[TDeps]":
+        """This bounded context again, its bus not built: the same settings and observability, and
+        every Feature, ApplicationService, dependency, interceptor and error handler registered on
+        this one, in the order they were — what a new generation of the bus starts from.
 
             generation = billing.fresh()
             generation.feature(CommandQuote)(Quote)      # this one only
@@ -383,7 +387,7 @@ class UseFramework(
         Context: dependencies are the same objects, not copies — a connection is not opened
         twice. Observability is shared, so every generation reports as this bus does.
         """
-        fresh: UseFramework[TDeps] = UseFramework(*self._settings)
+        fresh: BoundedContext[TDeps] = BoundedContext(*self._settings)
         fresh._share_observability(self.observability)
         for registration in self._registrations:
             registration(fresh)
@@ -525,7 +529,7 @@ class UseFramework(
 
     def add_dependency(self, name: str, dep: Any, replaces: Any = REPLACES_NOTHING) -> None:
         """Register `dep` under `name`: every Feature and ApplicationService reads it as
-        `self.<name>`, and the bounded context's root as `bus.deps.<name>`.
+        `self.<name>`, and the bounded context's root as `billing.deps.<name>`.
 
             billing.add_dependency("cache", RedisCache(...), replaces=memory_cache)
             billing.add_dependency("language_model", FakeModel(), replaces=None)   # None was there
@@ -562,7 +566,8 @@ class UseFramework(
                 )
             self.dynamic_dep_registry[name] = dep
             self._registered(
-                lambda bus: bus.add_dependency(name, dep, replaces), f"dependency {name}"
+                lambda bounded_context: bounded_context.add_dependency(name, dep, replaces),
+                f"dependency {name}",
             )
 
     def configure_active_record_model(
@@ -588,7 +593,7 @@ class UseFramework(
         Inside a Feature / ApplicationService still use ``self.<name>``.
         Use this from the bounded-context root (SDK caller, test, entrypoint)::
 
-            adapter = framework.deps.my_adapter
+            invoices = billing.deps.invoices
         """
         return cast(TDeps, self._deps_locator)
 
@@ -610,14 +615,14 @@ class UseFramework(
         name alone — rebuilt from its JSON values (`message.rebuilt`).
 
         What a consumer has once a message arrives off the wire — another service, Kafka,
-        RabbitMQ, this framework's own `BackgroundQueue` — ready to hand to ``bus(...)``.
+        RabbitMQ, this framework's own `BackgroundQueue` — ready to hand to ``billing(...)``.
 
             billing.map_to_dto_or_event("billing.CommandIssueInvoice", '{"total": 10}')
             ->  CommandIssueInvoice(total=10)
             billing.map_to_dto_or_event("CommandIssueInvoice", {"total": 10})   ->  the same
             billing.map_to_dto_or_event("CommandNope", {})    ->  UnknownDTOToExecute
 
-        The full identity is tried first, then `<bus>.<name>`.
+        The full identity is tried first, then `<bounded context>.<name>`.
         """
         registry = self.dto_registry
         dto_type = registry.get(name) or registry.get(f"{self.name}.{name}")
@@ -632,8 +637,8 @@ class UseFramework(
 
             billing.execution_ids(lambda: str(ulid.new()))
 
-        Context: an id given from outside — `bus.context({"execution_id": …})`, a header — still
-        wins for a root execution; the generator only mints the ones nobody gave.
+        Context: an id given from outside — `billing.context({"execution_id": …})`, a header —
+        still wins for a root execution; the generator only mints the ones nobody gave.
         """
         if not callable(generator):
             raise TypeError(
@@ -642,7 +647,7 @@ class UseFramework(
         with self._build_lock:
             self._execution_ids = generator
             self._registered(
-                lambda bus: bus.execution_ids(generator),
+                lambda bounded_context: bounded_context.execution_ids(generator),
                 f"execution id generator {getattr(generator, '__qualname__', generator)}",
             )
 

@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import BoundedContext, Feature
 from sincpro_framework.ddd import Condition, Operator
 from sincpro_framework.entrypoints import (
     architecture_markdown,
@@ -153,7 +153,7 @@ def test_the_composition_has_a_row_per_context_and_every_edge(monkeypatch):
     }
     assert view["events"]["total"] == 2
     assert "billing.QueryUnpaidInvoices" in view["use_cases"]["untagged_use_cases"]
-    with pytest.raises(ProgrammingError, match="no context 'shipping'"):
+    with pytest.raises(ProgrammingError, match="no bounded context 'shipping'"):
         architecture_view(architecture_of([billing, payments]), "shipping")
 
 
@@ -229,7 +229,7 @@ def test_the_command_line_prints_the_view_as_json_or_markdown_or_writes_it(
     target = "tests.entrypoints.test_architecture:COMPOSED"
     architecture = architecture_of([billing, payments])
 
-    assert main(["architecture", target, "--view", "--context", "billing"]) == 0
+    assert main(["architecture", target, "--view", "--bounded-context", "billing"]) == 0
     assert json.loads(capsys.readouterr().out) == architecture_views(architecture, "billing")
     assert main(["architecture", target, "--view", "--format", "markdown"]) == 0
     printed = capsys.readouterr().out
@@ -237,7 +237,7 @@ def test_the_command_line_prints_the_view_as_json_or_markdown_or_writes_it(
     assert main(["architecture", target, "--view", "--out", str(tmp_path)]) == 0
     assert capsys.readouterr().out.strip() == architecture["version"]
     assert (tmp_path / "index.md").exists()
-    assert main(["architecture", target, "--context", "payments"]) == 0
+    assert main(["architecture", target, "--bounded-context", "payments"]) == 0
     assert list(json.loads(capsys.readouterr().out)["contexts"]) == ["payments"]
 
 
@@ -280,17 +280,17 @@ def test_each_operation_says_who_may_call_it_what_it_reads_and_where_it_is(monke
 
 
 def test_a_context_named_index_or_unfit_for_a_file_is_refused_before_writing(tmp_path):
-    index = UseFramework("index", log_after_execution=False)
-    nested = UseFramework("sales/retail", log_after_execution=False)
+    index = BoundedContext("index", log_after_execution=False)
+    nested = BoundedContext("sales/retail", log_after_execution=False)
     twins = [
-        UseFramework("Sales", log_after_execution=False),
-        UseFramework("sales", log_after_execution=False),
+        BoundedContext("Sales", log_after_execution=False),
+        BoundedContext("sales", log_after_execution=False),
     ]
 
     views = architecture_views(architecture_of([index]))
     assert views["composition"]["level"] == "composition"
     assert views["contexts"]["index"]["context"] == "index"
-    device = UseFramework("nul", log_after_execution=False)
+    device = BoundedContext("nul", log_after_execution=False)
     for buses, said in (
         ([index], "share one file"),
         ([nested], "no page can be named"),
@@ -313,7 +313,7 @@ def test_exporting_one_context_writes_its_page_and_the_composition_s(monkeypatch
         "payments.json",
         "payments.md",
     ]
-    with pytest.raises(ProgrammingError, match="no context 'shipping'"):
+    with pytest.raises(ProgrammingError, match="no bounded context 'shipping'"):
         export_architecture_view([billing, payments], tmp_path / "none", "shipping")
 
 

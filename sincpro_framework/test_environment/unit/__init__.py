@@ -37,7 +37,7 @@ from .contracts.computed_fields import ComputedFieldsContract
 from .contracts.exchange_rates import ExchangeRatesContract
 from .contracts.extension import ExtensionContract
 from .contracts.grant_store import GrantStoreContract
-from .contracts.hosted_context import HostedContextContract
+from .contracts.hosted_bounded_context import HostedBoundedContextContract
 from .contracts.idempotency_records import IdempotencyRecordsContract
 from .contracts.key_value_store import KeyValueStoreContract
 from .contracts.notice_channel import NoticeChannelContract
@@ -70,7 +70,7 @@ __all__ = [
     "ExchangeRatesContract",
     "ExtensionContract",
     "GrantStoreContract",
-    "HostedContextContract",
+    "HostedBoundedContextContract",
     "MembershipsContract",
     "TenantCatalogContract",
     "TenantIsolationContract",

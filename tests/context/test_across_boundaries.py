@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import Execution
 from sincpro_framework.context.adapters.propagation import CONTEXT_HEADER, read, written
 from sincpro_framework.context.domain.keys import ContextKey
@@ -33,7 +33,7 @@ class OrderShipped(DomainEvent):
 
 def _inside_an_execution(work: Any) -> tuple[Any, Execution]:
     """What `work()` answered inside one execution of a bus, and that execution."""
-    bus = UseFramework("identity-boundaries", log_after_execution=False)
+    bus = BoundedContext("identity-boundaries", log_after_execution=False)
     answered: list[tuple[Any, Execution]] = []
 
     @bus.feature(CommandLocal)
@@ -102,7 +102,7 @@ def test_grpc_reads_and_writes_the_identity_as_metadata():
 
 def test_a_remote_context_is_handed_the_callers_context_and_chain(monkeypatch):
     from sincpro_framework.remote_execution.domain.payload import Payload
-    from sincpro_framework.remote_execution.entrypoint import hosted_context
+    from sincpro_framework.remote_execution.entrypoint import hosted_bounded_context
 
     sent: dict[str, Any] = {}
 
@@ -111,8 +111,10 @@ def test_a_remote_context_is_handed_the_callers_context_and_chain(monkeypatch):
             sent.update(request)
             return Payload(type="")
 
-    monkeypatch.setattr(hosted_context, "transport_for", lambda hosted_at: Transport())
-    billing = UseFramework("identity-billing-remote", log_after_execution=False)
+    monkeypatch.setattr(
+        hosted_bounded_context, "transport_for", lambda hosted_at: Transport()
+    )
+    billing = BoundedContext("identity-billing-remote", log_after_execution=False)
 
     @billing.feature(CommandRemote)
     class Remote(Feature):

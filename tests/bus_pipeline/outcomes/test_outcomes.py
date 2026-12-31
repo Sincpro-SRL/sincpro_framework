@@ -8,9 +8,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.bus_pipeline.listeners import to_publisher
@@ -46,8 +46,8 @@ def nobody_listens_after():
     completion_listeners.clear()
 
 
-def _billing(name: str, executions: list[Any] | None = None) -> UseFramework:
-    billing = UseFramework(name, log_after_execution=False)
+def _billing(name: str, executions: list[Any] | None = None) -> BoundedContext:
+    billing = BoundedContext(name, log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
     class IssueInvoice(Feature):
@@ -90,7 +90,7 @@ def test_a_failure_says_the_kind_every_wire_answers_and_how_long_to_wait():
         failure_kind = exceptions.FailureKind.UNAVAILABLE
 
     heard: list[ExecutionFailed] = []
-    siat = UseFramework("failures-classified", log_after_execution=False)
+    siat = BoundedContext("failures-classified", log_after_execution=False)
     siat.on_failure(heard.append)
 
     @siat.feature(CommandIssueInvoice)
@@ -135,7 +135,7 @@ def test_a_handler_that_only_logs_and_raises_lets_it_go_out():
 
 def test_a_failure_caught_inside_never_escaped():
     heard: list[ExecutionFailed] = []
-    sales = UseFramework("failures-caught", log_after_execution=False)
+    sales = BoundedContext("failures-caught", log_after_execution=False)
     sales.on_failure(heard.append)
 
     @sales.feature(CommandIssueInvoice)
@@ -159,7 +159,7 @@ def test_a_failure_caught_inside_never_escaped():
 def test_a_nested_failure_goes_out_once_naming_where_it_happened_and_where_it_left():
     heard: list[ExecutionFailed] = []
     billing = _billing("failures-inner")
-    sales = UseFramework("failures-outer", log_after_execution=False)
+    sales = BoundedContext("failures-outer", log_after_execution=False)
     sales.add_dependency("billing", billing)
     failure_listeners.subscribe(heard.append)
     billing.on_failure(heard.append)  # the same listener twice: heard once
@@ -213,7 +213,7 @@ def test_a_listener_that_raises_never_replaces_the_failure():
 
 def test_failures_published_to_another_bus_are_heard_as_any_event():
     incidents: list[ExecutionFailed] = []
-    ops = UseFramework("failures-ops", log_after_execution=False)
+    ops = BoundedContext("failures-ops", log_after_execution=False)
 
     @ops.feature(ExecutionFailed)
     class OpenIncident(Feature):
@@ -251,8 +251,8 @@ class CommandReserveStock(DataTransferObject):
     order_id: str = "O-1"
 
 
-def _warehouse(name: str) -> UseFramework:
-    warehouse = UseFramework(name, log_after_execution=False)
+def _warehouse(name: str) -> BoundedContext:
+    warehouse = BoundedContext(name, log_after_execution=False)
 
     @warehouse.feature(CommandReserveStock)
     class ReserveStock(Feature):
@@ -346,7 +346,7 @@ def test_the_process_hears_every_bus_and_a_broken_listener_changes_nothing():
 
 def test_completions_handed_to_a_bus_never_announce_their_own_hearing():
     trail: list[str] = []
-    audit = UseFramework("completions-audit", log_after_execution=False)
+    audit = BoundedContext("completions-audit", log_after_execution=False)
 
     @audit.feature(ExecutionCompleted)
     class KeepTrail(Feature):
@@ -370,7 +370,7 @@ def test_a_bus_nobody_listens_to_answers_as_always():
 
 def test_a_failure_says_what_the_flow_carried_where_it_failed_and_not_where_it_was_received():
     heard: list[ExecutionFailed] = []
-    shop = UseFramework("failures-site", log_after_execution=False)
+    shop = BoundedContext("failures-site", log_after_execution=False)
 
     @shop.feature(CommandIssueInvoice)
     class IssueInvoice(Feature):

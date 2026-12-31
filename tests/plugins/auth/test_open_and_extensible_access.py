@@ -7,7 +7,7 @@ handler asks the same things of `self.auth`."""
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.plugins.auth import (
     OPEN,
     AccessCall,
@@ -59,11 +59,11 @@ BEA = Identity.user(
 SUSPENDED = {"pe"}
 
 
-def billing() -> tuple[UseFramework, AccessControl[BillingPermission]]:
+def billing() -> tuple[BoundedContext, AccessControl[BillingPermission]]:
     """A billing context: health open, an invoice read by its owner, an approval for managers,
     a review asking `self.auth` by hand — and an interceptor refusing suspended tenants."""
     auth = AccessControl[BillingPermission]()
-    bus = UseFramework("open-billing", log_after_execution=False)
+    bus = BoundedContext("open-billing", log_after_execution=False)
     own_invoice = auth.rule(
         "its own invoice", lambda call: call.dto.owner == call.identity.subject
     )
@@ -105,7 +105,7 @@ def billing() -> tuple[UseFramework, AccessControl[BillingPermission]]:
 
 
 def run(
-    bus: UseFramework, dto, identity: Identity | None = None, tenant: str = "bo"
+    bus: BoundedContext, dto, identity: Identity | None = None, tenant: str = "bo"
 ) -> Answer:
     """`dto` run on `bus` as `identity` — nobody when none — in `tenant`; what it answered."""
     with bus.context({"tenant_id": tenant}), security.as_identity(
@@ -176,7 +176,7 @@ def test_every_call_intercepts_open_and_declared_use_cases_alike() -> None:
 
 def test_a_check_may_answer_with_a_refusal_of_its_own() -> None:
     auth = AccessControl[BillingPermission]()
-    bus = UseFramework("step-billing", log_after_execution=False)
+    bus = BoundedContext("step-billing", log_after_execution=False)
 
     def recent(call: AccessCall) -> bool:
         raise Unauthenticated("sign in again", step_up="mfa")
@@ -225,7 +225,7 @@ def test_every_call_takes_a_name_and_answers_the_check_as_given() -> None:
 
 def test_any_of_mixes_a_rule_and_a_role_its_owner_or_an_admin() -> None:
     auth = AccessControl[BillingPermission]()
-    bus = UseFramework("owner-or-admin", log_after_execution=False)
+    bus = BoundedContext("owner-or-admin", log_after_execution=False)
     owner_or_admin = auth.any_of(
         auth.rule("its owner", lambda call: call.dto.owner == call.identity.subject),
         auth.role("billing.admin"),
@@ -257,7 +257,7 @@ def test_a_rule_asked_with_no_command_is_refused_never_a_crash() -> None:
 
 def test_every_call_is_raised_even_where_the_declaration_says_skip() -> None:
     auth = AccessControl[BillingPermission]()
-    bus = UseFramework("skip-billing", log_after_execution=False)
+    bus = BoundedContext("skip-billing", log_after_execution=False)
     auth.every_call(lambda call: call.context.get("tenant_id") != "pe", name="tenant_active")
 
     @bus.feature(QueryHealth)
@@ -311,7 +311,7 @@ def test_a_rule_named_open_is_made_with_a_warning_and_a_test_copy_never_adds_che
 
 def test_by_field_hands_the_command_to_the_rule_it_chooses() -> None:
     auth = AccessControl[BillingPermission]()
-    bus = UseFramework("by-field-rule", log_after_execution=False)
+    bus = BoundedContext("by-field-rule", log_after_execution=False)
     own_invoice = auth.rule(
         "its own invoice", lambda call: call.dto.owner == call.identity.subject
     )
@@ -356,7 +356,7 @@ def test_access_control_turned_off_positionally_says_so() -> None:
 
 def test_any_of_grants_at_the_first_member_that_holds_and_asks_none_after() -> None:
     auth = AccessControl[BillingPermission]()
-    bus = UseFramework("first-holds", log_after_execution=False)
+    bus = BoundedContext("first-holds", log_after_execution=False)
 
     def owner(call: AccessCall) -> bool:
         return call.resource.owner == call.identity.subject  # no resource in the guard

@@ -1,7 +1,7 @@
-"""`UseFramework.fresh()`: a new bus of the same context, not built, with everything registered on
+"""`BoundedContext.fresh()`: a new bus of the same context, not built, with everything registered on
 this one — what a new generation of the bus starts from."""
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 
 
 class CommandPrice(DataTransferObject):
@@ -29,8 +29,8 @@ class ExpectedError(Exception):
     pass
 
 
-def _shop() -> tuple[UseFramework, list[str]]:
-    shop = UseFramework("shop", log_after_execution=False, hide_in_logs=["TOKEN"])
+def _shop() -> tuple[BoundedContext, list[str]]:
+    shop = BoundedContext("shop", log_after_execution=False, hide_in_logs=["TOKEN"])
     shop.add_dependency("prices", Prices())
     seen: list[str] = []
 

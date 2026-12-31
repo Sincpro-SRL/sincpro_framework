@@ -1,7 +1,7 @@
 """The two doors to observability.
 
-``Observability`` — one per ``UseFramework``. It knows who the bus is, brings the
-backends up, and is the only object ``bus.py`` and ``use_bus.py`` talk to, so the
+``Observability`` — one per ``BoundedContext``. It knows who the bus is, brings the
+backends up, and is the only object ``bus.py`` and ``bounded_context.py`` talk to, so the
 rest of the framework never imports opentelemetry, sentry_sdk, or anything under
 ``observability.errors`` / ``observability.tracing``.
 
@@ -83,10 +83,13 @@ IgnoredExceptions = tuple[type[Exception], ...]
 class Observability:
     """Who this bus is, which backends came up, and how it reports what happens."""
 
-    def __init__(self, bus: str = "", package: str = "", version: str = "") -> None:
-        """Store who the bus is — `bus`, its `package` and `version` — without resolving it.
+    def __init__(
+        self, bounded_context: str = "", package: str = "", version: str = ""
+    ) -> None:
+        """Store who it reports for — `bounded_context`, its `package` and `version` — without
+        resolving it.
 
-            Observability("billing", "billing_sdk").bus_name   ->  "billing"
+            Observability("billing", "billing_sdk").bounded_context   ->  "billing"
             Observability("billing").status.otel.reason         ->  "not_built"
             Observability().logger                              ->  logger "sincpro_framework"
 
@@ -94,7 +97,7 @@ class Observability:
         bus is read here, while it is still on the stack. Nothing is reported or ignored yet
         and the logger is the bus's own until `start` hands another one.
         """
-        self._bus = bus
+        self._bounded_context = bounded_context
         self._package = package
         self._version = version
         # Read here, not on first use: at this point the stack still holds the
@@ -104,19 +107,19 @@ class Observability:
         self.status: ObservabilityStatus = ObservabilityStatus()
         self.ignored_errors: IgnoredExceptions = ()
         self.reported_errors: IgnoredExceptions = ()
-        self.logger: LoggerProxy = create_logger(bus or "sincpro_framework")
+        self.logger: LoggerProxy = create_logger(bounded_context or "sincpro_framework")
 
     @property
-    def bus_name(self) -> str:
-        """The bounded context this bus is — what its executions name as theirs."""
-        return self._bus
+    def bounded_context(self) -> str:
+        """The name of the bounded context it belongs to — what its executions name as theirs."""
+        return self._bounded_context
 
     @property
     def identity(self) -> ObservabilityIdentity:
         """Resolved once, on first use — the distribution lookup behind it is not free."""
         if self._identity is None:
             self._identity = resolve_identity(
-                self._bus, self._package, self._version, self._module_name
+                self._bounded_context, self._package, self._version, self._module_name
             )
         return self._identity
 
@@ -233,7 +236,7 @@ class Observability:
             span_execution(
                 dto_name,
                 layer,
-                self.identity.bus,
+                self.identity.bounded_context,
                 self.logger,
                 {OUTCOME: OK, FAULT: "false"},
                 use_case,
@@ -256,7 +259,7 @@ class Observability:
     def measure(self, dto: object, handler: object, layer: str) -> ContextManager[Any]:
         """The metrics of one DTO execution: its duration by outcome, and what its use case
         declares — `answered(response)` and `failed(error)` on what it yields."""
-        return metrics.measured(self._bus, dto, handler, layer, who=self)
+        return metrics.measured(self._bounded_context, dto, handler, layer, who=self)
 
     def judged(self, error: BaseException) -> dict[str, str]:
         """`sincpro.outcome` — the failure's kind — and `sincpro.fault`, as the metrics carry
@@ -312,7 +315,7 @@ class Observability:
             fields = {
                 "dto": repr(dto),
                 "error_type": type(error).__name__,
-                "sincpro_use_case": registered_name(type(dto), self._bus),
+                "sincpro_use_case": registered_name(type(dto), self._bounded_context),
                 "sincpro_outcome": self.judged(error)[OUTCOME],
                 "sincpro_fault": self.judged(error)[FAULT],
             }
@@ -363,7 +366,12 @@ class Observability:
         span_attributes(span, judged)
         self.describe(span, handler, None)
         recorded = failure.remember(
-            error, dto, self._bus, handler, layer, trace_ids=current_otel_context()
+            error,
+            dto,
+            self._bounded_context,
+            handler,
+            layer,
+            trace_ids=current_otel_context(),
         )
         if recorded is None:
             return
@@ -376,7 +384,7 @@ class Observability:
             ignored_exceptions=self.ignored_errors,
             details={**self.logger.logger_fields, **recorded.fields()},
             outcome=judged[OUTCOME],
-            use_case=registered_name(type(dto), self._bus),
+            use_case=registered_name(type(dto), self._bounded_context),
             reported_exceptions=self.reported_errors,
         )
 
@@ -419,7 +427,7 @@ class Observability:
 
     def trace_context(
         self,
-        framework: Any,
+        bounded_context: Any,
         trace_id: str | None = None,
         span_id: str | None = None,
         carrier: Any | None = None,
@@ -427,7 +435,7 @@ class Observability:
     ) -> FrameworkSpanContext:
         """The ``with_trace()`` / ``with_parent_trace()`` block for this bus."""
         return FrameworkSpanContext(
-            framework,
+            bounded_context,
             self.identity,
             trace_id=trace_id,
             span_id=span_id,
@@ -448,7 +456,7 @@ class ProcessObservability:
 
             process.identity   ->  ObservabilityIdentity(
                                    artifact="registry.example.com/team/sincpro-odoo:18.5.0",
-                                   version="", bus="")
+                                   version="", bounded_context="")
 
         Nothing announced: resolved from the caller's module, its bus emptied.
         """
@@ -456,7 +464,7 @@ class ProcessObservability:
         if announced is not None:
             return announced
         resolved = resolve_identity("", module_name=caller_module())
-        return resolved.model_copy(update={"bus": ""})
+        return resolved.model_copy(update={"bounded_context": ""})
 
     @property
     def status(self) -> ComponentStatus:

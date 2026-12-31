@@ -1,11 +1,11 @@
-"""Where a bounded context is hosted: an address, typed, and the context map that names one per
-context.
+"""Where a bounded context is hosted: an address, typed, and the context map that names one for
+each.
 
-    # the conf file                                     # or the environment, which wins per context
+    # the conf file                                     # or the environment, which wins
     context_map:                                        SINCPRO_CONTEXT_MAP="billing=grpc://b:50051?timeout=5"
-      - context: billing
+      - bounded_context: billing
         at: grpc://billing-service:50051?timeout=5
-      - context: catalog
+      - bounded_context: catalog
         at: http://catalog-service:8000
 
     HostedAt.parse("grpc://billing-service:50051?timeout=5")
@@ -32,7 +32,8 @@ logger: logging.Logger = logging.getLogger("sincpro_framework")
 DEFAULT_TIMEOUT = 30.0
 """Seconds a call may take when the address does not say."""
 DEFAULT_CIRCUIT_BREAKER_FAILURES = 5
-"""Calls in a row that did not reach the context before a circuit breaker that is on opens."""
+"""Calls in a row that did not reach the bounded context before a circuit breaker that is on
+opens."""
 DEFAULT_CIRCUIT_BREAKER_OPEN_FOR = 30.0
 """Seconds an open circuit fails calls at once before it lets one try."""
 
@@ -49,7 +50,8 @@ SWITCHES = {"on": True, "true": True, "1": True, "off": False, "false": False, "
 
 
 class Scheme(StrEnum):
-    """How a context is reached — the scheme of its address: grpc, grpcs, http or https."""
+    """How a bounded context is reached — the scheme of its address: grpc, grpcs, http or
+    https."""
 
     GRPC = "grpc"
     GRPCS = "grpcs"
@@ -85,9 +87,10 @@ class HostedAt:
     address: str
     timeout: float = DEFAULT_TIMEOUT
     circuit_breaker: bool = False
-    """Stop calling the context while it does not answer (`?circuit_breaker=on`): off unless said."""
+    """Stop calling the bounded context while it does not answer (`?circuit_breaker=on`): off
+    unless said."""
     circuit_breaker_failures: int = DEFAULT_CIRCUIT_BREAKER_FAILURES
-    """Calls in a row that did not reach the context before the calls fail at once."""
+    """Calls in a row that did not reach the bounded context before the calls fail at once."""
     circuit_breaker_open_for: float = DEFAULT_CIRCUIT_BREAKER_OPEN_FOR
     """Seconds the calls fail at once before one is let through to try."""
 
@@ -103,7 +106,7 @@ class HostedAt:
             object.__setattr__(self, "scheme", Scheme(self.scheme))
         except ValueError:
             raise exceptions.InvalidAddress(
-                f"{self.scheme!r} is not a scheme a context is reached by — grpc, grpcs, http "
+                f"{self.scheme!r} is not a scheme a bounded context is reached by — grpc, grpcs, http "
                 "or https"
             ) from None
         host, separator, port = self.address.rpartition(":")
@@ -169,12 +172,13 @@ class HostedAt:
             raise exceptions.InvalidAddress(f"{written!r}: {error} — {WRITE}") from None
         if parts.scheme not in tuple(Scheme):
             raise exceptions.InvalidAddress(
-                f"{written!r}: {parts.scheme or 'no scheme'!r} is not a scheme a context is "
+                f"{written!r}: {parts.scheme or 'no scheme'!r} is not a scheme a bounded context is "
                 f"reached by — {WRITE}"
             )
         if parts.path not in ("", "/"):
             raise exceptions.InvalidAddress(
-                f"{written!r}: a path ({parts.path}) is not part of a context's address — {WRITE}"
+                f"{written!r}: a path ({parts.path}) is not part of a bounded context's address — "
+                f"{WRITE}"
             )
         options = parse_qs(parts.query)
         unknown = sorted(set(options) - set(OPTIONS))
@@ -232,21 +236,21 @@ class HostedAt:
 
     @classmethod
     def parse_all(cls, written: str) -> dict[str, "HostedAt"]:
-        """The address of each context an environment string names.
+        """The address of each bounded context an environment string names.
 
             HostedAt.parse_all("billing=grpc://b:1?timeout=5, catalog=http://c:2")
             →  {"billing": HostedAt(Scheme.GRPC, "b:1", 5.0),
                 "catalog": HostedAt(Scheme.HTTP, "c:2", 30.0)}
 
-        1. Each `<context>=<address>`, split by commas; blanks skipped.
-        2. Final: refused — naming the entry — what names no context or no valid address.
+        1. Each `<bounded_context>=<address>`, split by commas; blanks skipped.
+        2. Final: refused — naming the entry — what names no bounded context or no valid address.
         """
         hosted: dict[str, HostedAt] = {}
         for entry in filter(None, (one.strip() for one in written.split(","))):
             context, separator, address = entry.partition("=")
             if not separator or not context.strip():
                 raise exceptions.InvalidAddress(
-                    f"{entry!r} is not <context>=<address> — write billing=grpc://<host>:<port>"
+                    f"{entry!r} is not <bounded_context>=<address> — write billing=grpc://<host>:<port>"
                 )
             try:
                 hosted[context.strip()] = cls.parse(address)

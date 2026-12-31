@@ -5,8 +5,9 @@ spawned, which builds its own subscriber because a bus does not cross a process.
 
 The event crosses as it does over a broker: its JSON and its `Envelope` — the trace, the chain and
 the context of whoever published it —, so a listener there knows the tenant and the user it works for.
-When both processes share the context through one store (`bus.store_context_in(...)`, on Redis or a
-database), the listener reads the publisher's context itself, what is written on it later included.
+When both processes share the context through one store (`billing.store_context_in(...)`, on
+Redis or a database), the listener reads the publisher's context itself, what is written on it
+later included.
 
 **Not durable.** What is in the queue when the process dies is gone. A fact that must survive a
 crash is stored by the repository in the transaction of the change — its event table says whether

@@ -15,7 +15,7 @@ from pathlib import Path
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations
 from sincpro_framework.data_layer.orm import Database, template_table
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
@@ -49,7 +49,7 @@ class ShopRelease:
         self.version = release
         self.folders = DesktopFolders(data=data)
         self.database = Database(f"sqlite:///{self.folders.database('main.sqlite3')}")
-        shop = ContextMigrations("shop", folder / release)
+        shop = BoundedContextMigrations("shop", folder / release)
         shop.store("main", AlembicEngine(tables.metadata, self.database))
         self.migrations = Migrations([shop])
 

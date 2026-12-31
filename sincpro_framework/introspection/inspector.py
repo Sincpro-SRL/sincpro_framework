@@ -1,4 +1,4 @@
-"""Read a built UseFramework instance's registries and describe them.
+"""Read a built bounded context's registries and describe them.
 
 Single place that knows the bus's internal shape (feature_bus.feature_registry,
 app_service_bus.app_service_registry, dto_registry) and how to describe a
@@ -13,6 +13,7 @@ import inspect
 from collections.abc import Mapping
 from typing import Any, get_args, get_origin, get_type_hints
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.bus import FrameworkBus
 from sincpro_framework.bus_pipeline.interceptors.interceptor import InterceptorCall
 from sincpro_framework.common.naming import qualified_name
@@ -24,7 +25,6 @@ from sincpro_framework.sincpro_abstractions import (
     DataTransferObject,
     Feature,
 )
-from sincpro_framework.use_bus import UseFramework
 
 NOT_BUILT = "Framework must be built before introspection"
 
@@ -83,7 +83,7 @@ class DtoMetadata(DataTransferObject):
     description: str | None
 
 
-def built_bus(framework_instance: UseFramework) -> FrameworkBus:
+def built_bus(bounded_context: BoundedContext) -> FrameworkBus:
     """The generation answering now — brought up to date first, when something was registered
     after it was built.
 
@@ -93,11 +93,11 @@ def built_bus(framework_instance: UseFramework) -> FrameworkBus:
 
     Context: introspection never builds a bus nobody built — it only catches one up.
     """
-    if not framework_instance.was_initialized or framework_instance.bus is None:
+    if not bounded_context.was_initialized or bounded_context.bus is None:
         raise ValueError(NOT_BUILT)
-    framework_instance.build_root_bus()
-    assert framework_instance.bus is not None
-    return framework_instance.bus
+    bounded_context.build_root_bus()
+    assert bounded_context.bus is not None
+    return bounded_context.bus
 
 
 def _resolve_description(feature_or_app_type: type, dto_type: type, dto_name: DtoName) -> str:
@@ -220,16 +220,16 @@ def _describe_all(
 
 
 def _registered(
-    framework_instance: UseFramework, classes: Mapping[type, type]
+    bounded_context: BoundedContext, classes: Mapping[type, type]
 ) -> dict[DtoName, FeatureOrAppServiceMetadata]:
     """A reference's handlers described from what was registered — never built."""
-    replacements = {
-        dto_type: framework_instance.replaced_for(dto_type) for dto_type in classes
-    }
+    replacements = {dto_type: bounded_context.replaced_for(dto_type) for dto_type in classes}
     return _describe_all(classes, {}, replacements)
 
 
-def features(framework_instance: UseFramework) -> dict[DtoName, FeatureOrAppServiceMetadata]:
+def features(
+    bounded_context: BoundedContext,
+) -> dict[DtoName, FeatureOrAppServiceMetadata]:
     """Feature registry keyed by DTO name, described.
 
         features(billing)
@@ -241,9 +241,9 @@ def features(framework_instance: UseFramework) -> dict[DtoName, FeatureOrAppServ
     Context: a reference is described from what was registered and never built; any other
     bus from the generation answering now.
     """
-    if framework_instance.is_reference:
-        return _registered(framework_instance, framework_instance.feature_handlers())
-    bus = built_bus(framework_instance)
+    if bounded_context.is_reference:
+        return _registered(bounded_context, bounded_context.feature_handlers())
+    bus = built_bus(bounded_context)
     feature_bus = bus.feature_bus
     return _describe_all(
         feature_bus.feature_registry, feature_bus.interceptors, feature_bus.replacements
@@ -251,7 +251,7 @@ def features(framework_instance: UseFramework) -> dict[DtoName, FeatureOrAppServ
 
 
 def app_services(
-    framework_instance: UseFramework,
+    bounded_context: BoundedContext,
 ) -> dict[DtoName, FeatureOrAppServiceMetadata]:
     """ApplicationService registry keyed by DTO name, described.
 
@@ -262,9 +262,9 @@ def app_services(
 
     Context: as `features` — a reference never built, any other bus as it answers now.
     """
-    if framework_instance.is_reference:
-        return _registered(framework_instance, framework_instance.app_service_handlers())
-    bus = built_bus(framework_instance)
+    if bounded_context.is_reference:
+        return _registered(bounded_context, bounded_context.app_service_handlers())
+    bus = built_bus(bounded_context)
     app_service_bus = bus.app_service_bus
     return _describe_all(
         app_service_bus.app_service_registry,
@@ -273,15 +273,15 @@ def app_services(
     )
 
 
-def dtos(framework_instance: UseFramework) -> dict[DtoName, DtoMetadata]:
+def dtos(bounded_context: BoundedContext) -> dict[DtoName, DtoMetadata]:
     """DTO classes keyed by name, feature and application service DTOs both included."""
     return {
         name: DtoMetadata(name=name, type=dto_type, description=_own_docstring(dto_type))
-        for name, dto_type in framework_instance.dto_registry.items()
+        for name, dto_type in bounded_context.dto_registry.items()
     }
 
 
-def describe(framework_instance: UseFramework, command: type) -> FeatureOrAppServiceMetadata:
+def describe(bounded_context: BoundedContext, command: type) -> FeatureOrAppServiceMetadata:
     """What answers `command` on this bus: the handler that runs, what it replaced, and the
     interceptors around it.
 
@@ -295,7 +295,7 @@ def describe(framework_instance: UseFramework, command: type) -> FeatureOrAppSer
     an ApplicationService wins over a Feature of the same name.
     """
     name = command.__name__
-    answered = {**features(framework_instance), **app_services(framework_instance)}
+    answered = {**features(bounded_context), **app_services(bounded_context)}
     if name not in answered:
-        raise KeyError(f"nothing on '{framework_instance.name}' answers {name}")
+        raise KeyError(f"nothing on '{bounded_context.name}' answers {name}")
     return answered[name]

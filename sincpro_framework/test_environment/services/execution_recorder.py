@@ -4,7 +4,7 @@ the cache and the idempotency did inside it, the SQL it ran and what it logged.
     recorder = ExecutionRecorder(keep=20, records=is_open, changed=save)
     recorder.start()
     recorder.watch(database.engine)       the SQL each execution runs there, on it
-    recorder.ignore(bus)                  a bus that is no part of the application: none of its own
+    recorder.ignore(billing)                  a bus that is no part of the application: none of its own
 
 Context: built on what every bus already announces, with no instrumentation of its own and no
 OpenTelemetry: the process's start, completion and failure listeners — every use case of every
@@ -303,9 +303,9 @@ class ExecutionRecorder:
                 )
             )
 
-    def ignore(self, bus: str) -> None:
-        """Record none of the use cases of the bus named `bus`."""
-        self._ignored.add(bus)
+    def ignore(self, bounded_context: str) -> None:
+        """Record none of the use cases of `bounded_context`."""
+        self._ignored.add(bounded_context)
 
     def watch(self, engine: Any) -> None:
         """Record the SQL each execution runs on `engine` — a SQLAlchemy `Engine`, the one a

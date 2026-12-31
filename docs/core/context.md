@@ -99,7 +99,7 @@ flowchart TB
 ### Open a scope and call a Feature
 
 ```python
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context import Context, ContextLevel, EntrypointKind, use_context
 
 
@@ -111,7 +111,7 @@ class CommandCheckCredit(DataTransferObject):
     pass
 
 
-sales = UseFramework("sales-context", log_after_execution=False)
+sales = BoundedContext("sales-context", log_after_execution=False)
 seen: list[Context] = []
 
 
@@ -159,7 +159,7 @@ class CommandStamp(DataTransferObject):
     pass
 
 
-orders = UseFramework("orders-context", log_after_execution=False)
+orders = BoundedContext("orders-context", log_after_execution=False)
 
 
 @orders.feature(CommandStamp)
@@ -220,7 +220,7 @@ class TaxContext(TypedDict, total=False):
     company_number: str
 
 
-tax = UseFramework("tax-context", log_after_execution=False)
+tax = BoundedContext("tax-context", log_after_execution=False)
 tax.context_schema(TaxContext)                         # what a scope is opened with, typed
 
 
@@ -269,12 +269,12 @@ contexts = store_context_in(                              # the whole service, o
     cache=cache,
     interactions=interactions,
 )
-warehouse = UseFramework("warehouse-context")             # a bounded context that says nothing
+warehouse = BoundedContext("warehouse-context")             # a bounded context that says nothing
 assert warehouse.store(StoreSection.CACHE).key_value_store() is cache
 assert warehouse.store(StoreSection.INTERACTIONS) is interactions
 assert warehouse.store(StoreSection.DRAFTS) is contexts   # every other one, on the one store
 
-invoicing = UseFramework("invoicing-context")             # one with a Redis of its own
+invoicing = BoundedContext("invoicing-context")             # one with a Redis of its own
 invoicing.store_context_in(KeyValueContexts(InMemoryKeyValue()))
 assert invoicing.store(StoreSection.CACHE) is not warehouse.store(StoreSection.CACHE)
 ```
@@ -320,7 +320,7 @@ class CommandPublish(DataTransferObject):
     pass
 
 
-messages = UseFramework("messages-context", log_after_execution=False)
+messages = BoundedContext("messages-context", log_after_execution=False)
 sent: list[dict[str, str]] = []
 
 
@@ -347,7 +347,7 @@ assert "plan" not in carried                                        # the receiv
 |---|---|---|
 | `GLOBAL` | Every service whose process uses the same store. Only when there is one | As long as it is said |
 | `ROOT` | The process | As long as it |
-| `BUS` | A bounded context: `bus.context({…}, global_scope=True)` | As long as it is said |
+| `BUS` | A bounded context: `orders.context({…}, global_scope=True)` | As long as it is said |
 | `ENTRYPOINT` | A request, a message, a tick: what the caller brought | The flow |
 | `APPLICATION`, `FEATURE` | Each execution of a use case | It |
 | `HOOK` | A hook of the repository | It |
@@ -363,13 +363,13 @@ assert "plan" not in carried                                        # the receiv
 | `.origin(key)`, `.own`, `.lineage()` | Who said it; what this node says itself; the way up |
 | `.execution` | The [identity](execution.md) of this execution |
 | `.cancelled` | Whether whoever asked is still [waiting](async.md) |
-| `bus.current_context()` | The same from outside of a use case, to read: `Database(url, actor=…)` |
+| `orders.current_context()` | The same from outside of a use case, to read: `Database(url, actor=…)` |
 
 ### Writing
 
 | Written | Who sees it |
 |---|---|
-| `with bus.context({…})` | Everything called in the block |
+| `with orders.context({…})` | Everything called in the block |
 | `self.context["key"] = value` | The whole call, from then on |
 | `use_context().set("key", value)` | This use case and what it runs |
 | `with use_context().scoped({…})` | What runs in the block |
@@ -394,16 +394,16 @@ assert "plan" not in carried                                        # the receiv
 | A [text](language.md), and what a [failure](failures.md) says to do | The language |
 | An [event](../application_components/events.md), a call to [another service](../entrypoints/remote-contexts.md) | What caused it, and the values that travel |
 | [Logs, spans and reports](../application_components/observability.md) | The company, the user and the ids of the execution, with nothing written in the use case |
-| A [metric](../application_components/metrics.md) | The company. What else it is split by, `UseFramework(metric_labels=[…])` says |
+| A [metric](../application_components/metrics.md) | The company. What else it is split by, `BoundedContext(metric_labels=[…])` says |
 | Whatever is saved | [Whose it is](#store-sections) |
 
 ### What fills it in
 
 | Name | |
 |---|---|
-| `@bus.context_provider(needs=[…], gives=[…])` | Runs when a scope has what it needs and lacks what it gives |
+| `@orders.context_provider(needs=[…], gives=[…])` | Runs when a scope has what it needs and lacks what it gives |
 | `@requires_context("key", …)` on a use case | Refused with `ContextRequired` when it is not there |
-| `bus.context_schema(Type)` | The keys of a `TypedDict` or of a DTO are validated and typed when a scope is opened |
+| `orders.context_schema(Type)` | The keys of a `TypedDict` or of a DTO are validated and typed when a scope is opened |
 
 <a id="store-sections"></a>
 
@@ -411,7 +411,7 @@ assert "plan" not in carried                                        # the receiv
 
 | Section | What it holds | Whose, unless it is told otherwise |
 |---|---|---|
-| `cache` | What [`bus.cache`](../application_components/reliability/cache.md) computed, and the answers of a `Query` | The user's in the company. The answer of a `Query`, the company's |
+| `cache` | What [`orders.cache`](../application_components/reliability/cache.md) computed, and the answers of a `Query` | The user's in the company. The answer of a `Query`, the company's |
 | `idempotency` | The answer of each [write that runs once](../application_components/reliability/idempotency.md) | The user's in the company |
 | `drafts` | What somebody typed and [did not save](../application_components/drafts.md) | The user's in the company |
 | `sessions` | Each [sign-in](../application_components/identity/sessions.md) that lasts while it is used | Of who has its id |
@@ -435,7 +435,7 @@ What they share is where they are and whose they are.
 |---|---|
 | nothing | This process's memory |
 | `store_context_in(store)` (`sincpro_framework.context`) | The process, and what every bounded context saves |
-| `bus.store_context_in(store)` | All of this one's, and nothing of the others |
+| `orders.store_context_in(store)` | All of this one's, and nothing of the others |
 | either of them, with `cache=`, `idempotency=`, `drafts=`, `sessions=`, `interactions=`, `pipelines=`, `notices=`, `leases=`, `circuits=`, `rate_limits=`, `auth=`, `objects=` | That section on a store of its own |
 | `use_context().drafts(store=…)`, and the same in `leases`, `notices`, `sessions` | This time only |
 
@@ -490,7 +490,7 @@ the store a short timeout and no retries of its own: `RedisKeyValue.from_url(url
 |---|---|
 | A use case has no tenant | `use_context().lineage()`: which node should have said it. In a thread, whether it was [handed on](async.md) |
 | It has one that nobody expected | `use_context().origin("tenant_id")` |
-| A draft is not there on another replica | `bus.store(StoreSection.DRAFTS)` on both, and the keys of its owner |
+| A draft is not there on another replica | `orders.store(StoreSection.DRAFTS)` on both, and the keys of its owner |
 | Two services disagree | Whether they share a store, or one has a copy of what was sent |
 
 ## What it does not do
@@ -499,7 +499,7 @@ the store a short timeout and no retries of its own: `RedisKeyValue.from_url(url
   [access control](../application_components/identity/README.md) or
   [tenancy](../application_components/identity/tenancy.md) decides it.
 - **It hides nothing.** What is put in it goes in the logs, the spans and the headers.
-  `UseFramework(hide_in_logs=[…])` takes a key out of the first two. Out of the headers, only not putting
+  `BoundedContext(hide_in_logs=[…])` takes a key out of the first two. Out of the headers, only not putting
   it there.
 - **It is not where a use case hides an argument.** A total, a list of lines or a flag of the business is a
   field of the DTO: whoever calls has to see that it is needed.

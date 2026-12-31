@@ -17,7 +17,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import GrpcGateway, RpcGateway
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
 from sincpro_framework.entrypoints.adapters.grpc.wire import (
@@ -36,8 +36,8 @@ class Response(DataTransferObject):
     total: int
 
 
-def _bus(name: str) -> UseFramework:
-    framework = UseFramework(name, log_after_execution=False)
+def _bus(name: str) -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=False)
 
     @framework.feature(Ask)
     class DoIt(Feature):
@@ -51,7 +51,7 @@ def _bus(name: str) -> UseFramework:
 # --- entrypoint_rpc: routes() as data, app() as composition -----------------
 
 
-def _rpc_catalog(bus: UseFramework) -> RpcGateway:
+def _rpc_catalog(bus: BoundedContext) -> RpcGateway:
     """Every use case of `bus` published, under `{namespace}.{operation}`."""
     return RpcGateway({"pay": bus}, exposure=Exposure.CATALOG)
 

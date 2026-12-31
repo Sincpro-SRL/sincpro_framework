@@ -6,7 +6,7 @@ budget an order of magnitude above the laptop."""
 
 import time
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import use_context
 
 READS = 20_000
@@ -28,7 +28,7 @@ def _per_call(work, times: int, rounds: int = 1) -> float:
 
 
 def test_reading_the_context_in_a_handler_costs_microseconds():
-    bus = UseFramework("context-budget-read", log_after_execution=False)
+    bus = BoundedContext("context-budget-read", log_after_execution=False)
     measured: list[float] = []
 
     @bus.feature(CommandRead)
@@ -47,7 +47,7 @@ def test_reading_the_context_in_a_handler_costs_microseconds():
 
 
 def test_opening_a_scope_costs_microseconds():
-    bus = UseFramework("context-budget-scope", log_after_execution=False)
+    bus = BoundedContext("context-budget-scope", log_after_execution=False)
 
     def scope() -> None:
         with bus.context({"tenant_id": "acme"}):

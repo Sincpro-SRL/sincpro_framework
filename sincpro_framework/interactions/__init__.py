@@ -31,7 +31,7 @@ write from anywhere that knows its id (`signal`).
     entrypoint/    interaction.py        `Interaction`, the class a project writes
                    problems.py           `find_interaction_problems`: what a declaration leaves that will hurt
                                          (the sweep cron: `entrypoints.adapters.cron.interaction_sweeps`)
-    mixins/        bus_interactions.py   `@bus.interaction`
+    mixins/        bus_interactions.py   `@billing.interaction`
 """
 
 from typing import TYPE_CHECKING, Any

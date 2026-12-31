@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.store import LeaseState
@@ -43,9 +43,9 @@ class CommandClose(DataTransferObject):
 
 def nightly(
     contexts: InMemoryContexts, during_collect=lambda: None
-) -> tuple[UseFramework, list[str]]:
+) -> tuple[BoundedContext, list[str]]:
     did: list[str] = []
-    bus = UseFramework("leased-pipelines", log_after_execution=False)
+    bus = BoundedContext("leased-pipelines", log_after_execution=False)
     bus.store_context_in(contexts)
 
     @bus.feature(CommandCollect)

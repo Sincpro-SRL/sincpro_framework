@@ -5,8 +5,8 @@
 
 Context: `POST /sincpro/contexts/execute` answers what `http://` addresses in a context map send
 (`remote_execution.adapters.http`) — on the same address, port, ingress and TLS as
-the service's REST API, so hosting a context needs no second server. The execution runs on the
-bus's async threads, as the bus is synchronous — the same execution the gRPC host runs
+the service's REST API, so hosting a bounded context needs no second server. The execution runs
+on the bus's async threads, as the bus is synchronous — the same execution the gRPC host runs
 (`services.hosted_execution.execute_hosted`). The body and the answer are each one message
 (`sincpro_framework.remote_execution.domain.payload`).
 """
@@ -20,7 +20,7 @@ from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import TRACE_HEADERS
 from sincpro_framework.plugins.auth import Credentials
 from sincpro_framework.remote_execution.adapters.http import (
-    CONTEXT_HEADER,
+    BOUNDED_CONTEXT_HEADER,
     ERROR_DETAILS_HEADER,
     ERROR_KIND_HEADER,
     ERROR_MODULE_HEADER,
@@ -41,32 +41,32 @@ except ImportError as error:  # pragma: no cover - depends on the installed extr
     raise ImportError(RPC_MISSING) from error
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
-def open_host_routes(contexts: "Sequence[UseFramework]") -> list[Route]:
-    """The route that hosts `contexts` for calling services, keyed by their names — they run in
-    this process, whatever the context map says.
+def open_host_routes(bounded_contexts: "Sequence[BoundedContext]") -> list[Route]:
+    """The route that hosts `bounded_contexts` for calling services, keyed by their names — they
+    run in this process, whatever the context map says.
 
         Starlette(routes=[*open_host_routes([billing]), *gateway.routes()])
         POST <PATH>  x-sp-bounded-context: billing   {"type": "billing.CommandPay", ...}
         ->  200 {"type": "billing.ResponsePay", "data": {...}}
         POST <PATH>  x-sp-bounded-context: sales     ->  404 "this service does not host ..."
 
-    1. The context from its header; the message — the DTO's identity, its values, the request
-       context — from the body.
+    1. The bounded context from its header; the message — the DTO's identity, its values, the
+       request context — from the body.
     2. Executed on the bus's async threads (`execute_hosted`).
-    3. Final: 200 with the answer's message; 404 when this service does not host the context;
-       500 naming the raised class and its details in headers, its message as the body.
+    3. Final: 200 with the answer's message; 404 when this service does not host the bounded
+       context; 500 naming the raised class and its details in headers, its message as the body.
     """
-    by_name = {one.name: one for one in contexts}
-    for bus in contexts:
-        bus.run_here()
+    by_name = {one.name: one for one in bounded_contexts}
+    for bounded_context in bounded_contexts:
+        bounded_context.run_here()
 
     async def execute(request: Request) -> Response:
         """One call from a calling service — the steps above; `execute_hosted` runs off the
         event loop, so the route never blocks it."""
-        name = request.headers.get(CONTEXT_HEADER, "")
+        name = request.headers.get(BOUNDED_CONTEXT_HEADER, "")
         carrier = {
             key: request.headers[key] for key in TRACE_HEADERS if key in request.headers
         }

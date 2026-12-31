@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, make_dataclass
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Entity,
@@ -159,7 +159,7 @@ SIGNED_IN = Identity.user("user:2")
 @dataclass
 class World:
     refs: EntityRefs
-    platform: UseFramework
+    platform: BoundedContext
     invoice: Invoice
     member: Member
     secret: Secret
@@ -168,7 +168,7 @@ class World:
 @pytest.fixture
 def world() -> World:
     billing_auth = AccessControl[BillingPermission]()
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
     invoices = MemoryRepository()
     billing.add_dependency("repository", invoices)
 
@@ -180,7 +180,7 @@ def world() -> World:
     billing_auth.on(billing)
 
     members_auth = AccessControl[BillingPermission]()
-    members = UseFramework("members", log_after_execution=False)
+    members = BoundedContext("members", log_after_execution=False)
     people = MemoryRepository()
     members.add_dependency("repository", people)
 
@@ -192,7 +192,7 @@ def world() -> World:
     members_auth.on(members)
 
     vault_auth = AccessControl[BillingPermission]()
-    vault = UseFramework("vault", log_after_execution=False)
+    vault = BoundedContext("vault", log_after_execution=False)
     secrets = MemoryRepository()
     vault.add_dependency("repository", secrets)
 
@@ -203,7 +203,7 @@ def world() -> World:
     vault_auth.on(vault)
 
     refs = EntityRefs([billing, members, vault])
-    platform = UseFramework("platform", log_after_execution=False)
+    platform = BoundedContext("platform", log_after_execution=False)
     platform.add_dependency("refs", refs)
 
     @platform.feature(QueryResolve)
@@ -232,7 +232,7 @@ def test_a_ref_is_one_text_naming_a_record_of_a_bounded_context():
 
 def test_a_ref_is_made_in_the_bounded_context_that_runs_or_the_one_named():
     invoice = Invoice(number="F-1")
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
 
     with billing.context({}):
         made = EntityRef.of(invoice)
@@ -267,7 +267,7 @@ def test_a_ref_to_a_record_a_module_extended_is_read_with_the_get_of_what_it_ext
     """A shipment, one the tracking module follows, and one the express module takes from that:
     a ref says which class its record is, and stock reads the first two."""
     repository = MemoryRepository().extended(Shipment, TrackedShipment, ExpressShipment)
-    stock = UseFramework("stock", log_after_execution=False)
+    stock = BoundedContext("stock", log_after_execution=False)
     stock.add_dependency("repository", repository)
     stock.feature([QueryGetShipment, QueryGetShipments])(EntityReads[Shipment])
     references = EntityRefs([stock])
@@ -309,7 +309,7 @@ def test_a_ref_is_not_read_as_another_record_that_happens_to_have_its_key():
         .extended(Shipment, Declared, make_dataclass("Insured", [], bases=(Shipment,)))
         .extended(Invoice, make_dataclass("Insured", [], bases=(Invoice,)))
     )
-    stock = UseFramework("stock", log_after_execution=False)
+    stock = BoundedContext("stock", log_after_execution=False)
     stock.add_dependency("repository", repository)
     stock.feature(QueryGetShipment)(EntityReads[Shipment])
     stock.feature(QueryGetInvoice)(EntityReads[Invoice])
@@ -358,7 +358,7 @@ def test_resolve_answers_each_record_with_how_a_person_names_it(world: World):
 
 
 def test_a_record_is_told_with_the_records_its_own_get_reads():
-    payments = UseFramework("payments", log_after_execution=False)
+    payments = BoundedContext("payments", log_after_execution=False)
     ana = Member(name="Ana Pérez")
     payment = Payment(amount=50, member=ana, invoices=[Invoice(number="F-1")])
     payments.add_dependency("repository", MemoryRepository(payment))
@@ -367,7 +367,7 @@ def test_a_record_is_told_with_the_records_its_own_get_reads():
     class PaymentReads(EntityReads[Payment]):
         pass
 
-    platform = UseFramework("paid", log_after_execution=False)
+    platform = BoundedContext("paid", log_after_execution=False)
     platform.add_dependency("refs", EntityRefs([payments]))
 
     @platform.feature(QueryResolve)
@@ -388,7 +388,7 @@ def test_resolve_is_a_read_every_wire_publishes():
 
     from sincpro_framework.entrypoints import RestGateway, rest
 
-    members = UseFramework("people", log_after_execution=False)
+    members = BoundedContext("people", log_after_execution=False)
     people = MemoryRepository()
     members.add_dependency("repository", people)
 
@@ -396,7 +396,7 @@ def test_resolve_is_a_read_every_wire_publishes():
     class MemberReads(EntityReads[Member]):
         pass
 
-    platform = UseFramework("lookup", log_after_execution=False)
+    platform = BoundedContext("lookup", log_after_execution=False)
     platform.add_dependency("refs", EntityRefs([members]))
 
     @platform.feature(QueryResolve)

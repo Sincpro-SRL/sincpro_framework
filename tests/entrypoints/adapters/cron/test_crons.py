@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.entrypoints.adapters.cron import (
     Cron,
     CronGateway,
@@ -39,9 +39,9 @@ class CommandIssue(DataTransferObject):
     invoice_id: str
 
 
-def _buses(issued: list[tuple[str, dict[str, Any]]]) -> tuple[UseFramework, UseFramework]:
-    billing = UseFramework("billing", log_after_execution=False)
-    siat = UseFramework("siat", log_after_execution=False)
+def _buses(issued: list[tuple[str, dict[str, Any]]]) -> tuple[BoundedContext, BoundedContext]:
+    billing = BoundedContext("billing", log_after_execution=False)
+    siat = BoundedContext("siat", log_after_execution=False)
 
     @billing.feature(QueryOverdue)
     class Overdue(Feature):
@@ -64,8 +64,8 @@ def _crons(issued: list) -> Crons:
 
     @cron_billing.cron("0 2 * * *", timezone="UTC")
     class NightlyIssue(Cron):
-        billing: UseFramework
-        siat: UseFramework
+        billing: BoundedContext
+        siat: BoundedContext
 
         def run(self, tick: Tick) -> None:
             for invoice in self.billing(QueryOverdue(), ResponseOverdue).invoices:
@@ -260,7 +260,7 @@ def test_a_failing_run_is_recorded_reported_once_and_the_clock_goes_on():
 
 def test_a_failure_inside_a_bus_is_logged_once_by_the_cron_naming_where_it_happened():
     crons = Crons("cron-calls")
-    siat = UseFramework("siat-down", log_after_execution=False)
+    siat = BoundedContext("siat-down", log_after_execution=False)
     crons.add_dependency("siat", siat)
 
     @siat.feature(CommandIssue)
@@ -270,7 +270,7 @@ def test_a_failure_inside_a_bus_is_logged_once_by_the_cron_naming_where_it_happe
 
     @crons.cron(every=timedelta(minutes=1))
     class Issuing(Cron):
-        siat: UseFramework
+        siat: BoundedContext
 
         def run(self, tick: Tick) -> None:
             self.siat(CommandIssue(invoice_id="F-1"))
@@ -491,7 +491,7 @@ def test_a_dependency_the_cron_declares_but_the_registry_lacks_fails_the_build()
 
     @crons.cron(every=timedelta(minutes=1))
     class NeedsSiat(Cron):
-        siat: UseFramework
+        siat: BoundedContext
 
         def run(self, tick: Tick) -> None: ...
 
@@ -509,13 +509,13 @@ def test_a_cron_gets_the_dependencies_its_parent_cron_declares():
     crons.add_dependency("siat", siat)
 
     class UsesBilling(Cron):
-        billing: UseFramework
+        billing: BoundedContext
 
         def run(self, tick: Tick) -> None: ...
 
     @crons.cron(every=timedelta(minutes=1))
     class IssuesOverdue(UsesBilling):
-        siat: UseFramework
+        siat: BoundedContext
 
         def run(self, tick: Tick) -> None:
             for invoice in self.billing(QueryOverdue(), ResponseOverdue).invoices:
@@ -530,8 +530,8 @@ def test_a_cron_gets_the_dependencies_its_parent_cron_declares():
 
 
 class CronDependencyContextType:
-    billing: UseFramework
-    siat: UseFramework
+    billing: BoundedContext
+    siat: BoundedContext
 
 
 class BillingCron(Cron, CronDependencyContextType):

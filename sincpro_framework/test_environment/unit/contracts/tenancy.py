@@ -1,15 +1,15 @@
 """`TenantCatalogContract` and `MembershipsContract`: what every catalog and every memberships of
 tenancy must do — a project answering them its own way (an identity provider's organizations,
 an Odoo's companies, a control plane) proves it by inheriting the class. `TenantIsolationContract`:
-what a project's bus must do — never answer one tenant what another holds.
+what a project's bounded context must do — never answer one tenant what another holds.
 
     class TestOurCatalog(TenantCatalogContract):
         def make_catalog(self) -> TenantCatalog:
             return OurCatalog(...)          new and empty for each test
 
     class TestBillingIsolation(TenantIsolationContract):
-        def make_bus(self) -> UseFramework: ...
-        def seed(self, bus: UseFramework, tenant: str) -> list[str]: ...
+        def make_bounded_context(self) -> BoundedContext: ...
+        def seed(self, billing: BoundedContext, tenant: str) -> list[str]: ...
 
 """
 
@@ -34,7 +34,7 @@ from sincpro_framework.plugins.tenancy.domain.declaration import TenantDeclarati
 from sincpro_framework.test_environment.unit import exceptions
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
 class TenantCatalogContract:
@@ -161,15 +161,15 @@ class MembershipsContract:
 
 
 class TenantIsolationContract:
-    """Inherit, answer `make_bus` and `seed`, and run with pytest: what one tenant holds is
-    never answered to another — by any read of the bus, nor by one naming its record.
+    """Inherit, answer `make_bounded_context` and `seed`, and run with pytest: what one tenant
+    holds is never answered to another — by any read of the bus, nor by one naming its record.
 
         class TestBillingIsolation(TenantIsolationContract):
-            def make_bus(self) -> UseFramework:
+            def make_bounded_context(self) -> BoundedContext:
                 return build_billing(MemoryRepository())            new for each test
 
-            def seed(self, bus: UseFramework, tenant: str) -> list[str]:
-                issued = bus(CommandIssueInvoice(total=100), ResponseInvoice)
+            def seed(self, billing: BoundedContext, tenant: str) -> list[str]:
+                issued = billing(CommandIssueInvoice(total=100), ResponseInvoice)
                 return [issued.id, issued.number]
 
     Context: each tenant's `seed` runs in it, isolated — what it saves, through the bus or a
@@ -178,7 +178,7 @@ class TenantIsolationContract:
     `Get` and `GetMany` — runs naming each record of the other (`reads_of`) and answers as it
     answers naming a record nobody holds: not found, never "not yours", which tells it exists.
     A read declared across tenants, or once per tenant, is left out: crossing is what it
-    declared. The bus speaks as the code does (`bus.context`): memberships are auth's to
+    declared. The bus speaks as the code does (`billing.context`): memberships are auth's to
     prove, not this contract's.
     """
 
@@ -188,20 +188,23 @@ class TenantIsolationContract:
     unheld: str = "held-by-nobody"
     """A key no record holds, in the shape the reads by identity accept."""
 
-    def make_bus(self) -> "UseFramework":
-        """Answer the bus under test, its `Tenancy` on it — new for each test."""
-        raise NotImplementedError("answer the bus under test, tenancy.on(bus) done")
+    def make_bounded_context(self) -> "BoundedContext":
+        """Answer the bounded context under test, its `Tenancy` on it — new for each test."""
+        raise NotImplementedError(
+            "answer the bounded context under test, tenancy.on(bounded_context) done"
+        )
 
-    def seed(self, bus: "UseFramework", tenant: str) -> list[str]:
-        """Arrange what `tenant` holds — through `bus` or a repository — and answer the text
-        that names each of its records: its id, its number. No other tenant's answer may carry
-        it, so it is never the tenant's own id."""
+    def seed(self, bounded_context: "BoundedContext", tenant: str) -> list[str]:
+        """Arrange what `tenant` holds — through `bounded_context` or a repository — and answer
+        the text that names each of its records: its id, its number. No other tenant's answer
+        may carry it, so it is never the tenant's own id."""
         raise NotImplementedError("arrange what the tenant holds, answer its records' ids")
 
-    def _isolated_reads(self, bus: "UseFramework") -> list[type]:
-        """Every read of `bus`, except one declared across tenants or once per tenant."""
+    def _isolated_reads(self, bounded_context: "BoundedContext") -> list[type]:
+        """Every read of `bounded_context`, except one declared across tenants or once per
+        tenant."""
         found = []
-        for command, handler in bus.handlers().items():
+        for command, handler in bounded_context.handlers().items():
             declared = TenantDeclaration.of(handler)
             if only_reads(command) and (
                 declared is None or (declared.across is None and declared.each is None)
@@ -216,13 +219,13 @@ class TenantIsolationContract:
         except (ValidationError, TypeError):
             return None
 
-    def reads(self, bus: "UseFramework") -> list[Any]:
-        """The reads run as each tenant: every read of `bus` built with no argument — an
-        `Export` as JSON Lines, whose rows are read as text —; a project adds the ones that
+    def reads(self, bounded_context: "BoundedContext") -> list[Any]:
+        """The reads run as each tenant: every read of `bounded_context` built with no argument
+        — an `Export` as JSON Lines, whose rows are read as text —; a project adds the ones that
         take one.
 
-            def reads(self, bus):
-                return super().reads(bus) + [QueryInvoicesOf(customer="c-1")]
+            def reads(self, billing):
+                return super().reads(billing) + [QueryInvoicesOf(customer="c-1")]
         """
         built = (
             (
@@ -230,20 +233,20 @@ class TenantIsolationContract:
                 if role_of(command) is Role.EXPORT
                 else self._built(command)
             )
-            for command in self._isolated_reads(bus)
+            for command in self._isolated_reads(bounded_context)
         )
         return [one for one in built if one is not None]
 
-    def reads_of(self, bus: "UseFramework", record: str) -> list[Any]:
-        """The reads naming `record`: every `Get` and `GetMany` of `bus` — a project adds its
-        own reads by identity, each built from the key it is given: the contract builds them
-        with `unheld` too, to compare.
+    def reads_of(self, bounded_context: "BoundedContext", record: str) -> list[Any]:
+        """The reads naming `record`: every `Get` and `GetMany` of `bounded_context` — a project
+        adds its own reads by identity, each built from the key it is given: the contract builds
+        them with `unheld` too, to compare.
 
-            def reads_of(self, bus, record):
-                return super().reads_of(bus, record) + [QueryInvoiceByNumber(number=record)]
+            def reads_of(self, billing, record):
+                return super().reads_of(billing, record) + [QueryInvoiceByNumber(number=record)]
         """
         named = []
-        for command in self._isolated_reads(bus):
+        for command in self._isolated_reads(bounded_context):
             role = role_of(command)
             if role is Role.GET:
                 named.append(self._built(command, id=record))
@@ -251,25 +254,28 @@ class TenantIsolationContract:
                 named.append(self._built(command, ids=[record]))
         return [one for one in named if one is not None]
 
-    def _seeded(self) -> tuple["UseFramework", dict[str, list[str]]]:
-        """A new bus with each tenant's records seeded in it, and the text naming them."""
-        bus = self.make_bus()
-        tenancy = Tenancy.of(bus)
-        assert tenancy is not None, f"{bus.name} has no Tenancy — tenancy.on({bus.name})"
+    def _seeded(self) -> tuple["BoundedContext", dict[str, list[str]]]:
+        """A new bounded context with each tenant's records seeded in it, and the text naming
+        them."""
+        bounded_context = self.make_bounded_context()
+        tenancy = Tenancy.of(bounded_context)
+        assert (
+            tenancy is not None
+        ), f"{bounded_context.name} has no Tenancy — tenancy.on({bounded_context.name})"
         held: dict[str, list[str]] = {}
         for tenant in self.tenants:
             with tenancy.with_tenant(tenant), tenancy.isolated():
-                held[tenant] = [str(one) for one in self.seed(bus, tenant)]
-            assert held[tenant], f"seed(bus, {tenant!r}) named no record"
-        return bus, held
+                held[tenant] = [str(one) for one in self.seed(bounded_context, tenant)]
+            assert held[tenant], f"seed(bounded_context, {tenant!r}) named no record"
+        return bounded_context, held
 
-    def _answered(self, bus: "UseFramework", tenant: str, read: Any) -> str:
+    def _answered(self, bounded_context: "BoundedContext", tenant: str, read: Any) -> str:
         """What `read` answered `tenant`, as JSON text — a stream's bytes read once it returned,
         as a wire reads them — or the refusal it raised as the caller's
         (`refused: AggregateNotFound`), whose class is what a caller tells apart."""
         try:
-            with bus.context({ContextKey.TENANT_ID: tenant}):
-                answer = bus(read)
+            with bounded_context.context({ContextKey.TENANT_ID: tenant}):
+                answer = bounded_context(read)
         except exceptions.ClientError as refused:
             return f"refused: {type(refused).__name__}"
         if isinstance(answer, Streamed):
@@ -279,18 +285,20 @@ class TenantIsolationContract:
         return json.dumps(answer, default=str)
 
     def test_the_tenancy_of_the_bus_is_wired_as_declared(self) -> None:
-        bus = self.make_bus()
-        tenancy = Tenancy.of(bus)
-        assert tenancy is not None, f"{bus.name} has no Tenancy — tenancy.on({bus.name})"
+        bounded_context = self.make_bounded_context()
+        tenancy = Tenancy.of(bounded_context)
+        assert (
+            tenancy is not None
+        ), f"{bounded_context.name} has no Tenancy — tenancy.on({bounded_context.name})"
         assert tenancy.find_problems() == []
 
     def test_no_read_answers_a_tenant_what_another_holds(self) -> None:
         """Both ways; and some read answers a tenant its own records — else nothing is proven."""
-        bus, held = self._seeded()
+        bounded_context, held = self._seeded()
         answered_own = False
         for tenant, other in (self.tenants, self.tenants[::-1]):
-            for read in self.reads(bus):
-                answered = self._answered(bus, tenant, read)
+            for read in self.reads(bounded_context):
+                answered = self._answered(bounded_context, tenant, read)
                 leaked = [one for one in held[other] if one in answered]
                 assert (
                     not leaked
@@ -304,17 +312,19 @@ class TenantIsolationContract:
     def test_a_read_naming_another_tenant_s_record_finds_nothing(self) -> None:
         """The answer naming it — the key it asked, as `GetMany` lists it missing, aside — is the
         answer naming a record nobody holds."""
-        bus, held = self._seeded()
+        bounded_context, held = self._seeded()
         for tenant, other in (self.tenants, self.tenants[::-1]):
             for record in held[other]:
                 asked = zip(
-                    self.reads_of(bus, record),
-                    self.reads_of(bus, self.unheld),
+                    self.reads_of(bounded_context, record),
+                    self.reads_of(bounded_context, self.unheld),
                     strict=True,
                 )
                 for read, unheld in asked:
-                    answered = self._answered(bus, tenant, read).replace(record, self.unheld)
-                    nobody = self._answered(bus, tenant, unheld)
+                    answered = self._answered(bounded_context, tenant, read).replace(
+                        record, self.unheld
+                    )
+                    nobody = self._answered(bounded_context, tenant, unheld)
                     assert answered == nobody, (
                         f"{type(read).__name__} answered {tenant!r} the record {record!r} of "
                         f"{other!r} — {answered[:240]} — not as one nobody holds — "

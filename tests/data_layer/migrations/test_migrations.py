@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 from sincpro_framework.data_layer.migrations import (
+    BoundedContextMigrations,
     ChainState,
-    ContextMigrations,
     Migrations,
     Position,
 )
@@ -22,15 +22,15 @@ from sincpro_framework.data_layer.migrations.domain import exceptions
 
 def _project(tmp_path: Path, transactional: bool = True):
     engine = InMemoryEngine(transactional=transactional)
-    common = ContextMigrations("common", tmp_path / "common")
+    common = BoundedContextMigrations("common", tmp_path / "common")
     common.store("main", engine)
-    billing = ContextMigrations("billing", tmp_path / "billing")
+    billing = BoundedContextMigrations("billing", tmp_path / "billing")
     billing.store("main", engine)
     return Migrations([common, billing]), engine
 
 
 def _keys(steps) -> list[str]:
-    return [f"{step.context}:{step.message}" for step in steps]
+    return [f"{step.bounded_context}:{step.message}" for step in steps]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -53,7 +53,7 @@ def test_a_revision_is_scaffolded_and_recorded_in_the_contexts_manifest(tmp_path
 
 
 def test_each_store_of_a_context_is_a_chain_of_its_own(tmp_path):
-    chat = ContextMigrations("chat", tmp_path / "chat")
+    chat = BoundedContextMigrations("chat", tmp_path / "chat")
     chat.store("main", InMemoryEngine())
     chat.store("messages", InMemoryEngine())
     migrations = Migrations([chat])
@@ -462,8 +462,8 @@ def test_a_checksum_recorded_by_a_newer_framework_is_not_compared(tmp_path):
 
 
 def test_two_contexts_on_one_folder_are_refused(tmp_path):
-    first = ContextMigrations("common", tmp_path / "shared")
-    second = ContextMigrations("billing", tmp_path / "shared")
+    first = BoundedContextMigrations("common", tmp_path / "shared")
+    second = BoundedContextMigrations("billing", tmp_path / "shared")
 
     with pytest.raises(ValueError, match="common.*billing.*one folder"):
         Migrations([first, second])

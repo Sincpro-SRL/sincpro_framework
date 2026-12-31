@@ -1,5 +1,5 @@
-"""`BusOutcomesMixin`: what a `UseFramework` mixes in to hear how its use cases ended — a function,
-or a `Publisher` that hands each outcome on."""
+"""`BusOutcomesMixin`: what a `BoundedContext` mixes in to hear how its use cases ended — a
+function, or a `Publisher` that hands each outcome on."""
 
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
@@ -9,7 +9,7 @@ from sincpro_framework.bus_pipeline.outcomes.outcomes import Outcomes
 
 
 class BusOutcomesMixin:
-    """What a `UseFramework` adds to hear how its use cases ended."""
+    """What a `BoundedContext` adds to hear how its use cases ended."""
 
     _registrations: list[Callable[[Any], Any]]
 
@@ -44,7 +44,9 @@ class BusOutcomesMixin:
         if listener is None:
             return lambda given: self.on_completion(given, use_cases, when)
         self._outcomes.completed.subscribe(listener, use_cases, when)
-        self._registrations.append(lambda bus: bus.on_completion(listener, use_cases, when))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.on_completion(listener, use_cases, when)
+        )
         return listener
 
     def publish_completions(
@@ -60,7 +62,9 @@ class BusOutcomesMixin:
             billing.publish_completions(to=Publisher(FastStreamQueue(kafka)))
         """
         self._outcomes.completed.subscribe(to_publisher(to), use_cases, when)
-        self._registrations.append(lambda bus: bus.publish_completions(to, use_cases, when))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.publish_completions(to, use_cases, when)
+        )
 
     def on_failure(
         self,
@@ -84,7 +88,9 @@ class BusOutcomesMixin:
         if listener is None:
             return lambda given: self.on_failure(given, use_cases, when)
         self._outcomes.failed.subscribe(listener, use_cases, when)
-        self._registrations.append(lambda bus: bus.on_failure(listener, use_cases, when))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.on_failure(listener, use_cases, when)
+        )
         return listener
 
     def publish_failures(
@@ -100,4 +106,6 @@ class BusOutcomesMixin:
             billing.publish_failures(to=Publisher(FastStreamQueue(kafka)))
         """
         self._outcomes.failed.subscribe(to_publisher(to), use_cases, when)
-        self._registrations.append(lambda bus: bus.publish_failures(to, use_cases, when))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.publish_failures(to, use_cases, when)
+        )

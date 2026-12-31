@@ -36,11 +36,11 @@ The maintained specification is `docs/application_components/observability.md`.
 | `process` (`ProcessObservability`) | the transport's door: `tracer(name)`, `bind_logger(logger)`, `record_error` | adapter | `sincpro_framework.observability` |
 | `ObservabilityStatus` / `ComponentStatus` | what came up: `bus.observability.status.sentry.state/.reason` | DTO | `sincpro_framework.observability` |
 | `ObservabilityIdentity` | who the **service** is: artifact, version, release, bus | DTO | `sincpro_framework.observability` |
-| `bus.with_trace(carrier=...)` / `bus.with_parent_trace()` | adopt an incoming `traceparent` / the host's active span | function | `UseFramework` methods |
-| `bus.context({...})` | the execution context — the source of correlation keys | function | `UseFramework` method |
-| `UseFramework(hide_in_logs=, metric_labels=)` | keys excluded from every signal / context keys on every series | setting | `sincpro_framework` |
-| `bus.ignore_sentry_exceptions(*types)` | these are answers, not faults: no GlitchTip, an `info` line, `sincpro.fault="false"` (a `ClientError` / `DomainError` already is) — the kind stays in `sincpro.outcome` | setting | `UseFramework` method |
-| `bus.report_sentry_exceptions(*types)` | these are faults even if they are a `ClientError` / `DomainError`: GlitchTip, an `error` line, `sincpro.fault="true"` | setting | `UseFramework` method |
+| `billing.with_trace(carrier=...)` / `billing.with_parent_trace()` | adopt an incoming `traceparent` / the host's active span | function | `BoundedContext` methods |
+| `billing.context({...})` | the execution context — the source of correlation keys | function | `BoundedContext` method |
+| `BoundedContext(hide_in_logs=, metric_labels=)` | keys excluded from every signal / context keys on every series | setting | `sincpro_framework` |
+| `billing.ignore_sentry_exceptions(*types)` | these are answers, not faults: no GlitchTip, an `info` line, `sincpro.fault="false"` (a `ClientError` / `DomainError` already is) — the kind stays in `sincpro.outcome` | setting | `BoundedContext` method |
+| `billing.report_sentry_exceptions(*types)` | these are faults even if they are a `ClientError` / `DomainError`: GlitchTip, an `error` line, `sincpro.fault="true"` | setting | `BoundedContext` method |
 | `traces` → `@traces.attributes(..., namespace=)` / `traces.annotate({...})` | business fields on the use case's span | decorator / function | `sincpro_framework.observability` |
 | `field_path(X).field` / `field_path(Ctx)["key"]` | a checked reference to a Command/Response field or a context key | function | `sincpro_framework.observability.metrics` |
 | `metrics` (`Metrics`) | the process's metrics: decorators, instruments, recorder choice | registry | `sincpro_framework.observability.metrics` |
@@ -58,7 +58,7 @@ The maintained specification is `docs/application_components/observability.md`.
 Look-alikes: `ObservabilityIdentity` (the service) is not `auth.Identity` (the caller — whose
 `tenant` and `subject` feed `tenant`/`user_id`). `hide_in_logs` excludes a key from **all four**
 signals, not only logs. `metric_labels` puts a context key on every series; `by=` labels one
-declared metric. `traces.annotate` reaches only the span; `bus.context`/`self.context` reach every
+declared metric. `traces.annotate` reaches only the span; `billing.context`/`self.context` reach every
 signal. `with_trace` opens a root span under the bus; `with_parent_trace` makes the bus span a
 direct child of the host's.
 
@@ -82,12 +82,12 @@ direct child of the host's.
   with no endpoint rides it. GlitchTip: an isolated `sentry_sdk.Client` per release — never
   `sentry_sdk.init()`, the host's client is untouched. Metrics: one recorder per process.
 
-**Inside a consumer service** (one `UseFramework` per bounded context, created in
+**Inside a consumer service** (each bounded context is one `BoundedContext`, created in
 `infrastructure/framework.py` before `services/` is imported):
 
 ```
 billing/
-  infrastructure/framework.py   # UseFramework("billing", hide_in_logs=[...], metric_labels=[...])
+  infrastructure/framework.py   # BoundedContext("billing", hide_in_logs=[...], metric_labels=[...])
                                 #   + instance.ignore_sentry_exceptions(ExpectedError, AuthError)
   services/issue_invoice.py     # @metrics.* and @traces.attributes on the use case; traces.annotate in execute
   entrypoints/                  # gateways adopt traceparent by themselves; RestGateway.app() serves /metrics
@@ -99,7 +99,7 @@ deployment env                  # APP_RELEASE, TENANT, SENTRY_PYTHON_DSN, OTEL_E
 **One call:**
 
 ```
-bus(dto) ─► span "context/DTO" opens (parent: with_trace carrier, host span, or none)
+billing(dto) ─► span "context/DTO" opens (parent: with_trace carrier, host span, or none)
    │         log lines: trace_id, span_id, service_name, release, tenant, every context key
    │         @traces.attributes read off the Command
    ▼
@@ -118,7 +118,7 @@ Silent ones first — the runtime says nothing.
 
 - **Work off the bus.** A helper that takes the bus, a function imported from another `services/`
   file, a lambda dependency: no span, no GlitchTip event, no metric. Every use case is a Feature or
-  ApplicationService executed through `bus(dto)`.
+  ApplicationService executed through `billing(dto)`.
 - **A destination silently off.** `SENTRY_DSN` instead of `SENTRY_PYTHON_DSN`, a DSN without `@`,
   only `opentelemetry-api` installed, no `OTEL_EXPORTER_OTLP_ENDPOINT`, or `sentry_sdk.init()`
   expected to serve the bus. Read `bus.observability.status` (or the `observability sentry=…
@@ -166,8 +166,8 @@ Instruments by hand, backends and Prometheus: [references/metrics.md](references
 crash, a `ProgrammingError`, a service that did not answer is a fault — GlitchTip once (even when
 an error handler answers for it), an `error` line with its traceback, a span in error,
 `sincpro.fault="true"`, `ExecutionFailed.fault`. A `ClientError` or a `DomainError` is an answer —
-an `info` line and nothing more. `bus.ignore_sentry_exceptions(...)` and
-`bus.report_sentry_exceptions(...)` turn it for a bus's own errors; the kind never changes. Error handlers by layer:
+an `info` line and nothing more. `billing.ignore_sentry_exceptions(...)` and
+`billing.report_sentry_exceptions(...)` turn it for a bus's own errors; the kind never changes. Error handlers by layer:
 [references/traces-errors-logs.md](references/traces-errors-logs.md).
 
 ## Spans and correlation
@@ -185,9 +185,9 @@ class IssueInvoice(Feature):
 ```
 
 - `namespace=` is required; any key is accepted, Tempo filters by it without a series per value.
-- `with bus.with_trace(carrier=headers) as traced: traced(dto)` adopts an incoming `traceparent`;
+- `with billing.with_trace(carrier=headers) as traced: traced(dto)` adopts an incoming `traceparent`;
   the entrypoints do this by themselves.
-- **The execution context is on every signal.** Every key of `bus.context({...})` — or of what an
+- **The execution context is on every signal.** Every key of `billing.context({...})` — or of what an
   interceptor, a hook or `self.context` wrote — goes on the log line, the span and the GlitchTip
   event. The tenant is the execution's (context → authenticated identity → `TENANT` →
   `OTEL_RESOURCE_ATTRIBUTES`); `user_id` (context → identity) is also GlitchTip's user.

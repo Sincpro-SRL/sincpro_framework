@@ -28,7 +28,7 @@ from sincpro_framework.entrypoints.domain import exceptions
 from sincpro_framework.entrypoints.domain.noticed import Noticed
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 KEEP_ALIVE = 15.0
 """Seconds between the comments a quiet stream sends, so a proxy does not close it."""
@@ -37,8 +37,8 @@ UNSEEN = "\x00"
 
 
 def noticed_reads(
-    reads: Iterable[tuple["UseFramework", type]],
-) -> list[tuple[str, "UseFramework", type[Noticed]]]:
+    reads: Iterable[tuple["BoundedContext", type]],
+) -> list[tuple[str, "BoundedContext", type[Noticed]]]:
     """The reads a topic may open, each with the start of the topics it answers — the
     longest first, so the most precise wins.
 
@@ -47,27 +47,27 @@ def noticed_reads(
              ("interaction:sales.BuyTicket:", sales, BuyTicketRead)]
     """
     found = [
-        (dto.notice_topic(bus.name, ""), bus, dto)
-        for bus, dto in reads
+        (dto.notice_topic(bounded_context.name, ""), bounded_context, dto)
+        for bounded_context, dto in reads
         if isinstance(dto, type) and issubclass(dto, Noticed)
     ]
     return sorted(found, key=lambda one: len(one[0]), reverse=True)
 
 
 def read_of(
-    noticed: Sequence[tuple[str, "UseFramework", type[Noticed]]], topic: str
-) -> tuple["UseFramework", type, dict[str, Any]]:
+    noticed: Sequence[tuple[str, "BoundedContext", type[Noticed]]], topic: str
+) -> tuple["BoundedContext", type, dict[str, Any]]:
     """The bus, the read and its payload that open `topic`: the key after the read's start —
     the payload the DTO makes of it (`notice_payload`), else its `id`, else the caller's own
     read (an inbox). `TopicNotFound` for a topic no read answers."""
-    for start, bus, dto in noticed:
+    for start, bounded_context, dto in noticed:
         if topic.startswith(start):
             key = topic[len(start) :]
             payload_of = getattr(dto, "notice_payload", None)
             if payload_of is not None:
-                return bus, dto, payload_of(key)
+                return bounded_context, dto, payload_of(key)
             fields = getattr(dto, "model_fields", {})
-            return bus, dto, ({"id": key} if "id" in fields else {})
+            return bounded_context, dto, ({"id": key} if "id" in fields else {})
     raise exceptions.TopicNotFound(f"no read answers the topic {topic}")
 
 
@@ -97,13 +97,13 @@ def answered_topic(topic: str, answer: Any) -> None:
 
 
 def watched_by_store(
-    opened: Sequence[tuple[str, "UseFramework"]],
+    opened: Sequence[tuple[str, "BoundedContext"]],
 ) -> list[tuple[ChangeNotices, dict[str, str]]]:
     """Each topic under the store and channel its bus tells it on (`notices_of`) — one group
     per store, every topic `UNSEEN` so its position is told when the stream opens."""
     groups: dict[int, tuple[ChangeNotices, dict[str, str]]] = {}
-    for topic, bus in opened:
-        notices = notices_of(bus)
+    for topic, bounded_context in opened:
+        notices = notices_of(bounded_context)
         group = groups.setdefault(id(notices.store), (notices, {}))
         group[1][topic] = UNSEEN
     return list(groups.values())

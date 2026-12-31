@@ -22,7 +22,7 @@ The price uses integer minor units. The dictionary is a dependency of the catalo
 context, so a test or deployment can replace it at composition time.
 
 ```python
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext
 from sincpro_framework.entrypoints import RestGateway, rest
 
 
@@ -36,7 +36,7 @@ class ProductPrice(DataTransferObject):
     currency: str
 
 
-catalog = UseFramework("catalog", log_after_execution=False)
+catalog = BoundedContext("catalog", log_after_execution=False)
 catalog.add_dependency("prices", {"P-100": 1250})
 
 

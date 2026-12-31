@@ -11,7 +11,7 @@ from sqlalchemy import Column, ForeignKey, Integer, MetaData, Numeric, Text, eve
 from sqlalchemy.orm import registry
 from structlog.testing import capture_logs
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.context.services.drafts import Drafts
@@ -139,7 +139,7 @@ def test_a_save_stores_the_totals_its_lines_make(database):
 def test_previewing_other_lines_answers_the_new_totals_and_writes_nothing(database):
     store = Repository(database)
     sale = a_stored_sale(store)
-    bus = UseFramework("sales-preview", log_after_execution=False)
+    bus = BoundedContext("sales-preview", log_after_execution=False)
     bus.add_dependency("repository", store)
 
     @bus.feature(QueryPreviewSale)
@@ -260,8 +260,8 @@ class QueryGetSale(Get[Sale, ResponseSale]):
     pass
 
 
-def a_sales_desk(store: Repository) -> UseFramework:
-    bus = UseFramework("sales-desk", log_after_execution=False)
+def a_sales_desk(store: Repository) -> BoundedContext:
+    bus = BoundedContext("sales-desk", log_after_execution=False)
     bus.add_dependency("repository", store)
     bus.store_context_in(InMemoryContexts())
 
@@ -272,7 +272,7 @@ def a_sales_desk(store: Repository) -> UseFramework:
     return bus
 
 
-def edited(desk: UseFramework, dto: CommandEditSale) -> ResponseEditSale:
+def edited(desk: BoundedContext, dto: CommandEditSale) -> ResponseEditSale:
     answer = desk(dto, ResponseEditSale)
     assert answer is not None
     return answer
@@ -572,7 +572,7 @@ def test_a_preview_reads_the_lines_its_totals_need_even_when_the_detail_names_no
     order_store,
 ):
     order = a_stored_order(order_store)
-    bus = UseFramework("reviewed-orders", log_after_execution=False)
+    bus = BoundedContext("reviewed-orders", log_after_execution=False)
     bus.add_dependency("repository", order_store)
 
     @bus.feature(QueryPreviewOrder)
@@ -725,8 +725,8 @@ def test_a_save_of_an_aggregate_without_derivations_reads_no_relation():
 # ---------------------------------------------------------------------------------------------
 
 
-def order_reads(store: Repository) -> UseFramework:
-    bus = UseFramework("reviewed-order-reads", log_after_execution=False)
+def order_reads(store: Repository) -> BoundedContext:
+    bus = BoundedContext("reviewed-order-reads", log_after_execution=False)
     bus.add_dependency("repository", store)
 
     @bus.feature(QueryPreviewOrder)

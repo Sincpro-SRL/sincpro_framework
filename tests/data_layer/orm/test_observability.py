@@ -19,7 +19,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode
 from sqlalchemy import Select, column, create_engine, insert, select, table, text
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.observability import (
     OPEN_SPANS,
@@ -164,7 +164,7 @@ def test_a_statement_becomes_one_log_line(database, log):
 
 def test_two_databases_that_share_a_logger_name_their_own_lines(tmp_path, log):
     """The logger is the bus's: a database names itself on its lines, and marks no other."""
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
     before = dict(billing.logger.logger_fields)
 
     for name in ("invoices", "archive"):

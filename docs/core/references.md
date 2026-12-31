@@ -50,7 +50,7 @@ it.
 
 | Source | Where it shows in Sincpro |
 |---|---|
-| Eric Evans, [*Domain-Driven Design*](https://www.domainlanguage.com/ddd/) (2003), and the [DDD Reference](https://www.domainlanguage.com/ddd/reference/) | One `UseFramework` bus per bounded context; entities, aggregates, value objects and repositories in the [domain model](domain.md); the context map behind [remote bounded contexts](../entrypoints/remote-contexts.md). |
+| Eric Evans, [*Domain-Driven Design*](https://www.domainlanguage.com/ddd/) (2003), and the [DDD Reference](https://www.domainlanguage.com/ddd/reference/) | Each bounded context is one `BoundedContext`; entities, aggregates, value objects and repositories in the [domain model](domain.md); the context map behind [remote bounded contexts](../entrypoints/remote-contexts.md). |
 | Vaughn Vernon, [*Implementing Domain-Driven Design*](https://www.informit.com/store/implementing-domain-driven-design-9780321834577) (2013) | Aggregates as consistency boundaries saved in one [transaction](persistence/transactions.md); domain events recorded by the aggregate ([events](../application_components/events.md)). |
 | Martin Fowler, [Bounded Context](https://martinfowler.com/bliki/BoundedContext.html), [DDD Aggregate](https://martinfowler.com/bliki/DDD_Aggregate.html), [Value Object](https://martinfowler.com/bliki/ValueObject.html) | The vocabulary of the [Core](README.md) and the [application architecture](application-architecture.md). |
 | Alistair Cockburn, [Hexagonal Architecture](https://alistair.cockburn.us/hexagonal-architecture/) | Domain and use cases at the center; [entrypoints](../entrypoints/README.md) drive them and adapters behind ports are driven by them ([composition](composition.md)). |
@@ -123,7 +123,7 @@ it.
 | [Server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) (WHATWG HTML) | The `/changes` stream of change notices ([live changes](../entrypoints/changes.md)). |
 | [The Idempotency-Key HTTP header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) (IETF draft) | The request key REST hands to [idempotency](../application_components/reliability/idempotency.md). |
 | [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), UUID version 7 | Time-ordered entity and event identifiers ([domain model](domain.md)). |
-| Martin Fowler, [Contract Test](https://martinfowler.com/bliki/ContractTest.html) and [Consumer-Driven Contracts](https://martinfowler.com/articles/consumerDrivenContracts.html) | `HostedContextContract`, `QueueContract` and the adapter contracts ([verify a composed service](../application_components/operate.md)). |
+| Martin Fowler, [Contract Test](https://martinfowler.com/bliki/ContractTest.html) and [Consumer-Driven Contracts](https://martinfowler.com/articles/consumerDrivenContracts.html) | `HostedBoundedContextContract`, `QueueContract` and the adapter contracts ([verify a composed service](../application_components/operate.md)). |
 
 ### Identity
 

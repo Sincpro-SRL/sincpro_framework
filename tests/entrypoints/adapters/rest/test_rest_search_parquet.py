@@ -9,7 +9,7 @@ from decimal import Decimal
 import pyarrow.parquet
 from fastapi.testclient import TestClient
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.data_analysis.export import collection_from_parquet
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
@@ -48,10 +48,10 @@ class EntryJsonReads(EntityReads[Entry]):
     pass
 
 
-def _bus(count: int = 7) -> UseFramework:
+def _bus(count: int = 7) -> BoundedContext:
     repository = MemoryRepository()
     repository.save([Entry(number=n, amount=Decimal(f"{n}.25")) for n in range(1, count + 1)])
-    bus = UseFramework("ledger", log_after_execution=False)
+    bus = BoundedContext("ledger", log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.feature(QueryListEntries)(EntryReads)
     bus.feature(QueryListEntriesAsJson)(EntryJsonReads)

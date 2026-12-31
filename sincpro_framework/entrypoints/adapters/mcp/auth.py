@@ -21,7 +21,7 @@ from sincpro_framework.entrypoints.adapters.mcp import exceptions
 from sincpro_framework.plugins.auth import AccessControl, Credentials, Identity, security
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 IDENTITY_CLAIM = "sincpro_identity"
 """Where a verified identity rides inside FastMCP's access token — in the process, never sent."""
@@ -63,7 +63,9 @@ def _call_state() -> tuple[Identity | None, Credentials | None]:
 
 
 @contextmanager
-def acting_for_tool_call(bus: "UseFramework | None") -> Generator[Identity, None, None]:
+def acting_for_tool_call(
+    bounded_context: "BoundedContext | None",
+) -> Generator[Identity, None, None]:
     """The identity one tool call runs as — see the module's context for the order read.
 
         with acting_for_tool_call(billing) as identity: ...
@@ -77,7 +79,7 @@ def acting_for_tool_call(bus: "UseFramework | None") -> Generator[Identity, None
     Final: otherwise the call's credentials — `None` over stdio — authenticated by the bus's
     `AccessControl` (`security.authenticated_as`), for the duration of the call.
     """
-    if bus is None:
+    if bounded_context is None:
         with nullcontext(security.identity) as unchanged:
             yield unchanged
         return
@@ -86,7 +88,7 @@ def acting_for_tool_call(bus: "UseFramework | None") -> Generator[Identity, None
         with security.as_authenticated(verified, credentials) as identity:
             yield identity
         return
-    with security.authenticated_as(bus, credentials) as identity:
+    with security.authenticated_as(bounded_context, credentials) as identity:
         yield identity
 
 

@@ -1,21 +1,21 @@
 # Error handlers
 
 Source of truth: `sincpro_framework/error_handler.py` and the `add_*_error_handler` docstrings in
-`use_bus.py`. The framework repository's README has an "Error Handling" section with more examples.
+`bounded_context.py`. The framework repository's README has an "Error Handling" section with more examples.
 
 Three chains, one per scope. Register with the matching method; handlers may be added before or after
 the first execution.
 
 ```python
-framework.add_global_error_handler(global_handler)
-framework.add_feature_error_handler(feature_handler)
-framework.add_app_service_error_handler(app_service_handler)
+bounded_context.add_global_error_handler(global_handler)
+bounded_context.add_feature_error_handler(feature_handler)
+bounded_context.add_app_service_error_handler(app_service_handler)
 ```
 
 ## How the scopes nest
 
 ```text
-bus(Command)
+billing(Command)
 └─ global chain            sees whatever leaves the inner scope (and an unknown DTO)
    └─ app service chain    errors raised in an ApplicationService (or that it let through)
       └─ feature chain     errors raised in a Feature or in an interceptor around it
@@ -47,9 +47,9 @@ def base_handler(error):
     return {"ok": False, "detail": str(error)}   # last: always answers
 
 
-framework.add_global_error_handler(auth_handler)          # 1st = runs first
-framework.add_global_error_handler(observability_handler) # 2nd
-framework.add_global_error_handler(base_handler)          # 3rd = final fallback
+bounded_context.add_global_error_handler(auth_handler)          # 1st = runs first
+bounded_context.add_global_error_handler(observability_handler) # 2nd
+bounded_context.add_global_error_handler(base_handler)          # 3rd = final fallback
 ```
 
 ## The swallow trap
@@ -66,7 +66,7 @@ A handler that watches must re-raise (`raise error`) so the next handler runs.
 
 Two consequences that give no error signal:
 
-- **`return_type` is not checked.** `bus(dto, ResponseX)` returns whatever a handler answered (a
+- **`return_type` is not checked.** `billing(dto, ResponseX)` returns whatever a handler answered (a
   dict, `None`) even though the caller's type says `ResponseX`.
 - **A feature handler answers inside orchestrations too.** In an ApplicationService,
   `self.feature_bus(CommandStep(...), ResponseStep)` returns the feature handler's answer, and the
@@ -82,8 +82,8 @@ Two consequences that give no error signal:
   catch-all global handler turns a missing registration into an ordinary answer.
 - Expected traffic (validation, "already exists", auth, idempotency refusals) raises a `ClientError`
   or a `DomainError`: an answer, not a fault — not sent to Sentry, logged at info,
-  `sincpro.fault="false"`, its kind recorded in `sincpro.outcome`. `bus.ignore_sentry_exceptions(...)`
-  (an `isinstance` match) does the same for other errors, `bus.report_sentry_exceptions(...)` the
+  `sincpro.fault="false"`, its kind recorded in `sincpro.outcome`. `billing.ignore_sentry_exceptions(...)`
+  (an `isinstance` match) does the same for other errors, `billing.report_sentry_exceptions(...)` the
   reverse. Handlers still run; a fault is reported even when a handler answers it. An error-rate
   alert reads `sincpro_fault="true"`.
 - A failure answered by a handler is still recorded on `sincpro.use_case.duration` by its kind.

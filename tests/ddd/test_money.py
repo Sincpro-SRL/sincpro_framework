@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_EVEN, Decimal
 import pytest
 from pydantic import ValidationError
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd import (
     Currency,
     CurrencyMismatch,
@@ -180,7 +180,7 @@ def test_a_metric_of_money_is_one_series_per_currency():
     class ResponseCharge(DataTransferObject):
         total: Money
 
-    billing = UseFramework("money-billing", log_after_execution=False)
+    billing = BoundedContext("money-billing", log_after_execution=False)
 
     @billing.feature(CommandCharge)
     @metrics.sums(field_path(ResponseCharge).total)

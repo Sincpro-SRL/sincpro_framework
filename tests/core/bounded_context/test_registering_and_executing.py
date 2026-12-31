@@ -1,7 +1,6 @@
 from sincpro_framework import ApplicationService as _ApplicationService
-from sincpro_framework import DataTransferObject
+from sincpro_framework import BoundedContext, DataTransferObject
 from sincpro_framework import Feature as _Feature
-from sincpro_framework import UseFramework
 
 
 # ----------------------------------------------------------------------
@@ -33,7 +32,7 @@ class DependencyContextType:
         return self.proxy_services.get_client(client_name)
 
 
-fake_bundle_context = UseFramework("fake-bundle-context", log_after_execution=False)
+fake_bundle_context = BoundedContext("fake-bundle-context", log_after_execution=False)
 fake_bundle_context.add_dependency("proxy_services", proxy_service_instance)
 
 

@@ -1,4 +1,4 @@
-"""`BusInterceptorsMixin`: what a `UseFramework` mixes in to wrap its use cases — registering an
+"""`BusInterceptorsMixin`: what a `BoundedContext` mixes in to wrap its use cases — registering an
 interceptor, switching one off, and wrapping each handler when the bus is built."""
 
 from threading import RLock
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 class BusInterceptorsMixin:
-    """What a `UseFramework` adds to wrap its use cases."""
+    """What a `BoundedContext` adds to wrap its use cases."""
 
     _build_lock: RLock
 
@@ -96,7 +96,7 @@ class BusInterceptorsMixin:
                     )
                 )
                 self._registered(
-                    lambda bus: bus.interceptor(
+                    lambda bounded_context: bounded_context.interceptor(
                         *commands,
                         replaces=replaces,
                         before=before,
@@ -116,7 +116,7 @@ class BusInterceptorsMixin:
         with self._build_lock:
             self._interceptors_off.append(interceptor)
             self._registered(
-                lambda bus: bus.without_interceptor(interceptor),
+                lambda bounded_context: bounded_context.without_interceptor(interceptor),
                 f"switching off interceptor {qualified_name(interceptor)}",
             )
 

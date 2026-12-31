@@ -12,7 +12,7 @@ from sqlalchemy import Column, Date, ForeignKey, Integer, MetaData, Table, Text
 from sqlalchemy.orm import registry
 from structlog.testing import capture_logs
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context import ContextKey
 from sincpro_framework.data_layer.orm import Orphans, TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -118,7 +118,7 @@ def store() -> Repository:
 
 
 def imported(store: Repository, *rows: Entity) -> None:
-    with UseFramework("sales-import", log_after_execution=False).context(
+    with BoundedContext("sales-import", log_after_execution=False).context(
         {ContextKey.SKIP_CHECKS: "rows of the old system"}
     ):
         for row in rows:

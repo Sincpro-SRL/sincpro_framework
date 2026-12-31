@@ -5,8 +5,8 @@ from collections.abc import Iterator
 
 from starlette.applications import Starlette
 
-from sincpro_framework import UseFramework
-from sincpro_framework.remote_execution import Attach, serve_contexts
+from sincpro_framework import BoundedContext
+from sincpro_framework.remote_execution import Attach, serve_bounded_contexts
 from sincpro_framework.remote_execution.entrypoint.http import (
     open_host_routes,
 )
@@ -15,10 +15,10 @@ from sincpro_framework.test_environment.infrastructure.http_server import Thread
 TRANSPORTS = ("grpc", "http")
 
 
-def host_over(transport: str, contexts: list[UseFramework]) -> Iterator[str]:
+def host_over(transport: str, contexts: list[BoundedContext]) -> Iterator[str]:
     """Host `contexts` over `transport` in this process; the base address a caller dials."""
     if transport == "grpc":
-        host = serve_contexts(contexts, "127.0.0.1:0", Attach.THREAD)
+        host = serve_bounded_contexts(contexts, "127.0.0.1:0", Attach.THREAD)
         try:
             yield f"grpc://{host.address}"
         finally:

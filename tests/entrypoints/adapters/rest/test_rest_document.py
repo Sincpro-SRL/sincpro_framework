@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Criteria,
@@ -55,9 +55,9 @@ class ResponseCount(DataTransferObject):
     count: int
 
 
-def _lists(count: int) -> UseFramework:
+def _lists(count: int) -> BoundedContext:
     """A tracker with `count` lists of issues, each a `GET` with its criteria."""
-    bus = UseFramework("tracker", log_after_execution=False)
+    bus = BoundedContext("tracker", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
     for number in range(count):
         command = types.new_class(
@@ -68,7 +68,7 @@ def _lists(count: int) -> UseFramework:
     return bus
 
 
-def _closing_by_criteria(bus: UseFramework) -> UseFramework:
+def _closing_by_criteria(bus: BoundedContext) -> BoundedContext:
     """`bus`, with a `POST` that takes a criteria in its body."""
 
     @bus.feature(CommandCloseIssues)
@@ -80,7 +80,7 @@ def _closing_by_criteria(bus: UseFramework) -> UseFramework:
     return bus
 
 
-def _placing_orders(bus: UseFramework) -> UseFramework:
+def _placing_orders(bus: BoundedContext) -> BoundedContext:
     """`bus`, with a `POST` whose body holds the project's own `Item`."""
 
     @bus.feature(CommandPlaceOrder)
@@ -129,7 +129,7 @@ def _unresolved(document: dict[str, Any]) -> list[str]:
     return sorted({one for one in _references(document) if not _holds(document, one)})
 
 
-def _document(bus: UseFramework) -> dict[str, Any]:
+def _document(bus: BoundedContext) -> dict[str, Any]:
     return TestClient(RestGateway([bus]).app()).get("/openapi.json").json()
 
 
@@ -200,7 +200,7 @@ def test_a_class_of_the_project_named_as_one_of_criterias_keeps_its_name_and_its
     assert _unresolved(document) == []
 
 
-def _by_quantity(bus: UseFramework) -> None:
+def _by_quantity(bus: BoundedContext) -> None:
     """A read whose filter is a `Line` of quantities."""
 
     class Line(DataTransferObject):
@@ -216,7 +216,7 @@ def _by_quantity(bus: UseFramework) -> None:
             return None
 
 
-def _by_price(bus: UseFramework) -> None:
+def _by_price(bus: BoundedContext) -> None:
     """A read whose filter is another class named `Line`, of prices."""
 
     class Line(DataTransferObject):
@@ -232,7 +232,7 @@ def _by_price(bus: UseFramework) -> None:
             return None
 
 
-def _by_weight(bus: UseFramework) -> None:
+def _by_weight(bus: BoundedContext) -> None:
     """A read whose filter is a third class named `Line`, of weights."""
 
     class Line(DataTransferObject):
@@ -249,7 +249,7 @@ def _by_weight(bus: UseFramework) -> None:
 
 
 def test_classes_of_one_name_never_point_at_each_others_shape():
-    bus = UseFramework("lines", log_after_execution=False)
+    bus = BoundedContext("lines", log_after_execution=False)
     _by_quantity(bus)
     _by_price(bus)
     _by_weight(bus)
@@ -272,7 +272,7 @@ def test_classes_of_one_name_never_point_at_each_others_shape():
     }
 
 
-def _by_attributes(name: str, given: dict[str, str]) -> UseFramework:
+def _by_attributes(name: str, given: dict[str, str]) -> BoundedContext:
     """A context with a read whose filter is a `Line` of attributes, `given` by default."""
 
     class Line(DataTransferObject):
@@ -281,7 +281,7 @@ def _by_attributes(name: str, given: dict[str, str]) -> UseFramework:
     class QueryByAttributes(Query):
         line: Line
 
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(QueryByAttributes)
     @rest.get("/by-attributes")

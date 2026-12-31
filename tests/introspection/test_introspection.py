@@ -1,8 +1,8 @@
-"""introspection: rich metadata (FeatureOrAppServiceMetadata/DtoMetadata) over a built UseFramework."""
+"""introspection: rich metadata (FeatureOrAppServiceMetadata/DtoMetadata) over a built BoundedContext."""
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.introspection import app_services, dtos, features
 
 
@@ -20,8 +20,8 @@ class Orchestrate(DataTransferObject):
     name: str
 
 
-def _build_framework() -> tuple[UseFramework, type, type]:
-    framework = UseFramework("introspection-test", log_after_execution=False)
+def _build_framework() -> tuple[BoundedContext, type, type]:
+    framework = BoundedContext("introspection-test", log_after_execution=False)
 
     @framework.feature(Ping)
     class PingFeature(Feature):
@@ -79,7 +79,7 @@ def test_dto_metadata_carries_its_own_docstring_only():
 
 
 def test_raises_when_framework_not_built():
-    framework = UseFramework("not-built", log_after_execution=False)
+    framework = BoundedContext("not-built", log_after_execution=False)
 
     with pytest.raises(ValueError):
         features(framework)

@@ -105,7 +105,7 @@ assert (body["kind"], body["limit"]) == ("domain", 500)
 ### Answer it, or pass it on
 
 ```python
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 
 
 class CommandPay(DataTransferObject):
@@ -121,8 +121,8 @@ class CardDeclined(Exception):
     pass
 
 
-def new_payments() -> UseFramework:
-    payments = UseFramework("payments-errors", log_after_execution=False)
+def new_payments() -> BoundedContext:
+    payments = BoundedContext("payments-errors", log_after_execution=False)
 
     @payments.feature(CommandPay)
     class Pay(Feature):

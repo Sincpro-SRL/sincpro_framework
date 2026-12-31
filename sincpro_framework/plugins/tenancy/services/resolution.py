@@ -23,7 +23,7 @@ context, then the identifiers), what was chosen before, the credential's own, th
 
 Context: what a caller sends — through the context or an identifier — is judged against its
 memberships and widened to the branches under it; what the code says (`with_tenant`,
-`bus.context` in code, the deployment) is the code's decision, exact. A request that names a
+`billing.context` in code, the deployment) is the code's decision, exact. A request that names a
 tenant for nobody — a sign-in, a public page on the tenant's subdomain — is in that tenant if the
 catalog serves it: what it may do there is auth's to decide. Validated once per execution and
 never cached across them: a member taken out of a tenant, or a tenant suspended, is refused from

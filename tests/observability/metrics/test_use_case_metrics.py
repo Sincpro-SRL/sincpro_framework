@@ -16,9 +16,9 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.data_layer.caching.domain.exceptions import AlreadyInProgress
@@ -64,8 +64,8 @@ def recorder() -> Iterator[InMemoryRecorder]:
         yield recorded
 
 
-def _billing() -> UseFramework:
-    bus = UseFramework("billing", log_after_execution=False)
+def _billing() -> BoundedContext:
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @metrics.counts(by=field_path(CommandIssueInvoice).currency)
@@ -82,7 +82,7 @@ def _billing() -> UseFramework:
     return bus
 
 
-def _issue(bus: UseFramework, total: str = "10", currency: Currency = Currency.BOB) -> None:
+def _issue(bus: BoundedContext, total: str = "10", currency: Currency = Currency.BOB) -> None:
     bus(
         CommandIssueInvoice(customer_id="c-1", currency=currency, total=Decimal(total)),
         ResponseIssueInvoice,
@@ -95,7 +95,7 @@ def _issue(bus: UseFramework, total: str = "10", currency: Currency = Currency.B
 def test_every_use_case_is_timed_with_its_context_and_outcome(recorder):
     """Rate, errors and latency of every use case of every bounded context — without one line
     in the use case."""
-    bus = UseFramework("crm", log_after_execution=False)
+    bus = BoundedContext("crm", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     class Plain(Feature):
@@ -266,7 +266,7 @@ def test_a_label_is_a_field_reference_never_a_value():
 
 
 def test_instruments_declared_on_the_use_case_are_named_by_their_attribute(recorder):
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     class IssueInvoice(Feature):
@@ -310,7 +310,7 @@ def test_instruments_declared_on_the_use_case_are_named_by_their_attribute(recor
 
 
 def test_a_timed_block_that_raises_is_timed_as_its_failure(recorder):
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     class IssueInvoice(Feature):
@@ -354,7 +354,7 @@ def test_a_recorder_that_raises_never_fails_the_use_case():
 
 def test_a_recorder_that_raises_never_fails_an_instrument_recorded_by_hand():
     """Inside `execute` nothing else stands between the instrument and the use case."""
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     class IssueInvoice(Feature):
@@ -394,7 +394,7 @@ def test_a_counter_never_goes_down(recorder):
     class ResponseRefund(DataTransferObject):
         amount: Decimal
 
-    refunds = UseFramework("billing", log_after_execution=False)
+    refunds = BoundedContext("billing", log_after_execution=False)
 
     @refunds.feature(CommandRefund)
     @metrics.sums(field_path(ResponseRefund).amount)
@@ -411,8 +411,8 @@ def test_a_counter_never_goes_down(recorder):
 # --- what a failure is called: what it declares, and whether it is a fault ------------------
 
 
-def _failing(error: Exception) -> UseFramework:
-    bus = UseFramework("billing", log_after_execution=False)
+def _failing(error: Exception) -> BoundedContext:
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     class Failing(Feature):
@@ -422,7 +422,7 @@ def _failing(error: Exception) -> UseFramework:
     return bus
 
 
-def _outcome_of_a_run(bus: UseFramework, recorder: InMemoryRecorder) -> dict[str, str]:
+def _outcome_of_a_run(bus: BoundedContext, recorder: InMemoryRecorder) -> dict[str, str]:
     with pytest.raises(Exception):
         bus(CommandIssueInvoice(customer_id="c", currency=Currency.BOB, total=Decimal(1)))
     ((labels, _),) = recorder.observations(USE_CASE_DURATION)
@@ -498,7 +498,7 @@ def test_what_the_bus_ignores_or_reports_turns_the_fault_and_never_the_kind(reco
 
 
 def test_a_timed_block_reads_the_fault_as_its_bus_does(recorder):
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
     bus.ignore_sentry_exceptions(InvoiceRefused)
 
     @bus.feature(CommandIssueInvoice)

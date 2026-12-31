@@ -1,4 +1,5 @@
-"""The context as a bus holds it: `bus.context(...)`, `self.context`, `bus.current_context()`.
+"""The context as a bus holds it: `billing.context(...)`, `self.context`,
+`billing.current_context()`.
 
     with billing.context({"tenant_id": "acme", "user_id": "ana"}):     a scope for the block
         billing(CommandIssueInvoice(...))                              reads tenant_id, user_id
@@ -7,7 +8,7 @@
 **Entering a bus is entering its node.** The first time a call reaches a bus, the bus's own node
 (`ContextLevel.BUS` — what it publishes for every execution of its own) goes under the node in play, and the
 call's scope under it: an entrypoint when nothing opened the flow, a scope otherwise. A nested call to
-the same bus, or one inside its `bus.context(...)`, joins the scope already open.
+the same bus, or one inside its `billing.context(...)`, joins the scope already open.
 
 **What `global_scope=True` writes is the bus's node**: every execution of this bus reads it live —
 running ones included — and the block's end puts back what was there.
@@ -26,22 +27,22 @@ from sincpro_framework.context.infrastructure.closed_scopes import CLOSED_SCOPES
 from sincpro_framework.sincpro_logger import writes_debug
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
 class FrameworkContext:
-    """`bus.context(...)`: a scope of the bus for the block — or, with `global_scope`, what the
-    bus publishes for every execution of its own."""
+    """`billing.context(...)`: a scope of the bus for the block — or, with `global_scope`, what
+    the bus publishes for every execution of its own."""
 
     def __init__(
         self,
-        framework_instance: "UseFramework",
+        bounded_context: "BoundedContext",
         context: Mapping[Any, Any] | None = None,
         global_scope: bool = False,
         kind: EntrypointKind | None = None,
     ) -> None:
         """Hold what the block opens with — a copy of `context` — nothing entered yet: the
-        scope opens at `__enter__`, so one `bus.context(...)` built ahead of the `with` costs
+        scope opens at `__enter__`, so one `billing.context(...)` built ahead of the `with` costs
         nothing.
 
             billing.context({"tenant_id": "acme"})
@@ -50,7 +51,7 @@ class FrameworkContext:
 
         The mapping is copied: changing it after the call changes nothing in the block."""
         self._is_entered: bool = False
-        self.framework = framework_instance
+        self.bounded_context = bounded_context
         self.context: dict[Any, Any] = dict(context or {})
         self.global_scope = global_scope
         self.kind = kind
@@ -59,11 +60,11 @@ class FrameworkContext:
         self._published_before: Mapping[Any, Any] | None = None
         self._published_keys: list[Any] = []
 
-    def __enter__(self) -> "UseFramework":
-        """Open the block's context and answer the bus to call inside it.
+    def __enter__(self) -> "BoundedContext":
+        """Open the block's context and answer the bounded context to call inside it.
 
-        Context: a `with` block is the one place a caller says what its executions run with;
-        the bus answered is the same bus, so `with billing.context(...) as bus: bus(dto)` and
+        Context: a `with` block is the one place a caller says what its executions run with. What
+        it answers is the same object, so `with billing.context(...) as opened: opened(dto)` and
         `billing(dto)` inside the block are one thing.
 
         1. Entered twice is a mistake: `RuntimeError`.
@@ -71,23 +72,25 @@ class FrameworkContext:
            aside for the end.
         3. Otherwise a scope of the bus opens with the values — an entrypoint of `kind` when
            no flow is open.
-        Final: the bus.
+        Final: the bounded context.
         """
         if self._is_entered:
             raise RuntimeError("Context manager is already entered")
         self._is_entered = True
-        framework = self.framework
+        bounded_context = self.bounded_context
         if self.global_scope:
-            published = framework._coerced(self.context)
-            self._published_before = framework._published.current
+            published = bounded_context._coerced(self.context)
+            self._published_before = bounded_context._published.current
             self._published_keys = list(published)
-            framework._published.update(published)
+            bounded_context._published.update(published)
         else:
-            self._block = framework._scope(framework._coerced(self.context), self.kind)
+            self._block = bounded_context._scope(
+                bounded_context._coerced(self.context), self.kind
+            )
             self._node = self._block.__enter__()
-        if writes_debug(framework.logger):
-            framework.logger.debug(f"with context: {sorted(map(str, self.context))}")
-        return framework
+        if writes_debug(bounded_context.logger):
+            bounded_context.logger.debug(f"with context: {sorted(map(str, self.context))}")
+        return bounded_context
 
     def __exit__(self, error_type: Any, error: Any, traceback: Any) -> Literal[False]:
         """Close the block's context and let any exception through.
@@ -102,7 +105,7 @@ class FrameworkContext:
         if self.global_scope:
             before = self._published_before
             if before is not None:
-                published = self.framework._published
+                published = self.bounded_context._published
                 published.update(
                     {key: before[key] for key in self._published_keys if key in before}
                 )

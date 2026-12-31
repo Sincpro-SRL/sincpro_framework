@@ -71,7 +71,7 @@ sequenceDiagram
 ```python
 from datetime import UTC, datetime, timedelta
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext
 
 
 class QueryPending(ReadOnly):
@@ -86,8 +86,8 @@ class CommandIssueInvoice(DataTransferObject):
     payment_id: str
 
 
-payments = UseFramework("payments", log_after_execution=False)
-invoicing = UseFramework("invoicing", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
+invoicing = BoundedContext("invoicing", log_after_execution=False)
 issued: list[tuple[str, str]] = []
 
 
@@ -113,8 +113,8 @@ from sincpro_framework.entrypoints.adapters.cron import Cron, Crons, Missed, Ove
 
 
 class NightlyDependencies:
-    payments: UseFramework
-    invoicing: UseFramework
+    payments: BoundedContext
+    invoicing: BoundedContext
 
 
 nightly = Crons[NightlyDependencies]("nightly")             # its name in the logs and the traces
@@ -235,7 +235,7 @@ assert list(manual.status()) == ["extended.Reconcile"]
 | `.run()`, `.stop()`, `.wait()` | Look until stopped; stop looking and finish; wait for what is running |
 | `.run_now(CronClass)` | This one now, recorded as any other |
 | `.plan(until)`, `.status()` | What will run; the last run, the last that went well and the next tick |
-| `interaction_sweeps(bus)` | One registry more: the sweep of each [interaction](../application_components/interactions.md) the bus has |
+| `interaction_sweeps(billing)` | One registry more: the sweep of each [interaction](../application_components/interactions.md) the bus has |
 
 | Record of runs | For |
 |---|---|

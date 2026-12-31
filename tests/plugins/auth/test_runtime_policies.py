@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.store import StoreUnavailable
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.exceptions import ProgrammingError
@@ -71,9 +71,9 @@ class Recorder:
 APPROVE = f"{__name__}.CommandApprovePayment"
 
 
-def billing(auth: AccessControl[PaymentPermission]) -> UseFramework:
+def billing(auth: AccessControl[PaymentPermission]) -> BoundedContext:
     """A bus whose approval requires reading, in code — and nothing more."""
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandApprovePayment)
     @auth.requires(PaymentPermission.READ)
@@ -107,7 +107,7 @@ def guarded(store: Any = None, **options: Any) -> AccessControl[PaymentPermissio
     )
 
 
-def run(bus: UseFramework, dto: Any, identity: Identity) -> Answer:
+def run(bus: BoundedContext, dto: Any, identity: Identity) -> Answer:
     with security.as_identity(identity):
         answered = bus(dto, Answer)
     assert answered is not None
@@ -205,7 +205,7 @@ def test_what_cannot_hold_is_refused() -> None:
 def test_two_contexts_with_a_command_of_one_name_never_share_what_is_added() -> None:
     auth = guarded()
     billing(auth)
-    payroll = UseFramework("payroll", log_after_execution=False)
+    payroll = BoundedContext("payroll", log_after_execution=False)
 
     class CommandApprovePayment(DataTransferObject):  # payroll's own, of the same name
         number: str

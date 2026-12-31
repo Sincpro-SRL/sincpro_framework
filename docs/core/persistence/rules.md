@@ -240,11 +240,11 @@ assert repository.get(Sale, sale.id).payment_term == "60 days"
 ### What needs something outside is a hook
 
 ```python
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context import ContextKey
 from sincpro_framework.ddd.repositories import Hook, Hooks
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 
 
 class CreditBook:

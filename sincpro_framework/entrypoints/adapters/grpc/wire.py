@@ -18,6 +18,7 @@ from typing import Any, NoReturn
 
 from pydantic import ValidationError
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.failures import said_to_the_caller
 from sincpro_framework.context import EntrypointKind, use_context
 from sincpro_framework.entrypoints.adapters.grpc import exceptions, proto
@@ -39,7 +40,6 @@ from sincpro_framework.observability import process
 from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.problem import problem_of
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.use_bus import UseFramework
 
 REFLECTION_MISSING = (
     "grpcio-reflection is not installed; serving without server reflection. "
@@ -175,20 +175,20 @@ def _told(error: Exception, kind: exceptions.FailureKind, code: Any) -> str:
 
 
 def refusal_metadata(
-    error: exceptions.AuthError, framework: UseFramework
+    error: exceptions.AuthError, bounded_context: BoundedContext
 ) -> tuple[tuple[str, str], ...]:
     """What a refused caller reads besides the code: why, and — for nobody known — where to get
     a credential, as `www-authenticate`."""
     metadata = [("sp-auth-refusal", json.dumps(error.refusal_body()))]
     if isinstance(error, exceptions.Unauthenticated):
         metadata += [
-            ("www-authenticate", one) for one in security.challenges([framework], error)
+            ("www-authenticate", one) for one in security.challenges([bounded_context], error)
         ]
     return tuple(metadata)
 
 
 def status_for(
-    error: Exception, domain: str, subject: str, framework: UseFramework
+    error: Exception, domain: str, subject: str, bounded_context: BoundedContext
 ) -> RichStatus:
     """The `google.rpc.Status` a failure the bus raised is answered with (AIP-193).
 
@@ -244,7 +244,7 @@ def status_for(
     )
     trailing = tuple(rpc_status.to_status(status).trailing_metadata)
     if isinstance(error, exceptions.AuthError):
-        trailing += refusal_metadata(error, framework)
+        trailing += refusal_metadata(error, bounded_context)
     return RichStatus(code, message, trailing)
 
 
@@ -272,7 +272,7 @@ def _abort(context: Any, status: RichStatus) -> NoReturn:
 
 def through_the_bus(
     context: Any,
-    framework: UseFramework,
+    bounded_context: BoundedContext,
     domain: str,
     subject: Callable[[], str],
     call: CallFn,
@@ -308,7 +308,7 @@ def through_the_bus(
         if not isinstance(error, ValidationError) and not process.was_reported(error):
             logger.exception("gRPC call [%s] in [%s] failed", subject(), domain)
         with use_context().scoped(call_context):
-            status = status_for(error, domain, subject(), framework)
+            status = status_for(error, domain, subject(), bounded_context)
         _abort(context, status)
 
 
@@ -327,7 +327,7 @@ def method_handler(spec: GrpcMethodSpec) -> Any:
         """One call: the Struct as a Scalar through the bus, the answer back as a Struct."""
         answered = through_the_bus(
             context,
-            spec.framework,
+            spec.bounded_context,
             spec.package,
             lambda: command,
             spec.operation.call,

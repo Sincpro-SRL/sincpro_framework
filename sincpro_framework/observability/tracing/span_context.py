@@ -1,5 +1,5 @@
 """
-FrameworkSpanContext — context manager returned by UseFramework.with_trace().
+FrameworkSpanContext — context manager returned by BoundedContext.with_trace().
 
 Responsibilities:
   1. Log correlation: binds trace_id/span_id to the shared LoggerProxy so all
@@ -31,18 +31,18 @@ from sincpro_framework.observability.domain import ObservabilityIdentity
 from sincpro_framework.observability.tracing.setup import OTEL_AVAILABLE, tracer_for
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 SPAN_ID_LENGTH = 16
 """How many hex digits a span id has, on a W3C `traceparent` and in OpenTelemetry."""
 
 
 class FrameworkSpanContext:
-    """Context manager that sets up tracing for a UseFramework execution block."""
+    """Context manager that sets up tracing for a BoundedContext execution block."""
 
     def __init__(
         self,
-        framework: "UseFramework",
+        bounded_context: "BoundedContext",
         identity: ObservabilityIdentity,
         trace_id: str | None = None,
         span_id: str | None = None,
@@ -58,7 +58,7 @@ class FrameworkSpanContext:
 
         What `__enter__` attaches — the OTel token, the root span, the logger's and the
         framework's context blocks — starts empty, for `__exit__` to undo."""
-        self.framework = framework
+        self.bounded_context = bounded_context
         self._identity = identity
         self._trace_id = trace_id
         self._span_id = span_id
@@ -74,7 +74,7 @@ class FrameworkSpanContext:
     # Context manager protocol
     # ------------------------------------------------------------------
 
-    def __enter__(self) -> "UseFramework":
+    def __enter__(self) -> "BoundedContext":
         """Open the block: answer the bus, its executions now on the resolved trace.
 
         1. The trace is resolved, and the OTel context attached when there is one to attach.
@@ -87,7 +87,7 @@ class FrameworkSpanContext:
         # Bind to shared LoggerProxy — propagates to FeatureBus,
         # ApplicationServiceBus and FrameworkBus automatically because they all
         # share the same LoggerProxy instance.
-        self._log_context = self.framework.logger.context(
+        self._log_context = self.bounded_context.logger.context(
             trace_id=resolved_trace_id, span_id=resolved_span_id
         )
         try:
@@ -101,12 +101,12 @@ class FrameworkSpanContext:
         # Make trace_id/span_id available inside Feature/ApplicationService
         # via self.context.get("trace_id") without any extra imports.
         self._framework_context = FrameworkContext(
-            self.framework,
+            self.bounded_context,
             {"trace_id": resolved_trace_id, "span_id": resolved_span_id},
         )
         self._framework_context.__enter__()
 
-        return self.framework
+        return self.bounded_context
 
     def _cleanup_otel(self) -> None:
         """Detach the OTel context token and end the root span if present.
@@ -206,10 +206,10 @@ class FrameworkSpanContext:
         import opentelemetry.context
         import opentelemetry.trace
 
-        tracer = tracer_for(self._identity.bus)
+        tracer = tracer_for(self._identity.bounded_context)
         if tracer is None:
             return str(uuid4()), str(uuid4())
-        self._root_span = tracer.start_span(self._identity.bus)
+        self._root_span = tracer.start_span(self._identity.bounded_context)
         opened = opentelemetry.trace.set_span_in_context(self._root_span)
         self._otel_token = opentelemetry.context.attach(opened)
 

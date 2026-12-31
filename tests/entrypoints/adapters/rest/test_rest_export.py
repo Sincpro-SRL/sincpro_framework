@@ -9,7 +9,7 @@ from decimal import Decimal
 import pyarrow.parquet
 from fastapi.testclient import TestClient
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, Export, Streamed
 from sincpro_framework.entrypoints import RestGateway, rest
@@ -33,7 +33,7 @@ class SaleReads(EntityReads[Sale]):
 def _client(count: int) -> TestClient:
     repository = MemoryRepository()
     repository.save([Sale(number=n, total=Decimal(f"{n}.50")) for n in range(1, count + 1)])
-    bus = UseFramework("shop", log_after_execution=False)
+    bus = BoundedContext("shop", log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.feature(QueryExportSales)(SaleReads)
     return TestClient(RestGateway([bus]).app())
@@ -79,7 +79,7 @@ def test_the_client_contract_says_the_answer_is_streamed_bytes():
     from sincpro_framework.entrypoints.entrypoint.client_contract import client_contracts
 
     repository = MemoryRepository()
-    bus = UseFramework("shop", log_after_execution=False)
+    bus = BoundedContext("shop", log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.feature(QueryExportSales)(SaleReads)
 

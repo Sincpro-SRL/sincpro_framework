@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import model_validator
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.data_layer.caching.domain.exceptions import (
     AlreadyInProgress,
     KeyReused,
@@ -105,7 +105,7 @@ FAILURES: dict[str, Exception] = {
 }
 
 
-def _guarded() -> tuple[UseFramework, AccessControl[BillingPermission]]:
+def _guarded() -> tuple[BoundedContext, AccessControl[BillingPermission]]:
     auth = AccessControl[BillingPermission](
         providers=[
             StaticProvider(
@@ -116,7 +116,7 @@ def _guarded() -> tuple[UseFramework, AccessControl[BillingPermission]]:
             )
         ]
     )
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE)
@@ -149,12 +149,12 @@ def _guarded() -> tuple[UseFramework, AccessControl[BillingPermission]]:
 
 
 @pytest.fixture
-def bus() -> UseFramework:
+def bus() -> BoundedContext:
     return _guarded()[0]
 
 
 @pytest.fixture
-def client(bus: UseFramework) -> TestClient:
+def client(bus: BoundedContext) -> TestClient:
     return TestClient(RestGateway([bus]).app(), raise_server_exceptions=False)
 
 
@@ -191,7 +191,7 @@ def test_the_identity_authenticated_reaches_the_use_case(client: TestClient) -> 
     assert issued.json() == {"number": "F-1", "by": "user:1"}
 
 
-def _hand_written(bus: UseFramework) -> TestClient:
+def _hand_written(bus: BoundedContext) -> TestClient:
     app = FastAPI(separate_input_output_schemas=False)
     install_problem_handlers(app)
     router = APIRouter(prefix="/mine")
@@ -226,7 +226,7 @@ PARENT_TRACE = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
     ],
 )
 def test_a_hand_written_route_answers_exactly_what_the_generated_one_does(
-    bus: UseFramework, client: TestClient, body: Any, headers: Any, route: str
+    bus: BoundedContext, client: TestClient, body: Any, headers: Any, route: str
 ) -> None:
     sent = {**headers, "traceparent": PARENT_TRACE}
     generated = client.post(f"/billing/{route}", json=body, headers=sent)
@@ -349,10 +349,10 @@ class Paid(DataTransferObject):
     key: str | None
 
 
-def _payments() -> tuple[UseFramework, list[int]]:
+def _payments() -> tuple[BoundedContext, list[int]]:
     idempotency = Idempotency(InMemoryKeyValue())
     runs: list[int] = []
-    bus = UseFramework("payments", log_after_execution=False)
+    bus = BoundedContext("payments", log_after_execution=False)
 
     @bus.feature(CommandPay)
     @rest.post("/payments")

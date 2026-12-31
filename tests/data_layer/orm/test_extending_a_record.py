@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Table, Text, event
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.exceptions import ProgrammingError, StaleAggregate
 from sincpro_framework.data_layer.orm import (
@@ -208,7 +208,7 @@ def test_the_form_of_the_core_gives_a_field_of_one_module_to_a_record_of_another
     class CommandEditOrder(Edit[Order, ResponseOrder]):
         pass
 
-    orders = UseFramework("orders", log_after_execution=False)
+    orders = BoundedContext("orders", log_after_execution=False)
     orders.add_dependency("repository", store)
     orders.store_context_in(InMemoryContexts())
 

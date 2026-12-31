@@ -2,12 +2,12 @@
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.registry import Registry, registry
 
 
-def _bus(name: str) -> UseFramework:
-    return UseFramework(name, log_after_execution=False)
+def _bus(name: str) -> BoundedContext:
+    return BoundedContext(name, log_after_execution=False)
 
 
 def test_buses_come_back_in_the_order_they_were_added():
@@ -36,7 +36,7 @@ def test_a_different_bus_under_the_same_name_is_refused():
     held = Registry()
     held.add(_bus("billing"))
 
-    with pytest.raises(exceptions.BusAlreadyRegistered) as refused:
+    with pytest.raises(exceptions.BoundedContextAlreadyRegistered) as refused:
         held.add(_bus("billing"))
 
     assert refused.value.name == "billing"
@@ -46,7 +46,7 @@ def test_a_different_bus_under_the_same_name_is_refused():
 def test_an_unknown_name_says_it_is_not_registered():
     held = Registry()
 
-    with pytest.raises(exceptions.BusNotRegistered) as missing:
+    with pytest.raises(exceptions.BoundedContextNotRegistered) as missing:
         held.get("billing")
 
     assert missing.value.name == "billing"
@@ -74,7 +74,7 @@ def test_a_reference_is_not_held_and_one_this_process_serves_is():
 
     assert remote.is_reference
     assert held.all() == () and "registry-remote" not in held
-    with pytest.raises(exceptions.BusNotRegistered):
+    with pytest.raises(exceptions.BoundedContextNotRegistered):
         held.get("registry-remote")
 
     served = _bus("registry-served")
@@ -93,7 +93,7 @@ def test_a_bus_pointed_elsewhere_after_it_was_added_leaves_the_registry():
     billing.hosted_by("grpc://billing-service:50051?timeout=5")
 
     assert held.all() == ()
-    with pytest.raises(exceptions.BusNotRegistered):
+    with pytest.raises(exceptions.BoundedContextNotRegistered):
         held.get("registry-leaves")
 
 

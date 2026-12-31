@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from sincpro_framework import exceptions
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.naming import local_name, registered_name
 from sincpro_framework.common.serialization import document_text, document_version
 from sincpro_framework.ddd.events import DomainEvent
@@ -46,7 +47,6 @@ from sincpro_framework.entrypoints.domain.noticed import Noticed
 from sincpro_framework.entrypoints.domain.surface import ManifestEntry
 from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 from sincpro_framework.introspection import metamodel_of
-from sincpro_framework.use_bus import UseFramework
 
 FORMAT = "sincpro.client-contract/1"
 """What a client reads the document as; a change to its shape that breaks a reader is another
@@ -105,11 +105,11 @@ def client_contracts(
         client_contracts(rest, events=True)   ->  {"billing": {…, "events": {"billing.…": …}}}
 
     1. Each gateway's surface: its manifest lines (`manifest`) and how its wire reaches each
-       operation (`addresses`), by the alias of their context; an alias that names two bounded
-       contexts across the gateways is refused.
-    2. Per context, the metamodel of what the gateways expose (`metamodel_of`): what a client
-       calls, each model as its contract, what they share written once — and, asked for, the
-       domain events of the whole bus.
+       operation (`addresses`), by the alias of their bounded context; an alias that names two of
+       them across the gateways is refused.
+    2. For each one, the metamodel of what the gateways expose (`metamodel_of`): what a client
+       calls, each model as its contract, what they share written once — and, asked for, all of
+       its domain events.
     3. Each operation with its deprecation (`_deprecation`) — and a read whose changes are
        told on a topic, with the topic's start (`notice_topic`, `{key}` its last part) —; each
        wire's bindings, of the operations in the contract, by the same identity (`_binding`).
@@ -117,22 +117,22 @@ def client_contracts(
     asked —, `version` the fingerprint of all of it.
     """
     listed = [gateways] if isinstance(gateways, Gateway) else list(gateways)
-    buses: dict[str, UseFramework] = {}
+    bounded_contexts: dict[str, BoundedContext] = {}
     published: dict[str, list[tuple[ManifestEntry, dict[str, Any]]]] = {}
     for gateway in listed:
         catalogs, addresses = gateway.catalogs, gateway.addresses()
         for entry in gateway.manifest():
-            bus = catalogs[entry.context].framework_instance
-            held = buses.setdefault(entry.context, bus)
-            if held is not bus:
+            bounded_context = catalogs[entry.alias].bounded_context
+            held = bounded_contexts.setdefault(entry.alias, bounded_context)
+            if held is not bounded_context:
                 raise exceptions.ProgrammingError(
-                    f"{entry.context!r} publishes {held.name} on one gateway and {bus.name} on "
+                    f"{entry.alias!r} publishes {held.name} on one gateway and {bounded_context.name} on "
                     f"another: an alias names one bounded context in a client contract"
                 )
-            published.setdefault(entry.context, []).append((entry, addresses[entry.command]))
+            published.setdefault(entry.alias, []).append((entry, addresses[entry.command]))
     topics = {
-        registered_name(one.operation.command, one.operation.bus.name): (
-            f"{one.operation.command.notice_topic(one.operation.bus.name, '')}{{key}}"
+        registered_name(one.operation.command, one.operation.bounded_context.name): (
+            f"{one.operation.command.notice_topic(one.operation.bounded_context.name, '')}{{key}}"
         )
         for gateway in listed
         for one in gateway.surface()
@@ -140,10 +140,10 @@ def client_contracts(
     }
     contracts: dict[str, dict[str, Any]] = {}
     for alias in sorted(published):
-        lines, bounded_context = published[alias], buses[alias].name
+        bounded_context, lines = bounded_contexts[alias], published[alias]
         metamodel = metamodel_of(
-            buses[alias],
-            {local_name(entry.command, bounded_context) for entry, _ in lines},
+            bounded_context,
+            {local_name(entry.command, bounded_context.name) for entry, _ in lines},
             events=events,
         )
         operations = metamodel["operations"]
@@ -159,7 +159,7 @@ def client_contracts(
                 bindings.setdefault(entry.wire, {})[entry.command] = _binding(entry, address)
         content = {
             "format": FORMAT,
-            "bounded_context": bounded_context,
+            "bounded_context": bounded_context.name,
             "alias": alias,
             "models": metamodel["models"],
             "operations": operations,

@@ -3,7 +3,7 @@ like any other: `replaces=None` names it."""
 
 import pytest
 
-from sincpro_framework import Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, Feature, exceptions
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 
@@ -11,8 +11,8 @@ class CommandAsk(DataTransferObject):
     question: str
 
 
-def assistant_bus() -> UseFramework:
-    bus = UseFramework("assistant-none", log_after_execution=False)
+def assistant_bus() -> BoundedContext:
+    bus = BoundedContext("assistant-none", log_after_execution=False)
     bus.add_dependency("language_model", None)  # no API key: no model
 
     @bus.feature(CommandAsk)
@@ -40,7 +40,7 @@ def test_a_name_taken_without_replaces_is_still_refused():
 
 
 def test_replacing_none_where_nothing_is_registered_works():
-    bus = UseFramework("assistant-empty", log_after_execution=False)
+    bus = BoundedContext("assistant-empty", log_after_execution=False)
 
     bus.add_dependency("language_model", str.upper, replaces=None)
 

@@ -18,7 +18,7 @@ payment term of the customer picked). Full page: `docs/core/persistence/rules.md
 
 Can the rule be judged with the record alone? → `@check` (domain; no dependencies; the form
 sees it while typing). Needs a dependency, the caller or another aggregate? → hook
-`before_save` (application; `self.<dep>`, `self.context`, `self.bus`; inside the save's
+`before_save` (application; `self.<dep>`, `self.context`, `self.bounded_context`; inside the save's
 transaction; ordered with `after=`/`sequence=`; gated). Save order: computations → checks →
 `before_save` hooks. Hooks do not run in drafts/previews and are not skipped by
 `SKIP_CHECKS` (a hook or a gate reads the key to skip too).
@@ -89,7 +89,7 @@ declaration and changes the body.
 ## Imports and migrations
 
 ```python
-with bus.context({ContextKey.SKIP_CHECKS: "legacy import 2026-11"}):
+with billing.context({ContextKey.SKIP_CHECKS: "legacy import 2026-11"}):
     repository.save(record)        # computes, skips checks; one warning per execution with reason + user
 ```
 

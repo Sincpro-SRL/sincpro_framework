@@ -112,7 +112,7 @@ class Publisher[Answer]:
         in      DatasetRegistered(...), forwarding      →  Future[Forwarded], at once
 
         **A queue carries facts, not orders.** A command is something one bus is asked to do,
-        and it is asked directly — `bus(CommandStartRun(...))`. What goes out here already
+        and it is asked directly — `billing(CommandStartRun(...))`. What goes out here already
         happened, which is why everybody who hears it may react and nobody has to.
         """
         return self._publication.put(event, return_type)

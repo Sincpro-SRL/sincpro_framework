@@ -1,6 +1,6 @@
-"""`BusContextMixin`: what a `UseFramework` mixes in to hold the context — its published node, its
-schema, its providers, the store it shares, and `bus.context(...)` with the registrations that
-configure them."""
+"""`BusContextMixin`: what a `BoundedContext` mixes in to hold the context — its published node,
+its schema, its providers, the store it shares, and `billing.context(...)` with the
+registrations that configure them."""
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
@@ -36,30 +36,30 @@ if TYPE_CHECKING:
 
 
 class BusContextMixin:
-    """What a `UseFramework` adds to hold the context: its published node, its schema, its
+    """What a `BoundedContext` adds to hold the context: its published node, its schema, its
     providers."""
 
     bus: "FrameworkBus | None"
     hidden_in_logs: frozenset[str]
-    """The context keys this bus hides from every signal — `UseFramework(hide_in_logs=...)`."""
+    """The context keys this bus hides from every signal — `BoundedContext(hide_in_logs=...)`."""
     _registrations: list[Callable[[Any], Any]]
 
     if TYPE_CHECKING:
 
         @property
         def name(self) -> str:
-            """The bus's name — declared for the type checker; `UseFramework` defines it."""
+            """The bus's name — declared for the type checker; `BoundedContext` defines it."""
             ...
 
     def _init_context_storage(self) -> None:
         """The context state a bus starts with: nothing published, no schema, no providers, no
-        shared store — called once when the `UseFramework` is built."""
+        shared store — called once when the `BoundedContext` is built."""
         self._published = Values()
         """What this bus publishes for every execution of its own — its `ContextLevel.BUS` node's values."""
         self._context_schema: TypeAdapter[Any] | None = None
         self._context_providers: list[ContextProvider] = []
         self.shared_context: SharedContext | None = None
-        """The store this bus shares its context through — `bus.store_context_in(store)`."""
+        """The store this bus shares its context through — `billing.store_context_in(store)`."""
 
     def _entered_here(self) -> bool:
         """Whether the node in play stands in a scope of this bus already."""
@@ -107,10 +107,10 @@ class BusContextMixin:
         """The context in play, as this bus sees it — the object `self.context` is in a handler,
         read-only, from anywhere:
 
-            Database(url, actor=lambda: bus.current_context().get("user_id"))
+            Database(url, actor=lambda: billing.current_context().get("user_id"))
 
         A callable stored once at wiring time answers for every later request: it is read when
-        it is asked. Writing is `bus.context(...)`'s, `self.context`'s and `use_context()`'s.
+        it is asked. Writing is `billing.context(...)`'s, `self.context`'s and `use_context()`'s.
         """
         context = self._get_context()
         return Context(context._node, self, writable=False)
@@ -128,7 +128,8 @@ class BusContextMixin:
         return {**values, **(typed if isinstance(typed, Mapping) else typed.__dict__)}
 
     def _bind_context_to_handlers(self, bus: "FrameworkBus") -> None:
-        """Each handler of `bus` — the generation being built — reads its context from this one."""
+        """Each handler of `bounded_context` — the generation being built — reads its context
+        from this one."""
         for feature in bus.feature_bus.feature_registry.values():
             feature.bind_to_framework(self)
         for app_service in bus.app_service_bus.app_service_registry.values():
@@ -186,7 +187,9 @@ class BusContextMixin:
                 ContextProvider(function, tuple(needs), tuple(gives))
             )
             self._registrations.append(
-                lambda bus: bus.context_provider(needs, gives)(function)
+                lambda bounded_context: bounded_context.context_provider(needs, gives)(
+                    function
+                )
             )
             return function
 
@@ -200,7 +203,9 @@ class BusContextMixin:
 
         The keys the schema names are validated; any other key passes as it was given."""
         self._context_schema = TypeAdapter(schema)
-        self._registrations.append(lambda bus: bus.context_schema(schema))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.context_schema(schema)
+        )
 
     def store_context_in(
         self,
@@ -211,12 +216,13 @@ class BusContextMixin:
         **sections: Unpack[StoreSections],
     ) -> None:
         """Share this bounded context's context through `store` — and save there what it saves
-        beside it: drafts, pipeline runs, leases, `bus.cache`, `bus.idempotency` (`bus.store()`).
+        beside it: drafts, pipeline runs, leases, `billing.cache`, `billing.idempotency`
+        (`billing.store()`).
 
             billing.store_context_in(KeyValueContexts(RedisKeyValue(billing_redis)))
             billing.store_context_in(own_store, cache=MemcachedKeyValue(memcached))
 
-        The API does not change: `self.context`, `use_context()`, `bus.context(...)` read and
+        The API does not change: `self.context`, `use_context()`, `billing.context(...)` read and
         write as always. What lives in `store`:
 
         - this bounded context's own level (`ContextLevel.BUS`, under `bus:<name>`) — what
@@ -249,7 +255,9 @@ class BusContextMixin:
             self._published.set(NoticeChannel, notice_channel)
         self.shared_context = SharedContext(store, ttl, every)
         self._registrations.append(
-            lambda bus: bus.store_context_in(store, ttl, every, notice_channel, **sections)
+            lambda bounded_context: bounded_context.store_context_in(
+                store, ttl, every, notice_channel, **sections
+            )
         )
 
     def _process_joined(self, service: str) -> None:

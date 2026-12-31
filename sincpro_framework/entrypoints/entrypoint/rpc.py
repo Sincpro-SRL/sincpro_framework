@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
 from typing import Any, ClassVar
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.adapters.rpc import serving
 from sincpro_framework.entrypoints.adapters.rpc.jrpc import (
     DEFAULT_MAX_BATCH_SIZE,
@@ -27,11 +28,14 @@ from sincpro_framework.entrypoints.adapters.rpc.wire import (
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Exposure, Resolved, Wire
 from sincpro_framework.entrypoints.entrypoint.client_contract import contract_of
-from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import (
+    DEFAULT_LAYERS,
+    BoundedContexts,
+    Gateway,
+)
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
 from sincpro_framework.entrypoints.infrastructure.probes import health_route, ready_route
 from sincpro_framework.plugins.auth import Credentials, security
-from sincpro_framework.use_bus import UseFramework
 
 ALIAS_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
@@ -51,7 +55,7 @@ class RpcGateway(Gateway):
 
     def __init__(
         self,
-        instances: Buses | None = None,
+        bounded_contexts: BoundedContexts | None = None,
         layers: Iterable[str] = DEFAULT_LAYERS,
         title: str | None = None,
         version: str | None = None,
@@ -88,7 +92,7 @@ class RpcGateway(Gateway):
         self._wire: JsonRpcWire = port
         self._built: tuple[object, RpcSurface] | None = None
         super().__init__(
-            instances,
+            bounded_contexts,
             layers,
             port.title,
             port.version,
@@ -127,13 +131,13 @@ class RpcGateway(Gateway):
             )
         return alias
 
-    def alias_for(self, framework_instance: UseFramework) -> str:
+    def alias_for(self, bounded_context: BoundedContext) -> str:
         """The bus's name with anything an alias refuses turned into `-` — the namespace then
         makes it snake_case.
 
             alias_for(<bus "billing.v2">)  ->  "billing-v2"   # methods: billing_v2.<op>
         """
-        return re.sub(r"[^A-Za-z0-9_-]", "-", framework_instance.name)
+        return re.sub(r"[^A-Za-z0-9_-]", "-", bounded_context.name)
 
     def build(self) -> RpcSurface:
         """The validated surface as the wire serves it — built once per resolution, refused
@@ -173,7 +177,7 @@ class RpcGateway(Gateway):
     def challenges(self) -> list[str]:
         """The `WWW-Authenticate` values a 401 of this gateway answers with."""
         return security.challenges(
-            catalog.framework_instance for catalog in self._catalogs.values()
+            catalog.bounded_context for catalog in self._catalogs.values()
         )
 
     def health_route(self, path: str = "/healthz") -> Any:

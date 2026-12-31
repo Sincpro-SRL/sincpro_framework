@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject
 from sincpro_framework.context import ContextStore, Entry, Owner
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.data_layer.store import KeyValueStore, Leases
@@ -39,7 +39,7 @@ class Close(InteractionCommand):
     pass
 
 
-def _call(bus: UseFramework, dto: DataTransferObject, who: dict[str, str] = ANA) -> Any:
+def _call(bus: BoundedContext, dto: DataTransferObject, who: dict[str, str] = ANA) -> Any:
     with bus.context(who):
         return bus(dto)
 
@@ -86,7 +86,7 @@ class CountingContexts(ContextStore):
 def test_a_named_id_two_tenants_open_signals_the_owner_the_context_names():
     """acme and globex both open `dues-2026-12`: a signal inside acme's context pays acme's;
     outside any owner it is refused, never run as whichever opened it last."""
-    bus = UseFramework("dues-owners", log_after_execution=False)
+    bus = BoundedContext("dues-owners", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
 
     @bus.interaction
@@ -112,7 +112,7 @@ def test_a_named_id_two_tenants_open_signals_the_owner_the_context_names():
 
 
 def test_one_owner_of_an_id_is_signalled_from_anywhere():
-    bus = UseFramework("dues-one-owner", log_after_execution=False)
+    bus = BoundedContext("dues-one-owner", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
 
     @bus.interaction
@@ -128,7 +128,7 @@ def test_one_owner_of_an_id_is_signalled_from_anywhere():
 
 
 def test_an_owner_leaves_the_owners_index_with_its_last_interaction():
-    bus = UseFramework("dues-pruned", log_after_execution=False)
+    bus = BoundedContext("dues-pruned", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
 
     @bus.interaction
@@ -152,7 +152,7 @@ def test_an_owner_leaves_the_owners_index_with_its_last_interaction():
 def test_more_open_interactions_than_any_listing_cap_are_listed_and_swept():
     """1,050 open interactions of one owner on a shared store: every one listed, and every one
     released by one sweep once due — no folder listing that stops at a thousand."""
-    bus = UseFramework("dues-many", log_after_execution=False)
+    bus = BoundedContext("dues-many", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(InMemoryKeyValue()))
     released: list[str] = []
 
@@ -192,7 +192,7 @@ class SharedStore(InMemoryKeyValue):
 
 def test_a_listing_asks_the_store_as_often_with_forty_open_as_with_one():
     store = SharedStore()
-    bus = UseFramework("dues-listed-together", log_after_execution=False)
+    bus = BoundedContext("dues-listed-together", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(store))
 
     @bus.interaction
@@ -212,7 +212,7 @@ def test_a_listing_asks_the_store_as_often_with_forty_open_as_with_one():
 
 def test_a_sweep_reads_only_the_interactions_that_are_due():
     store = CountingContexts()
-    bus = UseFramework("dues-due", log_after_execution=False)
+    bus = BoundedContext("dues-due", log_after_execution=False)
     bus.store_context_in(store)
 
     @bus.interaction
@@ -237,7 +237,7 @@ def test_a_sweep_reads_only_the_interactions_that_are_due():
 
 def test_find_problems_names_a_deadline_the_store_outlives_and_not_living_in_memory():
     """Living in process memory is a choice: only the deadline the store forgets is named."""
-    forgetful = UseFramework("dues-problems", log_after_execution=False)
+    forgetful = BoundedContext("dues-problems", log_after_execution=False)
 
     @forgetful.interaction
     class Claim(Interaction[Dues]):
@@ -264,7 +264,7 @@ def test_an_owner_s_index_is_spread_so_one_save_rewrites_a_part_of_it():
     """A thousand open interactions of one owner: no document of its index holds more than a
     share of them, so saving one rewrites that share, never the whole index."""
     store = InMemoryKeyValue()
-    bus = UseFramework("dues-spread", log_after_execution=False)
+    bus = BoundedContext("dues-spread", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(store))
 
     @bus.interaction
@@ -290,7 +290,7 @@ def test_a_save_that_loses_never_leaves_what_is_due_unswept():
     from sincpro_framework.context import EntryConflict
     from sincpro_framework.interactions.adapters.entries import StoredInteraction
 
-    bus = UseFramework("dues-lost-save", log_after_execution=False)
+    bus = BoundedContext("dues-lost-save", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(InMemoryKeyValue()))
 
     @bus.interaction
@@ -322,7 +322,7 @@ def test_a_save_that_loses_never_leaves_what_is_due_unswept():
 def test_an_owner_that_opened_another_meanwhile_stays_in_the_owners_index(monkeypatch):
     """One interaction of the owner is forgotten while another is opened: the forgetting saw an
     empty index, the opening registered the owner — the owner is put back, never left out."""
-    bus = UseFramework("dues-owner-race", log_after_execution=False)
+    bus = BoundedContext("dues-owner-race", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
 
     @bus.interaction
@@ -351,7 +351,7 @@ def test_a_listing_never_forgets_a_start_on_its_way():
     """A start indexed its interaction and has not stored it yet: a listing that reads the index
     in between leaves it alone; one indexed long ago and never stored is forgotten."""
     store = InMemoryKeyValue()
-    bus = UseFramework("dues-pending", log_after_execution=False)
+    bus = BoundedContext("dues-pending", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(store))
 
     @bus.interaction

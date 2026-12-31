@@ -195,25 +195,25 @@ class Dependencies:
 
     def __init__(self, introspection: DependencyIntrospection) -> None:
         self._introspection = introspection
-        self._contexts = {
+        self._bounded_contexts = {
             name: BoundedContextDependencies(name, found)
-            for name, found in introspection.by_context.items()
+            for name, found in introspection.by_bounded_context.items()
         }
 
     def __getattr__(self, name: str) -> Any:
-        contexts = self.__dict__.get("_contexts", {})
-        if name in contexts:
-            return contexts[name]
+        bounded_contexts = self.__dict__.get("_bounded_contexts", {})
+        if name in bounded_contexts:
+            return bounded_contexts[name]
         additional = self.__dict__["_introspection"].additional
         if name in additional:
             return additional[name].instance
         raise AttributeError(
             f"no bounded context nor additional dependency is named {name!r}: there are "
-            f"{', '.join([*contexts, *additional])}"
+            f"{', '.join([*bounded_contexts, *additional])}"
         )
 
     def __dir__(self) -> list[str]:
-        return [*self._contexts, *self._introspection.additional]
+        return [*self._bounded_contexts, *self._introspection.additional]
 
 
 def note_the_end(
@@ -265,8 +265,10 @@ class TestEnvironment:
     def use_cases(self) -> dict[str, frozenset[str]]:
         """The name of each use case, by bounded context."""
         return {
-            context.name: frozenset(name.rpartition(".")[2] for name in context.dto_registry)
-            for context in self.configuration.bounded_contexts
+            bounded_context.name: frozenset(
+                name.rpartition(".")[2] for name in bounded_context.dto_registry
+            )
+            for bounded_context in self.configuration.bounded_contexts
         }
 
     def get_dependency[Dependency](self, dependency_type: type[Dependency]) -> Dependency:

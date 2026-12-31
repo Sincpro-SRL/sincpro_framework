@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -147,7 +147,7 @@ class Broker:
 
 def composed(
     monkeypatch: pytest.MonkeyPatch, publish: bool = False
-) -> tuple[UseFramework, UseFramework]:
+) -> tuple[BoundedContext, BoundedContext]:
     """Billing and Payments, each with its repository, its models bound to it, and each other's
     bus."""
     monkeypatch.setattr(BillingModel, "_bound_repository", None, raising=False)
@@ -166,8 +166,8 @@ def composed(
 
     hooks = hooks.without(AuditsInvoice)
 
-    billing = UseFramework("billing", log_after_execution=False)
-    payments = UseFramework("payments", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
+    payments = BoundedContext("payments", log_after_execution=False)
     billing.store_context_in(InMemoryContexts())
     billing_repository = MemoryRepository(
         hooks=hooks, publish_on_commit=Broker() if publish else None
@@ -497,7 +497,7 @@ def test_two_buses_with_one_name_are_refused(monkeypatch):
     billing, _ = composed(monkeypatch)
 
     with pytest.raises(ProgrammingError, match="two buses are named billing"):
-        architecture_of([billing, UseFramework("billing", log_after_execution=False)])
+        architecture_of([billing, BoundedContext("billing", log_after_execution=False)])
 
 
 def test_the_command_line_prints_the_map_of_the_buses_it_is_named(monkeypatch, capsys):
@@ -563,7 +563,7 @@ def test_an_event_is_handled_by_its_wire_name_whatever_class_the_handler_declare
     class IssuedAsPaymentsReadsIt(DomainEvent):
         name = "tests.architecture.invoice.v1.issued"
 
-    audit = UseFramework("audit", log_after_execution=False)
+    audit = BoundedContext("audit", log_after_execution=False)
 
     @audit.feature(IssuedAsPaymentsReadsIt)
     class Audits(Feature):
@@ -579,7 +579,7 @@ def test_an_event_is_handled_by_its_wire_name_whatever_class_the_handler_declare
 def test_a_context_named_with_a_dot_keeps_its_name(monkeypatch):
     """A model read by its own context, `sales.eu`, is no integration with a `sales` context."""
     monkeypatch.setattr(BillingModel, "_bound_repository", None, raising=False)
-    sales = UseFramework("sales.eu", log_after_execution=False)
+    sales = BoundedContext("sales.eu", log_after_execution=False)
     repository = MemoryRepository()
     sales.add_dependency("repository", repository)
     sales.configure_active_record_model(BillingModel, repository)
@@ -605,7 +605,7 @@ def test_a_layered_composition_has_no_cycle_and_a_ring_is_one(monkeypatch):
     assert _cycles(dense) == []
     assert _cycles([*dense, ("layer29", "layer00")]) == [sorted(layers)]
 
-    ring = [UseFramework(name, log_after_execution=False) for name in ("a", "b", "c")]
+    ring = [BoundedContext(name, log_after_execution=False) for name in ("a", "b", "c")]
 
     class CommandPing(DataTransferObject):
         pass
@@ -650,7 +650,7 @@ def test_hooks_on_a_base_and_its_subclass_list_the_subclass_alone_in_either_orde
         pass
 
     for order in ((Base, Concrete), (Concrete, Base)):
-        bus = UseFramework("ordered", log_after_execution=False)
+        bus = BoundedContext("ordered", log_after_execution=False)
         hooks = Hooks()
         bus.add_dependency("repository", MemoryRepository(hooks=hooks))
         for target in order:
@@ -816,8 +816,8 @@ def test_a_model_belongs_to_the_bus_that_bound_its_mixin_even_on_a_shared_reposi
 ):
     monkeypatch.setattr(BillingModel, "_bound_repository", None, raising=False)
     shared = MemoryRepository()
-    sales = UseFramework("sales", log_after_execution=False)
-    stock = UseFramework("stock", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
+    stock = BoundedContext("stock", log_after_execution=False)
     sales.add_dependency("repository", shared)
     stock.add_dependency("repository", shared)
     stock.configure_active_record_model(BillingModel, shared)
@@ -1049,7 +1049,7 @@ def test_a_review_can_focus_on_one_context(monkeypatch, capsys):
                 "architecture",
                 "--review",
                 "--full",
-                "--context",
+                "--bounded-context",
                 "payments",
                 f"{__name__}:COMPOSED",
             ]
@@ -1058,7 +1058,7 @@ def test_a_review_can_focus_on_one_context(monkeypatch, capsys):
     )
     printed = capsys.readouterr().out
     assert json.loads(printed.partition("Architecture map:\n")[2]) == seen
-    with pytest.raises(ProgrammingError, match="no context 'shipping'"):
+    with pytest.raises(ProgrammingError, match="no bounded context 'shipping'"):
         focused(whole, "shipping")
 
 
@@ -1522,7 +1522,7 @@ class LedgerModel(ActiveRecordMixin):
 
 def with_ledger(
     monkeypatch: pytest.MonkeyPatch,
-) -> tuple[UseFramework, UseFramework]:
+) -> tuple[BoundedContext, BoundedContext]:
     billing, payments = composed(monkeypatch)
     monkeypatch.setattr(LedgerModel, "_bound_repository", None, raising=False)
     billing.configure_active_record_model(LedgerModel, MemoryRepository())

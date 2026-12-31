@@ -80,7 +80,7 @@ assert one.claim("close-books", tick) and not other.claim("close-books", tick)
 ## Not to be confused with
 
 - `QueryCache` (`sincpro_framework.data_layer.data_analysis`) — the rows of a read held **in one process** for
-  analysis (pandas/polars/DuckDB). `bus.cache.queries` is a Query's answer cached for its bus across
+  analysis (pandas/polars/DuckDB). `billing.cache.queries` is a Query's answer cached for its bus across
   replicas. Different things.
 - `ManualClock` (`sincpro_framework.test_environment.unit`) — a clock for tests: `InMemoryKeyValue(now=clock.now)`,
   `billing.cache.now = clock.now` before its first call.

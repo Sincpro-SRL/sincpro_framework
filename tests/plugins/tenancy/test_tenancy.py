@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
@@ -134,8 +134,8 @@ def billing(
     tenancy: Tenancy,
     store: MemoryRepository,
     when_undeclared: WhenUndeclared = WhenUndeclared.WARN,
-) -> UseFramework:
-    bus = UseFramework("tenancy-billing", log_after_execution=False)
+) -> BoundedContext:
+    bus = BoundedContext("tenancy-billing", log_after_execution=False)
     bus.add_dependency("store", store)
     tenancy.on(bus, when_undeclared=when_undeclared)
 
@@ -224,17 +224,17 @@ def tenancy() -> Tenancy:
 
 
 @pytest.fixture
-def bus(tenancy, store) -> UseFramework:
+def bus(tenancy, store) -> BoundedContext:
     return billing(tenancy, store)
 
 
-def _issue(bus: UseFramework, tenant: str, times: int = 1) -> None:
+def _issue(bus: BoundedContext, tenant: str, times: int = 1) -> None:
     with bus.context({"tenant_id": tenant}):
         for _ in range(times):
             bus(CommandIssue(total=Decimal(1)))
 
 
-def _count(bus: UseFramework, context: dict, dto=None) -> int | None:
+def _count(bus: BoundedContext, context: dict, dto=None) -> int | None:
     with bus.context(context):
         answered: Any = bus(dto or CommandCount(), ResponseCount)
     return None if answered is None else answered.value
@@ -504,7 +504,7 @@ def test_the_built_in_use_cases_answer_the_tenant_context_catalog_and_membership
         memberships=InMemoryMemberships({"ana": ["acme"]}),
         catalog=InMemoryTenantCatalog.of("acme", "globex"),
     )
-    bus = UseFramework("tenancy-admin", log_after_execution=False)
+    bus = BoundedContext("tenancy-admin", log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature([QueryMe, CommandAddMember, QueryMembers, CommandSuspend, QueryActive])
@@ -536,7 +536,7 @@ def test_a_member_leaves_and_a_built_in_with_no_port_says_which_it_needs():
     """Each built-in reads the port `Tenancy` was given; one it lacks is named, and a DTO that is
     none of them is refused."""
     tenancy = Tenancy(memberships=InMemoryMemberships({"ana": ["acme"]}))
-    bus = UseFramework("tenancy-admin-ports", log_after_execution=False)
+    bus = BoundedContext("tenancy-admin-ports", log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature([CommandLeave, QueryActive, QueryAnythingElse])
@@ -552,7 +552,7 @@ def test_a_member_leaves_and_a_built_in_with_no_port_says_which_it_needs():
         bus(QueryAnythingElse())
 
     no_memberships = Tenancy(catalog=InMemoryTenantCatalog.of("acme"))
-    other = UseFramework("tenancy-admin-no-members", log_after_execution=False)
+    other = BoundedContext("tenancy-admin-no-members", log_after_execution=False)
     no_memberships.on(other)
 
     @other.feature(QueryMembers)
@@ -730,7 +730,7 @@ def test_putting_a_status_keeps_where_the_tenant_lives_and_how_it_is_configured(
         Tenant("acme", placement={"url": "postgresql://acme"}, settings={"plan": "pro"})
     )
     tenancy = Tenancy(catalog=catalog)
-    bus = UseFramework("tenancy-put", log_after_execution=False)
+    bus = BoundedContext("tenancy-put", log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature(CommandPutTenant)
@@ -750,7 +750,7 @@ def test_a_put_tenant_of_the_project_s_own_carries_fields_of_its_own():
     """Subclassed, as the guide shows, with a field the catalog does not hold."""
     catalog = InMemoryTenantCatalog()
     tenancy = Tenancy(catalog=catalog)
-    bus = UseFramework("tenancy-put-own", log_after_execution=False)
+    bus = BoundedContext("tenancy-put-own", log_after_execution=False)
     tenancy.on(bus)
 
     class CommandOnboard(PutTenant):
@@ -773,7 +773,7 @@ def test_null_keeps_what_the_tenant_has_and_an_empty_value_clears_it():
         Tenant("acme-sur", "Acme Sur", parent="acme", placement={"url": "pg://sur"}),
     )
     tenancy = Tenancy(catalog=catalog)
-    bus = UseFramework("tenancy-put-null", log_after_execution=False)
+    bus = BoundedContext("tenancy-put-null", log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature(CommandPutTenant)

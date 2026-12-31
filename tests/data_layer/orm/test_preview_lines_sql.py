@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, Numeric, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import Orphans, TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
@@ -101,8 +101,8 @@ def store() -> Repository:
     return Repository(database)
 
 
-def screen(store: Repository) -> UseFramework:
-    bus = UseFramework("lined-orders", log_after_execution=False)
+def screen(store: Repository) -> BoundedContext:
+    bus = BoundedContext("lined-orders", log_after_execution=False)
     bus.add_dependency("repository", store)
 
     @bus.feature(QueryPreviewOrder)

@@ -11,7 +11,13 @@ from datetime import timedelta
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, exceptions
+from sincpro_framework import (
+    BoundedContext,
+    DataTransferObject,
+    Feature,
+    ReadOnly,
+    exceptions,
+)
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -52,8 +58,8 @@ class QueryReadIssue(Get[Issue, ResponseIssue]):
     """A read bound with nothing said of its verb: derived as it always was."""
 
 
-def tracker() -> tuple[UseFramework, Issue]:
-    bus = UseFramework("tracker", log_after_execution=False)
+def tracker() -> tuple[BoundedContext, Issue]:
+    bus = BoundedContext("tracker", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
     stored = Issue(title="Printer jammed")
@@ -167,7 +173,7 @@ def test_json_rpc_publishes_a_get_as_idempotent():
 
 def test_running_a_read_once_is_refused_like_on_a_query():
     """A read changes nothing — a `Get` is no `Query`, and still nothing is run once."""
-    bus = UseFramework("tracker-once", log_after_execution=False)
+    bus = BoundedContext("tracker-once", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
     once = Idempotency(InMemoryKeyValue()).once(expires_after=timedelta(minutes=5))
 
@@ -201,8 +207,8 @@ class ResponseCashBalance(DataTransferObject):
     balance: int
 
 
-def ledger() -> UseFramework:
-    bus = UseFramework("ledger", log_after_execution=False)
+def ledger() -> BoundedContext:
+    bus = BoundedContext("ledger", log_after_execution=False)
 
     @bus.feature(QueryCashBalance)
     @rest.get("/balances/{account_id}")

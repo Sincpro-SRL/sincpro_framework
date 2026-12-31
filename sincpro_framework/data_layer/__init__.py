@@ -9,7 +9,7 @@ the cache and its engines (`caching`), how a schema changes (`migrations`) and D
     from sincpro_framework.data_layer.migrations import Migrations, command_line
     from sincpro_framework.data_layer.data_analysis import QueryCache        # as frames
 
-    bus.add_dependency("repository", MemoryRepository(Account(code="1010", …)))   # in a test
+    billing.add_dependency("repository", MemoryRepository(Account(code="1010", …)))   # in a test
 
 Context: each subpackage is imported on its own, so a service pays only for what it uses —
 `orm` needs the `[sqlalchemy]` extra, Parquet and Arrow the `[data-analysis]` one; this

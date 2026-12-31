@@ -27,7 +27,7 @@ def writes_debug(log: object) -> bool:
     """Whether `log` writes a DEBUG line as the process's log is configured now, by the framework's
     settings or by the project.
 
-        writes_debug(bus.logger)   ->  False      the log is at INFO
+        writes_debug(billing.logger)   ->  False      the log is at INFO
 
     Asked before gathering what a line says, where that costs more than the line: a DEBUG line per
     SQL statement. What is known is the level of `sincpro_log`'s loggers; any other logger, and a

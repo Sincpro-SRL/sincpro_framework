@@ -11,7 +11,7 @@ from decimal import Decimal
 import pytest
 from prometheus_client import CollectorRegistry
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import BoundedContext, Feature
 from sincpro_framework.observability.field_paths import field_path
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
@@ -329,7 +329,7 @@ def test_the_sdk_disabled_records_nothing_even_with_an_endpoint(monkeypatch):
 
 def test_labels_read_by_field_reference_travel_to_every_backend(prometheus):
     """The same declaration, the same series, whichever recorder is behind it."""
-    bus = UseFramework("crm", log_after_execution=False)
+    bus = BoundedContext("crm", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @metrics.counts(

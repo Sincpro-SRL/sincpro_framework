@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import ContextKey, EntrypointKind, use_context
 from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
 from sincpro_framework.plugins.auth import (
@@ -38,8 +38,8 @@ class Answer(DataTransferObject):
     user_id: str | None = None
 
 
-def _desk(gives_user_id: Any = None) -> UseFramework:
-    bus = UseFramework("desk-who-acts", log_after_execution=False)
+def _desk(gives_user_id: Any = None) -> BoundedContext:
+    bus = BoundedContext("desk-who-acts", log_after_execution=False)
     auth = AccessControl[DeskPermission]()
     auth.on(bus)
     if gives_user_id is not None:
@@ -53,7 +53,7 @@ def _desk(gives_user_id: Any = None) -> UseFramework:
     return bus
 
 
-def _who(bus: UseFramework) -> str | None:
+def _who(bus: BoundedContext) -> str | None:
     answer = bus(CommandWhoActs(), Answer)
     assert isinstance(answer, Answer)
     return answer.user_id
@@ -88,8 +88,8 @@ class Seen(DataTransferObject):
     tenant_id: str | None = None
 
 
-def _ledger() -> UseFramework:
-    bus = UseFramework("ledger-who-and-where", log_after_execution=False)
+def _ledger() -> BoundedContext:
+    bus = BoundedContext("ledger-who-and-where", log_after_execution=False)
     AccessControl[DeskPermission]().on(bus)
 
     @bus.feature(CommandWhoActs)
@@ -104,7 +104,7 @@ def _ledger() -> UseFramework:
     return bus
 
 
-def _carried(bus: UseFramework, identity: Identity, headers: Mapping[str, str]) -> Seen:
+def _carried(bus: BoundedContext, identity: Identity, headers: Mapping[str, str]) -> Seen:
     """A call as a wire opens it: what the caller's headers carried, as the identity verified."""
     carried = merge_http_context(headers)
     with security.as_identity(identity), bus.context(carried, kind=EntrypointKind.REST):
@@ -159,7 +159,7 @@ def test_an_anonymous_caller_owns_nothing_it_names():
 
 
 def test_an_anonymous_caller_never_reads_the_answer_cached_for_whom_it_names():
-    bus = UseFramework("rates-who-acts", log_after_execution=False)
+    bus = BoundedContext("rates-who-acts", log_after_execution=False)
     AccessControl[DeskPermission]().on(bus)
     computed: list[str | None] = []
 
@@ -185,7 +185,7 @@ def test_an_anonymous_caller_never_reads_the_answer_cached_for_whom_it_names():
 
 
 def test_an_access_control_turned_off_leaves_an_anonymous_callers_context_as_it_came():
-    bus = UseFramework("ledger-unguarded-who", log_after_execution=False)
+    bus = BoundedContext("ledger-unguarded-who", log_after_execution=False)
     AccessControl[DeskPermission](enabled=False).on(bus)
 
     @bus.feature(CommandWhoActs)

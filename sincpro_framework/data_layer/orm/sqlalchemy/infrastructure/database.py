@@ -198,7 +198,7 @@ class Database:
 
             Database("sqlite:///catalog.sqlite3")
             Database("postgresql+psycopg://…", pool_size=10, pool_pre_ping=True)
-            Database(url, logger=bus.logger)      →  the queries land in that bus's log
+            Database(url, logger=billing.logger)      →  the queries land in that bus's log
 
         `engine_options` go straight to `create_engine`: the provider decides the pool, the
         driver arguments and everything else about how this process reaches its database.
@@ -209,7 +209,7 @@ class Database:
         what the process already configured.
 
         `actor` answers who is writing, for an `AuditedMixin` aggregate:
-        `Database(url, actor=lambda: bus.current_context().get("user_id"))`. It is read on
+        `Database(url, actor=lambda: billing.current_context().get("user_id"))`. It is read on
         every flush, so one database serves every request of a process.
 
         `filters` are its data filters — global query filters every read of its sessions applies

@@ -543,7 +543,7 @@ class EntityConversation[T](EntityReads[T]):
 
     def told(self, subject: tuple[str, str]) -> None:
         """The record's conversation told, once its write committed — the topic a screen with
-        it open listens to (`conversation:<context>.<Entity>:<id>`)."""
+        it open listens to (`conversation:<bounded_context>.<Entity>:<id>`)."""
         telling.told_after_commit(
             self.reads_from(),
             use_context().notices(),

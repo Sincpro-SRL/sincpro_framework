@@ -84,7 +84,7 @@ def build_error_handler_chain(handlers: list[ErrorHandler]) -> ErrorHandler | No
 
 
 class BusErrorHandlersMixin:
-    """What a `UseFramework` mixes in to answer errors: three chains — global, feature and
+    """What a `BoundedContext` mixes in to answer errors: three chains — global, feature and
     application service — each in the order every extension point uses, handed to the buses
     when they are built."""
 
@@ -178,7 +178,7 @@ class BusErrorHandlersMixin:
         self._error_handlers_off.append(handler)
         self._apply_error_chains()
         self._registered(
-            lambda bus: bus.without_error_handler(handler),
+            lambda bounded_context: bounded_context.without_error_handler(handler),
             f"switching off error handler {qualified_name(handler)}",
         )
 
@@ -230,7 +230,7 @@ class BusErrorHandlersMixin:
             before,
             after,
             sequence,
-            lambda bus: bus.add_global_error_handler(
+            lambda bounded_context: bounded_context.add_global_error_handler(
                 handler, replaces, before, after, sequence
             ),
         )
@@ -256,7 +256,7 @@ class BusErrorHandlersMixin:
             before,
             after,
             sequence,
-            lambda bus: bus.add_feature_error_handler(
+            lambda bounded_context: bounded_context.add_feature_error_handler(
                 handler, replaces, before, after, sequence
             ),
         )
@@ -282,7 +282,7 @@ class BusErrorHandlersMixin:
             before,
             after,
             sequence,
-            lambda bus: bus.add_app_service_error_handler(
+            lambda bounded_context: bounded_context.add_app_service_error_handler(
                 handler, replaces, before, after, sequence
             ),
         )

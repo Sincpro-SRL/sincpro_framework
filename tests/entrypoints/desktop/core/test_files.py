@@ -8,7 +8,13 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, entrypoints
+from sincpro_framework import (
+    BoundedContext,
+    DataTransferObject,
+    Feature,
+    ReadOnly,
+    entrypoints,
+)
 from sincpro_framework.data_layer.object_storage import Access, FileType, ObjectStorage
 from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.data_layer.object_storage.adapters.local import LocalObjectStore
@@ -41,9 +47,9 @@ class ResponseProduct(ResponseRecord):
     product: Product
 
 
-def catalog(files: ObjectStorage) -> UseFramework:
+def catalog(files: ObjectStorage) -> BoundedContext:
     """A bounded context whose products have a photo."""
-    products = UseFramework("catalog", log_after_execution=False)
+    products = BoundedContext("catalog", log_after_execution=False)
     products.add_dependency("files", files)
 
     @products.feature(CommandAskForUpload)

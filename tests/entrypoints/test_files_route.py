@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from PIL import Image
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.object_storage import ObjectStorage
 from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.data_layer.object_storage.adapters.pillow_images import PillowImages
@@ -43,9 +43,9 @@ class Clock:
         return self.at
 
 
-def site(clock: Clock, picture: bool = False) -> tuple[UseFramework, ObjectStorage, Organ]:
+def site(clock: Clock, picture: bool = False) -> tuple[BoundedContext, ObjectStorage, Organ]:
     """A site with one organ: its photo put as it came — or, as a `picture`, with renditions."""
-    bus = UseFramework("site", log_after_execution=False)
+    bus = BoundedContext("site", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
     storage = ObjectStorage(

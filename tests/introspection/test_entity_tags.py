@@ -13,9 +13,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.ddd import (
@@ -68,8 +68,8 @@ class QueryGetIssue(Get[Issue, ResponseIssue]):
     pass
 
 
-def a_desk() -> UseFramework:
-    bus = UseFramework("desk", log_after_execution=False)
+def a_desk() -> BoundedContext:
+    bus = BoundedContext("desk", log_after_execution=False)
     bus.add_dependency("repository", None)
 
     @bus.feature(CommandMoveIssue)

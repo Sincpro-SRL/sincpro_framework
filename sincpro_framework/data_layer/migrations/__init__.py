@@ -1,6 +1,6 @@
 """Migrations across bounded contexts and stores: one timeline, one command, any engine.
 
-    chat_migrations = ContextMigrations("chat", Path(__file__).parent)
+    chat_migrations = BoundedContextMigrations("chat", Path(__file__).parent)
     chat_migrations.store("main", AlembicEngine(tables.metadata, database))
     chat_migrations.store("messages", MongoEngine(client))       # a MigrationEngine of yours
 
@@ -11,14 +11,14 @@ Opt-in, twice: a project may migrate however it likes and never import this; or 
 orchestrator and implement `MigrationEngine` for any store. The core needs no database — the
 Alembic engine is `data_layer.orm.sqlalchemy.adapters.migrations`, behind the `[migrations]` extra.
 
-`domain/` holds the vocabulary, the engine contract, a context's stores and the statuses;
-`adapters/` the in-memory engine and a context's `meta_migration.json`; `infrastructure/` the
-ids of new steps; `services/` the timeline and the operations; `entrypoint/` what a project
-drives: the `Migrations` facade and the command line.
+`domain/` holds the vocabulary, the engine contract, a bounded context's stores and the statuses;
+`adapters/` the in-memory engine and a bounded context's `meta_migration.json`;
+`infrastructure/` the ids of new steps; `services/` the timeline and the operations;
+`entrypoint/` what a project drives: the `Migrations` facade and the command line.
 """
 
-from sincpro_framework.data_layer.migrations.domain.context_migrations import (
-    ContextMigrations,
+from sincpro_framework.data_layer.migrations.domain.bounded_context_migrations import (
+    BoundedContextMigrations,
 )
 from sincpro_framework.data_layer.migrations.domain.engine import MigrationEngine
 from sincpro_framework.data_layer.migrations.domain.exceptions import (
@@ -46,7 +46,7 @@ __all__ = [
     "Chain",
     "ChainState",
     "ChainStatus",
-    "ContextMigrations",
+    "BoundedContextMigrations",
     "MigrationEngine",
     "MigrationFailed",
     "MigrationRefused",

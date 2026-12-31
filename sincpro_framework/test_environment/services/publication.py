@@ -1,7 +1,7 @@
 """What tests in another process may ask of a test environment, published as operations: each dataset,
 each method of each dependency, and what the environment itself does.
 
-    publish(context, operations)     every operation on the published context, typed
+    publish(published, operations)   every operation on the published bounded context, typed
     catalog(operations)              what a client generator needs beside the operations: the
                                      datasets, the dependencies with their errors, the use cases
 """
@@ -21,7 +21,9 @@ from sincpro_framework.test_environment.domain.operations import TestEnvironment
 from sincpro_framework.test_environment.services.environment_operations import (
     EnvironmentOperations,
 )
-from sincpro_framework.test_environment.services.published_context import PublishedContext
+from sincpro_framework.test_environment.services.published_bounded_context import (
+    PublishedBoundedContext,
+)
 
 DATASETS = "datasets"
 DEPENDENCIES = "dependencies"
@@ -58,7 +60,7 @@ def _member(dependency: DependencyDescription) -> str:
     return dependency.name.replace(".", "_")
 
 
-def publish(context: PublishedContext, operations: EnvironmentOperations) -> None:
+def publish(published: PublishedBoundedContext, operations: EnvironmentOperations) -> None:
     """Publish everything a test may ask.
 
     1. What the environment does: each operation of `TestEnvironmentOperations`.
@@ -73,12 +75,12 @@ def publish(context: PublishedContext, operations: EnvironmentOperations) -> Non
         )
     for name, _ in inspect.getmembers(TestEnvironmentOperations, inspect.isfunction):
         if not name.startswith("_"):
-            context.publish_function(
+            published.publish_function(
                 ENVIRONMENT, getattr(operations, name), getattr(operations, name)
             )
     for dataset in operations.configuration.datasets:
         fields = {name: (one.annotation, one) for name, one in dataset.model_fields.items()}
-        context.publish(
+        published.publish(
             DATASETS,
             snake(dataset.__name__),
             _creating(operations, dataset),
@@ -94,7 +96,7 @@ def publish(context: PublishedContext, operations: EnvironmentOperations) -> Non
                 one.name: (one.annotation, ... if one.default is one.empty else one.default)
                 for one in method.parameters.values()
             }
-            context.publish(
+            published.publish(
                 DEPENDENCIES,
                 f"{_member(dependency)}_{name}",
                 _synchronous(method.function) if method.is_asynchronous else method.function,
@@ -132,8 +134,10 @@ def catalog(operations: EnvironmentOperations) -> dict[str, Any]:
             if one.methods
         ],
         "dependencies_by_context": {
-            context: {name: _member(one) for name, one in found.items() if one.methods}
-            for context, found in introspection.by_context.items()
+            bounded_context: {
+                name: _member(one) for name, one in found.items() if one.methods
+            }
+            for bounded_context, found in introspection.by_bounded_context.items()
         },
         "additional_dependencies": {
             name: _member(one)
@@ -141,7 +145,9 @@ def catalog(operations: EnvironmentOperations) -> dict[str, Any]:
             if one.methods
         },
         "use_cases": {
-            context.name: sorted(name.rpartition(".")[2] for name in context.dto_registry)
-            for context in operations.configuration.bounded_contexts
+            bounded_context.name: sorted(
+                name.rpartition(".")[2] for name in bounded_context.dto_registry
+            )
+            for bounded_context in operations.configuration.bounded_contexts
         },
     }

@@ -5,7 +5,7 @@
     await AsyncEventDispatch(dispatch).handle(event)
 
 A bus declares nothing here: its registry already says which DTOs it answers, an event is a
-DTO, and the dispatch executes the bus with it. `@bus.feature([SomeCommand, SomeEvent])` is
+DTO, and the dispatch executes the bus with it. `@billing.feature([SomeCommand, SomeEvent])` is
 the whole subscription. The async form runs each bus through its own `get_async_bus()`, the
 same way a caller that is `async def` runs a command.
 
@@ -24,12 +24,12 @@ from contextlib import nullcontext
 from datetime import timedelta
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.ddd.events import DomainEvent
-from sincpro_framework.use_bus import UseFramework
 
 RECEIPT = "subscriber"
-"""What a receipt's key starts with: `subscriber:<bus>:<event id>`."""
+"""What a receipt's key starts with: `subscriber:<bounded context>:<event id>`."""
 
 
 class EventDispatch:
@@ -37,20 +37,24 @@ class EventDispatch:
 
     def __init__(
         self,
-        buses: list[UseFramework],
+        bounded_contexts: list[BoundedContext],
         receipts: KeyValueStore | None,
         retain_for: timedelta,
     ) -> None:
         """`receipts` stores which bus handled which event, for `retain_for` — longer than a
         redelivery can take — so a redelivery runs again only the buses that failed. Without
         one, every bus that answers the event runs again."""
-        self.buses = buses
+        self.bounded_contexts = bounded_contexts
         self.receipts = receipts
         self.retain_for = retain_for
 
-    def listeners(self, name: str) -> list[UseFramework]:
+    def listeners(self, name: str) -> list[BoundedContext]:
         """The buses that answer this event name, in the order they were given."""
-        return [bus for bus in self.buses if name in bus.dto_registry]
+        return [
+            bounded_context
+            for bounded_context in self.bounded_contexts
+            if name in bounded_context.dto_registry
+        ]
 
     def event_type(self, name: str) -> type[DomainEvent] | None:
         """The class an event of that name rebuilds as, or `None` when no bus knows it.
@@ -62,13 +66,13 @@ class EventDispatch:
 
         Context: a name a bus registered for a Command or a Query is no event, passed by.
         """
-        for bus in self.buses:
-            found = bus.dto_registry.get(name)
+        for bounded_context in self.bounded_contexts:
+            found = bounded_context.dto_registry.get(name)
             if found is not None and issubclass(found, DomainEvent):
                 return found
         return None
 
-    def as_known_by(self, bus: UseFramework, event: DomainEvent) -> DomainEvent:
+    def as_known_by(self, bounded_context: BoundedContext, event: DomainEvent) -> DomainEvent:
         """This event as *that* bus declared it — its own class for the same wire name.
 
         **An event has two identities and only one of them travels.** The wire name crosses a
@@ -85,22 +89,26 @@ class EventDispatch:
         Left alone when the bus declared the very class that was published, which is every
         event that never left its own context.
         """
-        declared = bus.dto_registry.get(event.name)
+        declared = bounded_context.dto_registry.get(event.name)
         if declared is None or type(event) is declared:
             return event
         return declared.from_json(json.loads(event.as_json()))
 
-    def heard_already(self, bus: UseFramework, event: DomainEvent) -> bool:
-        """Whether `bus` already handled this event — a redelivery after another bus failed."""
+    def heard_already(self, bounded_context: BoundedContext, event: DomainEvent) -> bool:
+        """Whether `bounded_context` already handled this event — a redelivery after another bus
+        failed."""
         return (
             self.receipts is not None
-            and self.receipts.get(f"{RECEIPT}:{bus.name}:{event.id}") is not None
+            and self.receipts.get(f"{RECEIPT}:{bounded_context.name}:{event.id}") is not None
         )
 
-    def save_receipt(self, bus: UseFramework, event: DomainEvent) -> None:
-        """Note that `bus` handled this event, for `retain_for` — nothing without `receipts`."""
+    def save_receipt(self, bounded_context: BoundedContext, event: DomainEvent) -> None:
+        """Note that `bounded_context` handled this event, for `retain_for` — nothing without
+        `receipts`."""
         if self.receipts is not None:
-            self.receipts.set(f"{RECEIPT}:{bus.name}:{event.id}", b"1", self.retain_for)
+            self.receipts.set(
+                f"{RECEIPT}:{bounded_context.name}:{event.id}", b"1", self.retain_for
+            )
 
     def handle(
         self, event: DomainEvent, carried: Mapping[str, Any] | None = None
@@ -132,17 +140,17 @@ class EventDispatch:
         """
         answers: list[Any] = []
         failures: list[Exception] = []
-        for bus in self.listeners(event.name):
-            if self.heard_already(bus, event):
+        for bounded_context in self.listeners(event.name):
+            if self.heard_already(bounded_context, event):
                 continue
-            entrance = nullcontext() if carried is None else bus.context(carried)
+            entrance = nullcontext() if carried is None else bounded_context.context(carried)
             try:
                 with entrance:
-                    answers.append(bus(self.as_known_by(bus, event)))
+                    answers.append(bounded_context(self.as_known_by(bounded_context, event)))
             except Exception as error:  # noqa: BLE001 - the other buses still hear it
                 failures.append(error)
                 continue
-            self.save_receipt(bus, event)
+            self.save_receipt(bounded_context, event)
         if len(failures) == 1:
             raise failures[0]
         if failures:
@@ -179,16 +187,16 @@ class AsyncEventDispatch:
         """
         answers: list[Any] = []
         failures: list[Exception] = []
-        for bus in self._dispatch.listeners(event.name):
-            if self._dispatch.heard_already(bus, event):
+        for bounded_context in self._dispatch.listeners(event.name):
+            if self._dispatch.heard_already(bounded_context, event):
                 continue
-            known = self._dispatch.as_known_by(bus, event)
+            known = self._dispatch.as_known_by(bounded_context, event)
             try:
-                answers.append(await bus.get_async_bus()(known))
+                answers.append(await bounded_context.get_async_bus()(known))
             except Exception as error:  # noqa: BLE001 - the other buses still hear it
                 failures.append(error)
                 continue
-            self._dispatch.save_receipt(bus, event)
+            self._dispatch.save_receipt(bounded_context, event)
         if len(failures) == 1:
             raise failures[0]
         if failures:
