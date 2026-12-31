@@ -119,8 +119,10 @@ def lambda_of(function: Callable[..., Any]) -> tuple[ast.Lambda, str]:
     written = _written_on_its_line(function)
     if written is None:
         raise exceptions.ProgrammingError(
-            f"{where}: the source of this lambda is not there to read; code built at runtime "
-            "registers its source in linecache before its lambdas are compiled"
+            f"{where}: the source of this lambda is not there to read. Code built at runtime "
+            "registers its source in linecache before its lambdas are compiled; a packed program "
+            "carries the conditions of its project and of the packages that import "
+            "sincpro_framework, and of no other"
         )
     for node in written:
         built = compile(ast.Expression(body=node), code.co_filename, "eval")
