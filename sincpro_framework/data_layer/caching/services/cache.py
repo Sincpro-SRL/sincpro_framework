@@ -45,7 +45,7 @@ Context — the order `get_or_compute` answers in, and the one outcome each repo
 What is never cached: an exception, a value whose validation answered no mark, a value larger than
 `max_bytes` in a shared store. A failure to write to the store never fails the call: the value is
 answered and the breaker trips. The store tier stores bytes (a `Codec` is required); the process
-tier holds the objects themselves, bounded by its `Eviction` — nothing is encoded, and nothing
+tier holds the objects themselves, no more than `max_entries` — nothing is encoded, and nothing
 leaves the process, which is what a value carrying a credential needs.
 """
 
@@ -61,12 +61,10 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from sincpro_framework.data_layer.caching.adapters.eviction import Lru
 from sincpro_framework.data_layer.caching.adapters.keys import KeyEncoder
 from sincpro_framework.data_layer.caching.adapters.observers import CACHE_OUTCOMES, Observers
 from sincpro_framework.data_layer.caching.domain import exceptions
 from sincpro_framework.data_layer.caching.domain.codec import Codec
-from sincpro_framework.data_layer.caching.domain.eviction import Eviction
 from sincpro_framework.data_layer.caching.domain.freshness import NEVER
 from sincpro_framework.data_layer.caching.domain.observer import CacheObserver, CacheOutcome
 from sincpro_framework.data_layer.caching.domain.policies import CachePolicy
@@ -74,6 +72,10 @@ from sincpro_framework.data_layer.caching.infrastructure.flight import (
     LocalSingleFlight,
     StoreSingleFlight,
     awaited,
+)
+from sincpro_framework.data_layer.caching.infrastructure.least_recently_used import (
+    MAX_ENTRIES,
+    LeastRecentlyUsed,
 )
 from sincpro_framework.data_layer.store import KeyValueStore, StoreBypass
 
@@ -115,34 +117,34 @@ class _StoreFailed(Exception):
 
 
 class _ProcessTier:
-    """Objects in this process, never encoded, bounded by the eviction."""
+    """Objects in this process, never encoded, no more of them than its bound."""
 
-    def __init__(self, eviction: Eviction) -> None:
-        """`eviction` bounds the tier; a `LocalSingleFlight` elects one leader per key."""
-        self.eviction = eviction
+    def __init__(self, max_entries: int) -> None:
+        """`max_entries` bounds the tier; a `LocalSingleFlight` elects one leader per key."""
+        self._used = LeastRecentlyUsed(max_entries)
         self._cached: dict[str, _Cached] = {}
         self._lock = threading.Lock()
         self.flight = LocalSingleFlight()
 
     def read(self, key: str) -> _Cached | None:
-        """The record under `key`, the eviction told it was served — `None` when missing."""
+        """The record under `key`, the last one used now — `None` when missing."""
         with self._lock:
             cached = self._cached.get(key)
         if cached is not None:
-            self.eviction.touched(key)
+            self._used.touched(key)
         return cached
 
     def write(self, key: str, cached: _Cached, policy: CachePolicy[Any], now: float) -> bool:
-        """Stores `cached` and drops the eviction's victims — their records under the lock,
-        their flight locks after it. Always stored: no `max_bytes` here, nothing is encoded to
+        """Stores `cached` and drops what no longer fits — the records under the lock, their
+        flight locks after it. Always stored: no `max_bytes` here, nothing is encoded to
         measure."""
         with self._lock:
             self._cached[key] = cached
-            victims = self.eviction.admitted(key)
-            for victim in victims:
-                self._cached.pop(victim, None)
-        for victim in victims:
-            self.flight.forget(victim)
+            let_go = self._used.admitted(key)
+            for one in let_go:
+                self._cached.pop(one, None)
+        for one in let_go:
+            self.flight.forget(one)
         return True
 
     def renews(self, cached: _Cached, fresh_until: float, now: float) -> bool:
@@ -150,10 +152,10 @@ class _ProcessTier:
         return True
 
     def forget(self, key: str) -> None:
-        """Drops the record under `key` and stops the eviction tracking it."""
+        """Drops the record under `key`."""
         with self._lock:
             self._cached.pop(key, None)
-        self.eviction.forgotten(key)
+        self._used.forgotten(key)
 
     def lead(self, key: str, policy: CachePolicy[Any]) -> bool:
         """Whether this caller leads `key` in this process — the policy plays no part."""
@@ -162,7 +164,7 @@ class _ProcessTier:
     def release(self, key: str) -> None:
         """Ends the lead; the flight lock is dropped too when nothing was cached — a
         computation that cached nothing would otherwise leave a lock per key outside the
-        eviction's bound."""
+        bound."""
         self.flight.release(key)
         with self._lock:
             cached = key in self._cached
@@ -288,12 +290,12 @@ class _StoreTier:
 
 
 class _NearRecords:
-    """Records a shared store holds, decoded in this process, each until its moment — bounded
-    by the eviction."""
+    """Records a shared store holds, decoded in this process, each until its moment — no more of
+    them than its bound."""
 
-    def __init__(self, eviction: Eviction) -> None:
-        """Nothing held; `eviction` bounds how many."""
-        self.eviction = eviction
+    def __init__(self, max_entries: int) -> None:
+        """Nothing held; `max_entries` bounds how many."""
+        self._used = LeastRecentlyUsed(max_entries)
         self._held: dict[str, tuple[_Cached, float]] = {}
         self._lock = threading.Lock()
 
@@ -307,21 +309,21 @@ class _NearRecords:
                 held = None
         if held is None:
             return None
-        self.eviction.touched(key)
+        self._used.touched(key)
         return held[0]
 
     def write(self, key: str, cached: _Cached, until: float) -> None:
-        """`cached` held until `until`, the eviction's victims let go."""
+        """`cached` held until `until`, and what no longer fits let go of."""
         with self._lock:
             self._held[key] = (cached, until)
-            for victim in self.eviction.admitted(key):
-                self._held.pop(victim, None)
+            for one in self._used.admitted(key):
+                self._held.pop(one, None)
 
     def forget(self, key: str) -> None:
         """Let go of the record under `key`."""
         with self._lock:
             self._held.pop(key, None)
-        self.eviction.forgotten(key)
+        self._used.forgotten(key)
 
 
 class _NearTier:
@@ -398,17 +400,18 @@ class Cache:
         random: Callable[[], float] = random.random,
         enabled: bool = True,
         observer: CacheObserver | None = None,
-        eviction: Eviction | None = None,
+        max_entries: int = MAX_ENTRIES,
         bypass_for: timedelta = timedelta(seconds=30),
     ) -> None:
         """`store` shares values across replicas — `None` holds them as objects in this process;
         `namespace` separates this cache's keys from others in the same store; `now` and
         `random` are the clock and the dice freshness is judged by — a `ManualClock.now` and a
         fixed roll in tests. `observer` is told the outcome of every call (by default on the
-        active span and on `sincpro.cache.outcomes`); `eviction` bounds the process tier (`Lru(10_000)` by default); `bypass_for` is
-        how long a shared store that failed is left alone before it is tried again.
+        active span and on `sincpro.cache.outcomes`); `max_entries` is how many values it holds in
+        this process, the least recently used let go of first; `bypass_for` is how long a shared
+        store that failed is left alone before it is tried again.
 
-            Cache()                                     ->  objects in this process, Lru(10 000)
+            Cache()                                     ->  objects in this process, 10,000 of them
             Cache(RedisKeyValue(redis), namespace="rates")
                 ->  bytes shared by every replica under "cache:rates:value:<32 hex>"
             Cache(enabled=False)                        ->  every call computes, nothing cached
@@ -422,8 +425,8 @@ class Cache:
         self.observer: CacheObserver = observer or Observers.traced_and_measured(
             CACHE_OUTCOMES
         )
-        self._process = _ProcessTier(eviction or Lru())
-        self._near = _NearRecords(Lru())
+        self._process = _ProcessTier(max_entries)
+        self._near = _NearRecords(max_entries)
         """The records of a shared store held decoded here, for a policy that says `near`."""
         self._breaker = StoreBypass(bypass_for, self._clock)
 

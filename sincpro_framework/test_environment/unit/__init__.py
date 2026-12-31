@@ -32,7 +32,7 @@ from .analysis.architecture import (
 from .analysis.settings_scope import SettingsScopeViolation, settings_scope_violations
 from .contracts.api_key_store import ApiKeyStoreContract
 from .contracts.auth_provider import AuthProviderContract
-from .contracts.caching_strategies import CodecContract, EvictionContract, FreshnessContract
+from .contracts.caching_strategies import CodecContract, FreshnessContract
 from .contracts.computed_fields import ComputedFieldsContract
 from .contracts.exchange_rates import ExchangeRatesContract
 from .contracts.extension import ExtensionContract
@@ -67,7 +67,6 @@ __all__ = [
     "RefreshTokensContract",
     "CodecContract",
     "ComputedFieldsContract",
-    "EvictionContract",
     "ExchangeRatesContract",
     "ExtensionContract",
     "GrantStoreContract",

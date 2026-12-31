@@ -364,7 +364,6 @@ from sincpro_framework.data_layer.caching import (
     CachePolicy,
     Sliding,
 )
-from sincpro_framework.data_layer.caching.adapters.eviction import Lru
 from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.entrypoints import Exposure, grpc, internal, mcp, queue, rest, rpc
@@ -372,7 +371,7 @@ from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 from sincpro_framework import FailureKind
 from sincpro_framework.common.failures import refined_failure_kind
 
-kept = Cache(eviction=Lru(max_entries=10))
+kept = Cache(max_entries=10)
 fresh = CachePolicy(
     freshness=Sliding(idle_for=timedelta(minutes=1), at_most=timedelta(minutes=5)),
     failure=FailSafe(serve_for=timedelta(minutes=5)),

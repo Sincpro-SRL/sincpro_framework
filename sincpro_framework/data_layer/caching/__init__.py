@@ -8,10 +8,11 @@ builds on them — on any `KeyValueStore` of `sincpro_framework.data_layer.store
     @billing.idempotency                                          # a write that runs once per request
     class Charge(Feature): ...
 
-    domain/          the vocabulary — the strategies (`Freshness`, `Validation`, `FailurePolicy`,
-                     `Eviction`), the policies, the refusals
-    adapters/        the records, the codec, the evictions, the observers, the `KeyEncoder`
-    infrastructure/  the non-functional mechanics — one caller per key, bounded waits, the clock
+    domain/          the vocabulary — the strategies (`Freshness`, `Validation`, `FailurePolicy`),
+                     the policies, the refusals
+    adapters/        the records, the codec, the observers, the `KeyEncoder`
+    infrastructure/  the non-functional mechanics — one caller per key, bounded waits, what a
+                     process lets go of
     services/        the operations — `Cache`, `Idempotency`, `QueryCaching`
     entrypoint/      the facades a bus hands out (`bus.cache`, `bus.idempotency`, a
                      `ConfiguredCache`) and the bus mixin; they delegate to the services
@@ -25,7 +26,6 @@ Nothing here but `QueryCaching` knows about repositories.
 """
 
 from sincpro_framework.data_layer.caching.domain.codec import Codec
-from sincpro_framework.data_layer.caching.domain.eviction import Eviction
 from sincpro_framework.data_layer.caching.domain.exceptions import (
     AlreadyInProgress,
     KeyReused,
@@ -51,7 +51,6 @@ from sincpro_framework.data_layer.caching.domain.idempotent_command import (
     IdempotentCommand,
 )
 from sincpro_framework.data_layer.caching.domain.observer import (
-    CacheObserver,
     CacheOutcome,
     IdempotencyOutcome,
 )
@@ -78,11 +77,9 @@ __all__ = [
     "CacheDescription",
     "CacheFacade",
     "ConfiguredCache",
-    "CacheObserver",
     "CacheOutcome",
     "QueryCachePolicy",
     "Codec",
-    "Eviction",
     "ExternalVersion",
     "FailSafe",
     "FailurePolicy",

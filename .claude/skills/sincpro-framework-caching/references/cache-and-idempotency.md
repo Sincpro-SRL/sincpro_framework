@@ -1,6 +1,7 @@
 # Any cached value, and a write that runs once
 
-Deeper, in the framework repo: `docs/application_components/reliability/cache-idempotency.md`.
+Deeper, in the framework repo: `docs/application_components/reliability/cache.md` and
+`docs/application_components/reliability/idempotency.md`.
 
 ## `bus.cache`, `bus.idempotency`
 
@@ -74,14 +75,13 @@ tenants.invalidate(("catalog", "acme"), JsonCodec(Tenant))
   covers every exception, a 401 included.
 - On a shared store, values are bytes, so the call names its `Codec` (e.g. `JsonCodec(Tenant)`).
 - An exception is never cached; a value larger than `max_bytes` is answered and not cached.
-- The process tier is bounded by an `Eviction` (`Lru(max_entries=10_000)` default, `Unbounded()`).
+- A process holds the 10,000 values of each cache that were used last.
 
 ### Outcomes and the breaker
 
-Each call reports one outcome to the cache's observer: `HIT`, `STALE`, `COMPUTED`, `COALESCED`,
-`INVALIDATED`, `FALLBACK` or `BYPASSED`. By default each is a span event and one more on
-`sincpro.cache.outcomes` (`MetricsObserver`); `CountingObserver` counts them. An observer that
-raises never breaks the call.
+Each call reports one outcome: `HIT`, `STALE`, `COMPUTED`, `COALESCED`,
+`INVALIDATED`, `FALLBACK` or `BYPASSED`. Each is an event of the active span and
+one more on `sincpro.cache.outcomes`.
 
 A shared-store exception opens its breaker for `bypass_for` (30 s): the call is answered on the
 process tier (still one caller per key) and reports `BYPASSED`; a failure to *write* never fails the

@@ -223,12 +223,10 @@ each component says how its names are used: [every page](README.md#every-page).
 | `AlreadyInProgress` | The same key is being run elsewhere right now — try again once it completes. |
 | `CacheDescription` | What `CacheFacade.describe()` answers. |
 | `CacheFacade` | The cache of a bounded context (`billing.cache`) or of the whole service (`cache`). |
-| `CacheObserver` | The port: told every outcome, by namespace — a span, a metric, a test list. |
 | `CacheOutcome` | What a `Cache` or a `QueryCaching` call did — exactly one per call, after `BYPASSED` when the process tier stood in. `HIT`, `MISS`, `STORED`, `STALE`, `COMPUTED`, `COALESCED`, `INVALIDATED`, `FALLBACK`, `BYPASSED` |
 | `CachePolicy` | How `Cache` judges one cached value — one strategy per question, plus two bounds. |
 | `Codec` | The port: a value to bytes and back, with a fingerprint of the shape it encodes. |
 | `ConfiguredCache` | A facade's cache configured with one policy (`billing.cache.ttl(...)`): a decorator of functions, methods and coroutines, and a tool by hand — `get_or_compute(key, compute)`, `get(key)`, `set(key, value)`, `invalidate(key)`. |
-| `Eviction` | The port: told what the process tier serves, stores and drops; answers what goes. |
 | `ExternalVersion` | An ETag: the value is cached with the source's version, and holds while it is current. |
 | `FailSafe` | RFC 5861's `stale-if-error`: the last good value stands in for `errors`, throttled. |
 | `FailurePolicy` | The port: which failures are answered with the last good value, and for how long. |
@@ -249,12 +247,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `TimeToLive` | A fixed life from the moment a value is cached — spread, stretched stale, and recomputed early on demand; the four knobs are in the module header. |
 | `Unconditional` | No validator: a value is right for as long as its lifetime says. |
 | `Validation` | The port: the mark a value is cached with, and whether that mark still holds. |
-
-## `sincpro_framework.data_layer.caching.adapters.eviction`
-
-| Name | What it is |
-|---|---|
-| `Unbounded` | Nothing is ever let go of — for a tier whose keys are known and few. |
 
 ## `sincpro_framework.data_layer.caching.adapters.json_codec`
 
@@ -1789,7 +1781,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `AuthProviderContract` | Inherit, answer the four methods, and run with pytest. |
 | `CodecContract` | Inherit, answer `make_codec` and `samples`, and run with pytest. |
 | `ComputedFieldsContract` | Inherit, name the `entity`, answer `make_store` with a store that holds some of its records, and run with pytest. |
-| `EvictionContract` | Inherit, set `bound` (`None` for an unbounded one), answer `make_eviction`, and run. |
 | `ExchangeRatesContract` | Inherit, answer `make_rates` with an adapter holding the rates given, and run with pytest. |
 | `ExtensionContract` | Inherit, name the `entity` and the `extension`, answer `make_store`, and run with pytest. |
 | `FakeResource` | A protected API: 200 for a token the server issued and did not revoke, else 401. |

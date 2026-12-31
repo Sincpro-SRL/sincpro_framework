@@ -579,7 +579,7 @@ class TestKeyValueRecordsOnRedis(IdempotencyRecordsContract):
 def test_every_outcome_is_reported_to_the_observer():
     """Without these counted, a duplicate refused or replayed is invisible in production."""
     from sincpro_framework.data_layer.caching import IdempotencyOutcome
-    from sincpro_framework.data_layer.caching.adapters.observers import CountingObserver
+    from tests.data_layer.caching.counting_observer import CountingObserver
 
     observer = CountingObserver()
     store = InMemoryKeyValue()

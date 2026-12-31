@@ -4,25 +4,19 @@
         def make_codec(self): return MsgpackCodec(Tenant)
         def samples(self): return [Tenant(name="acme", version="v1")]
 
-    class TestMyEviction(EvictionContract):
-        bound = 500
-        def make_eviction(self): return TinyLfu(max_entries=500)
-
     class TestMyFreshness(FreshnessContract):
         def make_freshness(self): return BusinessHours(ttl=timedelta(minutes=5))
 
 Context: a `Cache` trusts its strategies blindly — a codec that does not round-trip serves a
-different value than it cached, an eviction that does not hold its bound leaks memory, a
-freshness that answers a `stale_until` before `fresh_until` serves nothing it computed. Each
-suite is the contract of its port written as tests: inherit one, answer its
-factory, and run it with pytest. Pytest-free, like `KeyValueStoreContract`: a failure is an
+different value than it cached, a freshness that answers a `stale_until` before `fresh_until`
+serves nothing it computed. Each suite is the contract of its port written as tests: inherit one,
+answer its factory, and run it with pytest. Pytest-free, like `KeyValueStoreContract`: a failure is an
 `AssertionError`.
 """
 
-import threading
 from typing import Any
 
-from sincpro_framework.data_layer.caching import NEVER, Codec, Eviction, Freshness
+from sincpro_framework.data_layer.caching import NEVER, Codec, Freshness
 
 MOMENTS = (0.0, 1_000.0, 1_790_000_000.5)
 ROLLS = (0.0, 0.25, 0.5, 0.999999)
@@ -210,133 +204,3 @@ class FreshnessContract:
         early = freshness.recompute_early(fresh_until, 0.1, 0.0, 0.5)
         if not isinstance(early, bool):
             raise AssertionError("recompute_early did not answer a bool")
-
-
-class EvictionContract:
-    """Inherit, set `bound` (`None` for an unbounded one), answer `make_eviction`, and run."""
-
-    bound: int | None = None
-    racers = 8
-
-    def make_eviction(self) -> Eviction:
-        """Answer a new, empty eviction bounded by `bound` — each test starts from its own."""
-        raise NotImplementedError("answer a new eviction, bounded by `bound`")
-
-    def _admitted(self, eviction: Eviction, held: set[str], key: str) -> list[str]:
-        """What the process tier does: hold `key`, drop what the eviction names."""
-        held.add(key)
-        victims = eviction.admitted(key)
-        held.difference_update(victims)
-        return victims
-
-    def test_the_tier_holds_no_more_than_its_bound(self) -> None:
-        """Admitting three times the bound in keys never leaves more than `bound` held once
-        its victims are dropped.
-
-            bound = 500: keys k0 … k1499 admitted, victims dropped after each
-                ->  passes while at most 500 are held after every admission
-            an unbounded eviction (bound None): 150 keys admitted, nothing checked
-
-        Checked after every admission, not only at the end.
-        """
-        eviction, held = self.make_eviction(), set[str]()
-        for number in range(3 * (self.bound or 50)):
-            self._admitted(eviction, held, f"k{number}")
-            if self.bound is not None and len(held) > self.bound:
-                raise AssertionError(f"{len(held)} held past a bound of {self.bound}")
-
-    def test_the_key_just_admitted_is_never_its_victim(self) -> None:
-        """`admitted(key)` never names `key` itself among its victims."""
-        eviction, held = self.make_eviction(), set[str]()
-        for number in range(3 * (self.bound or 50)):
-            if f"k{number}" in self._admitted(eviction, held, f"k{number}"):
-                raise AssertionError("the key just admitted was named a victim")
-
-    def test_victims_are_only_keys_it_was_given(self) -> None:
-        """Every victim is a key admitted before — the eviction never invents one.
-
-            admitted("k7") -> ["k2"]         ->  passes, k2 was admitted before
-            admitted("k7") -> ["phantom"]    ->  AssertionError("a victim was a key never …")
-
-        The key being admitted counts as given, so naming it is left to its own test.
-        """
-        eviction, held = self.make_eviction(), set[str]()
-        given: set[str] = set()
-        for number in range(3 * (self.bound or 50)):
-            given.add(f"k{number}")
-            if not set(self._admitted(eviction, held, f"k{number}")) <= given:
-                raise AssertionError("a victim was a key never admitted")
-
-    def test_a_forgotten_key_is_never_a_victim_afterwards(self) -> None:
-        """A key the tier dropped on its own (`forgotten`) is no longer tracked, so it is
-        never named a victim later.
-
-            admitted("forgotten"); forgotten("forgotten"); admitted("k0") … ("k1499")
-                ->  passes when no admission names "forgotten" among its victims
-
-        Three times the bound is enough admissions to evict anything still tracked.
-        """
-        eviction, held = self.make_eviction(), set[str]()
-        self._admitted(eviction, held, "forgotten")
-        eviction.forgotten("forgotten")
-        held.discard("forgotten")
-        for number in range(3 * (self.bound or 50)):
-            if "forgotten" in self._admitted(eviction, held, f"k{number}"):
-                raise AssertionError("a forgotten key was named a victim")
-
-    def test_touching_a_key_it_does_not_track_tracks_nothing(self) -> None:
-        """`touched` on a key never admitted does not start tracking it — it is never named a
-        victim.
-
-            touched("never-admitted"); admitted("k0") … ("k1499")
-                ->  passes when no admission names "never-admitted" among its victims
-
-        A hit on a key another tier holds must not make this tier start tracking it.
-        """
-        eviction, held = self.make_eviction(), set[str]()
-        eviction.touched("never-admitted")
-        for number in range(3 * (self.bound or 50)):
-            if "never-admitted" in self._admitted(eviction, held, f"k{number}"):
-                raise AssertionError("a key only touched was named a victim")
-
-    def test_racing_callers_keep_the_bound_and_evict_each_key_once(self) -> None:
-        """`racers` threads admitting and touching 200 keys each: no key is named a victim
-        twice, and no more than `bound` keys are left un-evicted.
-
-            racers = 8, bound = 500: 1600 keys admitted
-                ->  passes with each victim named once and at most 500 never named
-            a victim named by two racers
-                ->  AssertionError("a key was named a victim twice")
-
-        1. One eviction shared by every racer; the keys admitted and the victims named,
-           collected under one lock.
-        2. Each racer admits its 200 keys `r<racer>-<n>`, touching each right after.
-        3. All racers started, then all joined.
-        4. Refused when any key was named a victim more than once.
-        Final: with a bound, refused when more than `bound` admitted keys were never named.
-        """
-        eviction = self.make_eviction()
-        admitted: list[str] = []
-        victims: list[str] = []
-        lock = threading.Lock()
-
-        def race(racer: int) -> None:
-            for number in range(200):
-                key = f"r{racer}-{number}"
-                named = eviction.admitted(key)
-                eviction.touched(key)
-                with lock:
-                    admitted.append(key)
-                    victims.extend(named)
-
-        threads = [
-            threading.Thread(target=race, args=(number,)) for number in range(self.racers)
-        ]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-        if len(victims) != len(set(victims)):
-            raise AssertionError("a key was named a victim twice")
-        if self.bound is not None and len(set(admitted) - set(victims)) > self.bound:
-            raise AssertionError("racing callers left more than the bound held")
