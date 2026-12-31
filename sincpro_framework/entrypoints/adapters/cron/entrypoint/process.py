@@ -9,9 +9,10 @@ service.
     crons.stop()                                # at shutdown: finishes the runs in progress
 
 Context: a service's requests and its crons do not share a thread, a pool or a crash. The child
-is spawned, never forked, so what `build` creates — engines, pools, buses — is its own; a bus
-cannot cross a process anyway, which is why the child builds the gateway itself. The same shape
-as `BackgroundQueue`. A deployment that is only crons runs `CronGateway(...).run()` directly.
+is spawned, never forked — it would inherit the open connections of its service —, so what `build`
+creates — engines, pools, buses — is its own; a bus cannot cross a process anyway, which is why
+the child builds the gateway itself. What both share is what both are composed with: a context
+store on Redis, a database. The same shape as `BackgroundQueue`. A deployment that is only crons runs `CronGateway(...).run()` directly.
 
 The crons end with their service, however it ends: stopped, interrupted with Ctrl+C — which only
 the service obeys — or killed. Either way the runs in progress finish first.
@@ -27,7 +28,7 @@ from typing import Any
 
 from sincpro_framework import exceptions
 from sincpro_framework.entrypoints.adapters.cron.entrypoint.gateway import CronGateway
-from sincpro_framework.infrastructure.child_process import StartMethod, ends_with_its_service
+from sincpro_framework.infrastructure.child_process import ends_with_its_service
 
 STOP = b"stop"
 """The word `stop()` sends to the child."""
@@ -59,15 +60,11 @@ def _serve(build: Callable[[], CronGateway], told: Connection) -> None:
 class CronProcess:
     """The crons of a service in a process of their own, that begins and ends with it."""
 
-    def __init__(
-        self,
-        build: Callable[[], CronGateway],
-        start_method: StartMethod = StartMethod.SPAWN,
-    ) -> None:
+    def __init__(self, build: Callable[[], CronGateway]) -> None:
         """`build` is a module-level function — the child imports it by name — that builds the
         `CronGateway`; nothing starts until `start`."""
         self.build = build
-        self._multiprocessing: Any = multiprocessing.get_context(StartMethod(start_method))
+        self._multiprocessing: Any = multiprocessing.get_context("spawn")
         self._word: Connection | None = None
         self.process: BaseProcess | None = None
 

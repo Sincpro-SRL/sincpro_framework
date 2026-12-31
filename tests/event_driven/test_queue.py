@@ -15,6 +15,7 @@ from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from tests.other_processes import PATIENCE_SECONDS, ended_by_itself
 
 from .models import (
+    ContextSubscriber,
     FragileSubscriber,
     ReportingSubscriber,
     ResponseNotify,
@@ -58,10 +59,30 @@ def test_a_background_queue_cannot_answer_in_the_same_call(background_queue):
         Publisher(background_queue).publish(TicketClosed(reason="x"), ResponseNotify)
 
 
-def test_a_background_queue_never_forks():
-    """A forked child has the open connections of its service: no `StartMethod` says so."""
-    with pytest.raises(ValueError, match="'fork' is not a valid StartMethod"):
-        BackgroundQueue(Subscriber, "fork")  # type: ignore[arg-type]
+def test_who_hears_in_the_background_works_for_the_tenant_and_the_user_who_published(answers):
+    """The incident: over a `SyncQueue` a listener knew whose work it was, and in the background it
+    wrote for nobody. What a broker carries, this queue carries too."""
+    queue = BackgroundQueue(ContextSubscriber(answers)).start()
+    desk = UseFramework("desk", log_after_execution=False)
+    event = TicketClosed(reason="paid")
+    try:
+        with desk.context({"tenant_id": "acme", "user_id": "ana", "correlation_id": "req-7"}):
+            Publisher(queue).publish(event)
+        Publisher(queue).publish(TicketClosed(reason="by nobody"))
+        first, second = answers.get(timeout=30), answers.get(timeout=30)
+    finally:
+        queue.stop()
+
+    assert first == {
+        "tenant_id": "acme",
+        "user_id": "ana",
+        "correlation_id": "req-7",
+        "causation_id": event.id,
+    }
+    assert (second["tenant_id"], second["user_id"]) == (
+        None,
+        None,
+    )  # nothing is left of the first
 
 
 def test_a_background_worker_survives_a_subscriber_that_raises(answers):

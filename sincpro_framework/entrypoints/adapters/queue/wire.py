@@ -16,7 +16,7 @@ the producer's trace, authenticated in that same thread (identity is a `ContextV
 import asyncio
 import json
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -31,7 +31,7 @@ from sincpro_framework.common.failures import (
     refined_failure_kind,
 )
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.context import ContextKey, EntrypointKind, context_propagation
+from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.caching import IdempotencyRecords
 from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -113,25 +113,6 @@ def _default_records() -> IdempotencyRecords:
     """The inbox a `QueueOptions` has by default — in this process's memory, a fresh one per
     options, enough for one replica."""
     return KeyValueRecords(InMemoryKeyValue())
-
-
-def queue_context(envelope: Envelope, headers: Mapping[str, str]) -> dict[str, Any]:
-    """What a message hands the execution's context — so every signal of the run says it.
-
-        queue_context(Envelope(correlationid="c-1", causationid="e-7"),
-                      {"sincpro-context": '{"tenant_id": "acme"}'})
-        ->  {"tenant_id": "acme", "correlation_id": "c-1", "causation_id": "e-7"}
-
-    1. The context the producer's execution carried (`baggage`, `sincpro-context`, the identity)
-       — the tenant among it, as every wire carries it.
-    Final: the envelope's chain over it: `correlationid`, `causationid`.
-    """
-    carried: dict[str, Any] = context_propagation.extract(headers)
-    if envelope.correlationid:
-        carried[ContextKey.CORRELATION_ID] = envelope.correlationid
-    if envelope.causationid:
-        carried[ContextKey.CAUSATION_ID] = envelope.causationid
-    return carried
 
 
 class QueueOptions(ImmutableDataTransferObject):
@@ -481,7 +462,7 @@ class QueueWire(Wire[QueueBinding]):
 
         1. The headers become the queue's credentials, read as lower-case names — with the
            message's raw `body` when a provider of the bus verifies a signature over it.
-        2. The context the message carried (`queue_context`) — a caller's word, or the
+        2. The context the message carried (`Envelope.carried_context`) — a caller's word, or the
            producer's when `trust_context` says the queue is this system's own and nobody
            signed the message.
         3. On one of the bus's async threads: authenticated and inside that context, the bus
@@ -500,7 +481,7 @@ class QueueWire(Wire[QueueBinding]):
             body=body if access is not None and access.needs_body else None,
         )
 
-        carried = queue_context(envelope, credentials.headers)
+        carried = envelope.carried_context(credentials.headers)
 
         def call() -> Any:
             """Context: the bus run on the worker, authenticated and in the carried context —

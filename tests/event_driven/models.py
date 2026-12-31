@@ -120,6 +120,33 @@ class FragileSubscriber:
         return Subscriber(reporting, failing_bus("worker-failing"))
 
 
+class ContextSubscriber:
+    """A worker that answers whose work each event is: what its execution knows of who published."""
+
+    def __init__(self, answers: "multiprocessing.Queue") -> None:
+        self.answers = answers
+
+    def __call__(self) -> Subscriber:
+        answers = self.answers
+        listening = UseFramework("worker-context", log_after_execution=False)
+
+        @listening.feature(TicketClosed)
+        class SayWhose(Feature):
+            def execute(self, dto: TicketClosed) -> None:
+                execution = self.context.execution
+                assert execution is not None
+                answers.put(
+                    {
+                        "tenant_id": self.context.get("tenant_id"),
+                        "user_id": self.context.get("user_id"),
+                        "correlation_id": execution.correlation_id,
+                        "causation_id": execution.causation_id,
+                    }
+                )
+
+        return Subscriber(listening)
+
+
 class ReportingSubscriber:
     """A picklable `build_subscriber` for a `BackgroundQueue`: it carries the answers queue into
     the worker and builds there two buses — a Feature on one, an ApplicationService on the
