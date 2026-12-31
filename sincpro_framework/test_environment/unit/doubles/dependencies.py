@@ -10,12 +10,12 @@ import inspect
 from contextlib import contextmanager
 from typing import Any, Generator
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.test_environment.unit import exceptions
-from sincpro_framework.use_bus import UseFramework
 
 
-def _built_handlers(framework: UseFramework) -> list[Any]:
+def _built_handlers(framework: BoundedContext) -> list[Any]:
     """Every Feature and ApplicationService instance of ``framework``'s bus, built now if it
     was not — refused for a bus hosted by another service, whose handlers are not here."""
     if framework.is_reference:
@@ -36,8 +36,8 @@ def _built_handlers(framework: UseFramework) -> list[Any]:
 
 @contextmanager
 def override_dependencies(
-    framework: UseFramework, **doubles: Any
-) -> Generator[UseFramework, None, None]:
+    framework: BoundedContext, **doubles: Any
+) -> Generator[BoundedContext, None, None]:
     """Every Feature and ApplicationService of ``framework`` sees ``doubles`` inside the block.
 
     Context: meant for tests. Each double takes the place of the real one for the executions
@@ -89,7 +89,7 @@ def _declared(handler: type) -> set[str]:
     return names
 
 
-def unregistered_dependencies(framework: UseFramework) -> dict[str, tuple[str, ...]]:
+def unregistered_dependencies(framework: BoundedContext) -> dict[str, tuple[str, ...]]:
     """Each handler that declares a dependency nobody registered on ``framework`` → those
     names, sorted — empty when the wiring is whole.
 

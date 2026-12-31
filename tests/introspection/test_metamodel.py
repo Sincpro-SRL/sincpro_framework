@@ -19,11 +19,11 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     DryRunnable,
     Feature,
     Preview,
-    UseFramework,
 )
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -87,8 +87,8 @@ class ResponseVoided(DataTransferObject):
     voided: bool
 
 
-def billing() -> UseFramework:
-    bus = UseFramework("billing-metamodel", log_after_execution=False)
+def billing() -> BoundedContext:
+    bus = BoundedContext("billing-metamodel", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryGetInvoice)
@@ -299,8 +299,8 @@ class ResponseTicketNoted(DataTransferObject):
 
 
 @functools.cache  # read by every test, never changed: built once
-def help_desk() -> UseFramework:
-    bus = UseFramework("desk-metamodel", log_after_execution=False)
+def help_desk() -> BoundedContext:
+    bus = BoundedContext("desk-metamodel", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(
@@ -488,7 +488,7 @@ class QueryAssignments(Query):
 
 
 def test_an_entity_inside_a_shared_definition_is_still_only_its_model():
-    bus = UseFramework("desk-assignments", log_after_execution=False)
+    bus = BoundedContext("desk-assignments", log_after_execution=False)
 
     @bus.feature(QueryAssignments)
     class Assignments(Feature):
@@ -567,7 +567,7 @@ def test_an_answer_of_a_collection_publishes_the_same_contract_as_a_list():
     def published(
         command: type, response: type
     ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-        bus = UseFramework(command.__name__, log_after_execution=False)
+        bus = BoundedContext(command.__name__, log_after_execution=False)
 
         @bus.feature(command)
         @entity_tags(ProjectEvent)
@@ -598,7 +598,7 @@ def test_an_answer_of_nothing_is_null_and_an_undeclared_one_is_not_promised():
     assert operations["CommandCloseDay"]["output"] is None
 
 
-def _receiving(bus: UseFramework) -> None:
+def _receiving(bus: BoundedContext) -> None:
     class Line(DataTransferObject):
         quantity: int
 
@@ -611,7 +611,7 @@ def _receiving(bus: UseFramework) -> None:
             return None
 
 
-def _pricing(bus: UseFramework) -> None:
+def _pricing(bus: BoundedContext) -> None:
     class Line(DataTransferObject):
         price: float
 
@@ -624,7 +624,7 @@ def _pricing(bus: UseFramework) -> None:
             return None
 
 
-def _counting(bus: UseFramework) -> None:
+def _counting(bus: BoundedContext) -> None:
     class Line(DataTransferObject):
         quantity: int
 
@@ -644,7 +644,7 @@ def _lines(metamodel: dict[str, Any], command: str) -> dict[str, Any]:
 
 
 def test_a_definition_is_named_by_its_class():
-    bus = UseFramework("warehouse-metamodel", log_after_execution=False)
+    bus = BoundedContext("warehouse-metamodel", log_after_execution=False)
     _receiving(bus)
 
     metamodel = metamodel_of(bus)
@@ -653,7 +653,7 @@ def test_a_definition_is_named_by_its_class():
 
 
 def test_two_classes_under_one_name_are_both_named_by_their_module_each_operation_its_own():
-    bus = UseFramework("warehouse-metamodel", log_after_execution=False)
+    bus = BoundedContext("warehouse-metamodel", log_after_execution=False)
     _receiving(bus)
     _pricing(bus)
 
@@ -667,7 +667,7 @@ def test_two_classes_under_one_name_are_both_named_by_their_module_each_operatio
 
 
 def test_two_classes_of_one_name_and_one_shape_are_one_definition():
-    bus = UseFramework("warehouse-metamodel", log_after_execution=False)
+    bus = BoundedContext("warehouse-metamodel", log_after_execution=False)
     _receiving(bus)
     _counting(bus)
 
@@ -681,9 +681,9 @@ def test_adding_an_operation_never_points_a_name_at_another_shape():
     """A client generates a type per definition: `Line` must never come to mean another class
     because an operation was added — it is kept, or it is gone and the client's build says so.
     """
-    alone = UseFramework("warehouse-metamodel", log_after_execution=False)
+    alone = BoundedContext("warehouse-metamodel", log_after_execution=False)
     _pricing(alone)
-    joined = UseFramework("warehouse-metamodel", log_after_execution=False)
+    joined = BoundedContext("warehouse-metamodel", log_after_execution=False)
     _pricing(joined)
     _receiving(joined)  # `CommandPrice` < `CommandReceive`: added after it in name order too
 
@@ -756,8 +756,8 @@ class CommandCloseTicket(DataTransferObject):
     key: EntityID
 
 
-def ledger() -> UseFramework:
-    bus = UseFramework("ledger-keys", log_after_execution=False)
+def ledger() -> BoundedContext:
+    bus = BoundedContext("ledger-keys", log_after_execution=False)
 
     @bus.feature(CommandMoveTicket)
     class MoveTicket(Feature):
@@ -870,8 +870,8 @@ class CommandReconcile(DataTransferObject):
     payment_ids: list[str] = []
 
 
-def ledger_reconciliation() -> UseFramework:
-    bus = UseFramework("ledger-reconciliation", log_after_execution=False)
+def ledger_reconciliation() -> BoundedContext:
+    bus = BoundedContext("ledger-reconciliation", log_after_execution=False)
 
     @bus.feature(CommandReconcile)
     @entity_tags(Move, Payment)

@@ -72,12 +72,12 @@ was read at. The use case that writes tells the new one.
 ```python
 from fastapi.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext
 from sincpro_framework.context import use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.entrypoints import RestGateway, rest
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 billing.store_context_in(InMemoryContexts())
 BALANCES: dict[str, int] = {"C-1": 0}
 

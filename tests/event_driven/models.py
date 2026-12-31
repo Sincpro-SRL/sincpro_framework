@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import MetaData
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.orm import Database, template_table
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.key_value import DatabaseKeyValue
 from sincpro_framework.ddd.entity import Entity
@@ -66,10 +66,10 @@ def context_table(url: str) -> DatabaseKeyValue:
     return DatabaseKeyValue(database, entries)
 
 
-def notifying_bus(heard: list, name: str = "support") -> UseFramework:
+def notifying_bus(heard: list, name: str = "support") -> BoundedContext:
     """A bounded context whose Feature takes a Command AND the event — the list registration
     the framework already has, `@bus.feature([CommandNotify, TicketClosed])`."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
     bus.add_dependency("heard", heard)
 
     @bus.feature([CommandNotify, TicketClosed])
@@ -84,9 +84,9 @@ def notifying_bus(heard: list, name: str = "support") -> UseFramework:
     return bus
 
 
-def auditing_bus(heard: list, name: str = "audit") -> UseFramework:
+def auditing_bus(heard: list, name: str = "audit") -> BoundedContext:
     """A second bounded context: an ApplicationService registered for a Command AND the event."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
     bus.add_dependency("heard", heard)
 
     @bus.app_service([CommandAudit, TicketClosed])
@@ -101,9 +101,9 @@ def auditing_bus(heard: list, name: str = "audit") -> UseFramework:
     return bus
 
 
-def failing_bus(name: str = "failing") -> UseFramework:
+def failing_bus(name: str = "failing") -> BoundedContext:
     """A context whose Feature raises on the event, to see the failure reach the publisher."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(TicketClosed)
     class Fail(Feature):
@@ -122,7 +122,7 @@ class FragileSubscriber:
 
     def __call__(self) -> Subscriber:
         answers = self.answers
-        reporting = UseFramework("worker-reporting", log_after_execution=False)
+        reporting = BoundedContext("worker-reporting", log_after_execution=False)
 
         @reporting.feature(TicketClosed)
         class Report(Feature):
@@ -140,7 +140,7 @@ class ContextSubscriber:
 
     def __call__(self) -> Subscriber:
         answers = self.answers
-        listening = UseFramework("worker-context", log_after_execution=False)
+        listening = BoundedContext("worker-context", log_after_execution=False)
 
         @listening.feature(TicketClosed)
         class SayWhose(Feature):
@@ -172,7 +172,7 @@ class SharedContextSubscriber:
 
     def __call__(self) -> Subscriber:
         told, answers = self.told, self.answers
-        listening = UseFramework("worker-shared-context", log_after_execution=False)
+        listening = BoundedContext("worker-shared-context", log_after_execution=False)
         listening.store_context_in(context_table(self.url))
 
         @listening.feature(TicketClosed)
@@ -194,8 +194,8 @@ class ReportingSubscriber:
 
     def __call__(self) -> Subscriber:
         answers = self.answers
-        first = UseFramework("worker-feature", log_after_execution=False)
-        second = UseFramework("worker-app-service", log_after_execution=False)
+        first = BoundedContext("worker-feature", log_after_execution=False)
+        second = BoundedContext("worker-app-service", log_after_execution=False)
 
         @first.feature([CommandNotify, TicketClosed])
         class Report(Feature):

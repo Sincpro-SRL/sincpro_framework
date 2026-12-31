@@ -14,9 +14,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.observability import field_path, traces
@@ -46,8 +46,8 @@ class ResponseSendInvoice(DataTransferObject):
     total: Decimal
 
 
-def _siat() -> UseFramework:
-    siat = UseFramework("siat-attrs", log_after_execution=False)
+def _siat() -> BoundedContext:
+    siat = BoundedContext("siat-attrs", log_after_execution=False)
 
     @siat.feature(CommandSendInvoice)
     @traces.attributes(
@@ -133,7 +133,7 @@ def test_each_attribute_stays_on_the_span_of_the_use_case_that_said_it(otel_setu
     active while it runs, is not where the use case's attribute lands."""
     from opentelemetry import trace
 
-    payments = UseFramework("payments-attrs", log_after_execution=False)
+    payments = BoundedContext("payments-attrs", log_after_execution=False)
 
     @payments.feature(CommandCharge)
     @traces.attributes(field_path(ResponseCharge).qr_id, namespace="payment")
@@ -170,7 +170,7 @@ def test_any_key_goes_on_the_span_by_hand_and_a_value_it_cannot_hold_is_dropped(
 ):
     """What a service shows is its decision: no key is refused for its name.
     Only a value a span cannot hold is dropped, and the use case runs."""
-    shop = UseFramework("shop-attrs", log_after_execution=False)
+    shop = BoundedContext("shop-attrs", log_after_execution=False)
 
     class CommandBuy(DataTransferObject):
         pass

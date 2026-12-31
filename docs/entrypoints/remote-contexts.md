@@ -67,7 +67,7 @@ exceeded" in its [status codes](https://grpc.io/docs/guides/status-codes/).
 
 ## How Sincpro does it, where it differs, and why
 
-**One type for a bounded context.** A `UseFramework` named `billing` is either the context itself
+**One type for a bounded context.** A `BoundedContext` named `billing` is either the context itself
 or a **reference** to it. A reference has the face of the bus and forwards every call. It is never
 built: no Feature is instantiated and no dependency is resolved, so the calling service does not
 need Billing's database URL or its signing keys. The decision is read at every call
@@ -164,7 +164,7 @@ from decimal import Decimal
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.remote_execution import (
@@ -207,8 +207,8 @@ class CreditLimitExceeded(DomainError):
     pass
 
 
-def build_billing() -> UseFramework:
-    billing = UseFramework("billing", log_after_execution=False)
+def build_billing() -> BoundedContext:
+    billing = BoundedContext("billing", log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
     class IssueInvoice(Feature):
@@ -261,13 +261,13 @@ class ResponseConfirmSale(DataTransferObject):
     execution_id: str
 
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 sales.add_dependency("billing", billing)
 
 
 @sales.app_service(CommandConfirmSale)
 class ConfirmSale(ApplicationService):
-    billing: UseFramework
+    billing: BoundedContext
 
     def execute(self, dto: CommandConfirmSale) -> ResponseConfirmSale:
         invoice = self.billing(
@@ -331,7 +331,7 @@ assert len(warned) == 1 and warned[0]["log_level"] == "warning"
 
 ```python
 class TestBillingHostedElsewhere(HostedContextContract):
-    def make_context(self) -> UseFramework:
+    def make_context(self) -> BoundedContext:
         return build_billing()
 
     def calls(self):

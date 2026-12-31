@@ -120,7 +120,7 @@ sequenceDiagram
     participant C as Checkout (TypeScript)
     participant R as POST /rpc (Starlette)
     participant D as dispatch
-    participant Bus as UseFramework (bus)
+    participant Bus as BoundedContext
     participant F as Feature
 
     C->>R: [{id 1, sales.stock.get}, {id 2, sales.reserve_stock}, {notification}]
@@ -150,11 +150,11 @@ in-process test client; no port is opened.
 ```python
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, entrypoints
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext, entrypoints
 from sincpro_framework.ddd import DomainError
 from sincpro_framework.entrypoints.adapters.rpc import dispatch, http_status
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 STOCK = {"SKU-7": 5}
 
 

@@ -20,10 +20,10 @@ from grpc_status import rpc_status
 from starlette.testclient import TestClient
 
 from sincpro_framework import (
+    BoundedContext,
     DataTransferObject,
     Feature,
     NextStep,
-    UseFramework,
     exceptions,
     problem_of,
 )
@@ -63,8 +63,8 @@ class CommandFail(DataTransferObject):
     how: str
 
 
-def _billing() -> UseFramework:
-    billing = UseFramework("failing-billing", log_after_execution=False)
+def _billing() -> BoundedContext:
+    billing = BoundedContext("failing-billing", log_after_execution=False)
 
     @billing.feature(CommandFail)
     class Fail(Feature):

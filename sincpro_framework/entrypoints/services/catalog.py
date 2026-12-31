@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from functools import partial
 from typing import Self
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.domain.layers import Layer, RunFn, Wrapper
 from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppService
 from sincpro_framework.entrypoints.infrastructure import json_schema
@@ -23,11 +24,10 @@ from sincpro_framework.entrypoints.services.scalar_execution import ScalarExecut
 from sincpro_framework.introspection import inspector
 from sincpro_framework.introspection.schemas import json_schema_for
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.use_bus import UseFramework
 
 
 class Catalog:
-    """One UseFramework instance as a filtered list of Features/ApplicationServices.
+    """One bounded context as a filtered list of Features/ApplicationServices.
 
     `include`/`exclude`/`wrap` narrow the DTO surface or decorate one `run` (auth,
     audit, extra logging). Hosts (MCP, JSON-RPC, REST, CLI) call
@@ -35,7 +35,7 @@ class Catalog:
     the `PackedFeatureOrAppService` list to their wire.
     """
 
-    def __init__(self, framework_instance: UseFramework):
+    def __init__(self, framework_instance: BoundedContext):
         """Hold `framework_instance` with nothing narrowed — every use case it answers.
 
         Context: the bus is built here, so a catalog made before the first call already sees

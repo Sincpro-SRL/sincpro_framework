@@ -1,4 +1,4 @@
-"""Framework introspection: read a built UseFramework's registries, described.
+"""Framework introspection: read a built BoundedContext's registries, described.
 
 Shared by entrypoints (exposes a wire protocol) and any other consumer that
 needs to read the registries. Nobody owns this; everybody reads it.

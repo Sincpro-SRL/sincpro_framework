@@ -87,4 +87,4 @@ not run.
 | `BusRegistry(bus, store)` | `current`, `generation`, `reload()`, `check(use_case)`, `put(use_case)`, `check_all()`, `execute(dto_name, payload)`, `in_force` |
 | `UseCaseStore` / `InMemoryUseCases` / `DatabaseUseCases` / `use_case_table` | where they are stored |
 | `UseCaseRefused` | a use case that cannot be loaded, named with its version |
-| `UseFramework.fresh()` / `.handler_of(dto)` | a new bus of the context / the handler registered now |
+| `BoundedContext.fresh()` / `.handler_of(dto)` | the bounded context again, not built / the handler registered now |

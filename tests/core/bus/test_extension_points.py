@@ -5,7 +5,7 @@ only not as said, is a warning; only what cannot work is refused."""
 
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.introspection import features
 
 
@@ -25,8 +25,8 @@ class PaymentFailed(Exception):
     pass
 
 
-def _payments(seen: list[str]) -> UseFramework:
-    payments = UseFramework("payments-extension", log_after_execution=False)
+def _payments(seen: list[str]) -> BoundedContext:
+    payments = BoundedContext("payments-extension", log_after_execution=False)
 
     @payments.feature(CommandPay)
     class Pay(Feature):

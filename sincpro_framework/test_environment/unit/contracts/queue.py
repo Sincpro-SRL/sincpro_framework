@@ -26,12 +26,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.event_driven.domain.queue import Queue
 from sincpro_framework.event_driven.entrypoint.publisher import Publisher
 from sincpro_framework.event_driven.entrypoint.subscriber import Subscriber
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
-from sincpro_framework.use_bus import UseFramework
 
 
 @dataclass(kw_only=True)
@@ -58,9 +58,9 @@ class QueueContract:
         synchronous code, and return once what was published was heard."""
         raise NotImplementedError("open a queue to the subscriber and publish through it")
 
-    def _listening(self, name: str, heard: list[dict[str, Any]]) -> UseFramework:
+    def _listening(self, name: str, heard: list[dict[str, Any]]) -> BoundedContext:
         """A context that hears the event and notes what reached it."""
-        bus = UseFramework(name, log_after_execution=False)
+        bus = BoundedContext(name, log_after_execution=False)
 
         @bus.feature(ContractInvoicePaid)
         class Heard(Feature):
@@ -77,9 +77,9 @@ class QueueContract:
 
         return bus
 
-    def _publishing(self, queue: Queue, sent: list[dict[str, Any]]) -> UseFramework:
+    def _publishing(self, queue: Queue, sent: list[dict[str, Any]]) -> BoundedContext:
         """A context that publishes the event inside an execution, noting what it sent."""
-        bus = UseFramework("contract-publisher", log_after_execution=False)
+        bus = BoundedContext("contract-publisher", log_after_execution=False)
 
         @bus.feature(CommandContractPay)
         class Pay(Feature):

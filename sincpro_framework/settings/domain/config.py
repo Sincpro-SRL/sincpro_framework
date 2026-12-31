@@ -300,7 +300,7 @@ class ContextAddress(BaseModel, frozen=True, extra="forbid"):
     """One entry of `context_map`, as it is written: a bounded context and where it is hosted."""
 
     context: Annotated[str, Field(min_length=1)]
-    """The name of its bus — the one given to `UseFramework("billing")`."""
+    """The name of its bus — the one given to `BoundedContext("billing")`."""
     at: str
     """Its address, `grpc://billing-service:50051?timeout=5`: `remote_execution` reads it, and
     refuses one it cannot reach when the first bus is created."""

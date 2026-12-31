@@ -18,7 +18,7 @@ from sqlalchemy import Column, ForeignKey, Integer, MetaData, Text
 from sqlalchemy.orm import registry
 from structlog.testing import capture_logs
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.context import ContextKey
 from sincpro_framework.data_layer.orm import Orphans, TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -124,7 +124,7 @@ map_aggregates(
     },
 )
 
-framework = UseFramework("rules-on-every-write", log_after_execution=False)
+framework = BoundedContext("rules-on-every-write", log_after_execution=False)
 
 
 @contextmanager

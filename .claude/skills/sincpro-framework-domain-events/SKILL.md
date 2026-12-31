@@ -50,7 +50,7 @@ broker is down.
 | `SyncQueue` | Runs the subscriber inside the `publish` call, same process | adapter | `sincpro_framework.event_driven.adapters.sync_queue` |
 | `BackgroundQueue` | A spawned child consumes from a `multiprocessing.Queue`; `start()`/`stop()`. That child is this queue's, not `sincpro_framework.entrypoints.Process` | adapter | `sincpro_framework.event_driven.adapters.background_queue` |
 | `Subscriber` / `AsyncSubscriber` | The buses that hear events; executes every bus whose registry knows `event.name`; `receipts=store` makes a redelivery run only the bus that failed | registry | `sincpro_framework.event_driven` |
-| `@bus.feature(SomeEvent)` | The subscription itself: an ordinary Feature registered for the event class | decorator | (`UseFramework`) |
+| `@bus.feature(SomeEvent)` | The subscription itself: an ordinary Feature registered for the event class | decorator | (`BoundedContext`) |
 | `RecordingQueue` | Test queue that records what was published (`.of(Event)`), optionally forwarding | adapter | `sincpro_framework.test_environment.unit` |
 | `FastStreamQueue` | A `Queue` that sends to Kafka/RabbitMQ/Redis/NATS — extra `[faststream]` | adapter | `sincpro_framework.event_driven.adapters.faststream` |
 | `SnsQueue` / `SqsQueue` / `EventBridgeQueue` | A `Queue` that sends to Amazon SNS, SQS or EventBridge — the envelope beside the body, filter attributes, FIFO — extra `[aws]` | adapter | `sincpro_framework.event_driven.adapters.aws` |
@@ -77,7 +77,7 @@ that travels with a message on a broker (`Envelope.headers_for`, `Envelope.of`).
 plus the broker driver, e.g. `faststream[kafka]`), the event
 tables in `data_layer/orm/` (`[sqlalchemy]`), and a Redis inbox through `data_layer.store.adapters.redis.RedisKeyValue` (`[redis]`).
 
-**Inside a consumer service** (one `UseFramework` per bounded context, created in
+**Inside a consumer service** (each bounded context is one `BoundedContext`, created in
 `infrastructure/framework.py` before `services/` is imported):
 
 ```
@@ -88,7 +88,7 @@ my_service/
       __init__.py                    # billing = config_billing_framework("billing"); from . import services
       domain/invoice.py              # aggregate: invoice.record(InvoicePosted(...))
       domain/events.py               # @dataclass(kw_only=True) class InvoicePosted(DomainEvent): name = "billing.invoice.v1.posted"
-      infrastructure/framework.py    # UseFramework("billing"); BUSES["billing"] = instance
+      infrastructure/framework.py    # BoundedContext("billing"); BUSES["billing"] = instance
       infrastructure/dependencies.py # add_dependency("publisher", PUBLISHER), Repository(..., publish_on_commit=...), the tables
       services/post_invoice.py       # Feature: save, pull_events, publish
     notifications/

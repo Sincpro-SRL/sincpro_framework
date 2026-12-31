@@ -4,9 +4,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.test_environment.unit import override_dependencies
@@ -34,8 +34,8 @@ class ResponseCharge(DataTransferObject):
     result: str
 
 
-def _framework() -> UseFramework:
-    framework = UseFramework("override-deps", log_after_execution=False)
+def _framework() -> BoundedContext:
+    framework = BoundedContext("override-deps", log_after_execution=False)
     framework.add_dependency("gateway", Gateway())
 
     @framework.feature(CommandCharge)
@@ -53,7 +53,7 @@ def _framework() -> UseFramework:
     return framework
 
 
-def _charge(framework: UseFramework) -> str:
+def _charge(framework: BoundedContext) -> str:
     response = framework(CommandCharge(), ResponseCharge)
     assert response is not None
     return response.result

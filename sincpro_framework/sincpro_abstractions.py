@@ -131,10 +131,10 @@ class Preview(DataTransferObject):
 
 
 class Bus(ABC):
-    """What every bus is: something that executes a DTO — the `UseFramework`, the
+    """What every bus is: something that executes a DTO — the `BoundedContext`, the
     `FrameworkBus`, a layer bus, the `feature_bus` an ApplicationService holds. A thread pool of
     the project's is handed its `execute` with `in_context` (`sincpro_framework.context`); async
-    code reaches the bus a project holds through its `get_async_bus()` (`UseFramework`)."""
+    code reaches the bus a project holds through its `get_async_bus()` (`BoundedContext`)."""
 
     log_after_execution: bool = True
 
@@ -203,7 +203,7 @@ class Feature(ContextConsumer, ABC, Generic[TypeDTO, TypeDTOResponse, ContextT])
     Features automatically receive injected dependencies as attributes through the framework's
     dependency injection system. These dependencies can be accessed via self.dependency_name.
 
-    One instance is built per generation of its UseFramework and serves every execution, on
+    One instance is built per generation of its BoundedContext and serves every execution, on
     every thread: hold request data in local variables, never on ``self``. ``self.context`` is
     per execution.
 

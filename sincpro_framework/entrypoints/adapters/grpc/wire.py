@@ -18,6 +18,7 @@ from typing import Any, NoReturn
 
 from pydantic import ValidationError
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.failures import said_to_the_caller
 from sincpro_framework.context import EntrypointKind, use_context
 from sincpro_framework.entrypoints.adapters.grpc import exceptions, proto
@@ -39,7 +40,6 @@ from sincpro_framework.observability import process
 from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.problem import problem_of
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.use_bus import UseFramework
 
 REFLECTION_MISSING = (
     "grpcio-reflection is not installed; serving without server reflection. "
@@ -175,7 +175,7 @@ def _told(error: Exception, kind: exceptions.FailureKind, code: Any) -> str:
 
 
 def refusal_metadata(
-    error: exceptions.AuthError, framework: UseFramework
+    error: exceptions.AuthError, framework: BoundedContext
 ) -> tuple[tuple[str, str], ...]:
     """What a refused caller reads besides the code: why, and — for nobody known — where to get
     a credential, as `www-authenticate`."""
@@ -188,7 +188,7 @@ def refusal_metadata(
 
 
 def status_for(
-    error: Exception, domain: str, subject: str, framework: UseFramework
+    error: Exception, domain: str, subject: str, framework: BoundedContext
 ) -> RichStatus:
     """The `google.rpc.Status` a failure the bus raised is answered with (AIP-193).
 
@@ -272,7 +272,7 @@ def _abort(context: Any, status: RichStatus) -> NoReturn:
 
 def through_the_bus(
     context: Any,
-    framework: UseFramework,
+    framework: BoundedContext,
     domain: str,
     subject: Callable[[], str],
     call: CallFn,

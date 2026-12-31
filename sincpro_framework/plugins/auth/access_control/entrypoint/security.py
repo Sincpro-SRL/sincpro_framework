@@ -40,7 +40,7 @@ from sincpro_framework.plugins.auth.common.infrastructure.security_context impor
 )
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
 class SecurityContext:
@@ -83,7 +83,7 @@ class SecurityContext:
 
     @contextmanager
     def authenticated_as(
-        self, bus: "UseFramework", credentials: Credentials | None
+        self, bus: "BoundedContext", credentials: Credentials | None
     ) -> Generator[Identity, None, None]:
         """Act, inside the block, as whoever `credentials` say is calling `bus` — by the
         `AccessControl` guarding it. No credentials, or a bus nobody guards: the identity in
@@ -114,7 +114,7 @@ class SecurityContext:
             yield identity
 
     def challenges(
-        self, buses: Iterable["UseFramework"], refusal: Unauthenticated | None = None
+        self, buses: Iterable["BoundedContext"], refusal: Unauthenticated | None = None
     ) -> list[str]:
         """Every `WWW-Authenticate` value the buses' providers answer a 401 with, once each.
 

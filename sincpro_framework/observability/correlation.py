@@ -296,7 +296,7 @@ def declare_metric_labels(keys: Iterable[Any]) -> tuple[str, ...]:
 
 def metric_label_keys() -> tuple[str, ...]:
     """Every key a series carries beside its own: the four always, then the declared ones — on
-    buses (`UseFramework(metric_labels=...)`) and in the settings (`metric_labels`).
+    buses (`BoundedContext(metric_labels=...)`) and in the settings (`metric_labels`).
 
         declare_metric_labels(["company"])           # settings: metric_labels: [region]
         metric_label_keys()

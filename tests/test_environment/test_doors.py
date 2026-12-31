@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from sincpro_framework import DataTransferObject, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject
 from sincpro_framework.interactions import Interaction, InteractionCommand
 from sincpro_framework.test_environment import (
     DataPolicy,
@@ -147,7 +147,7 @@ def shops(second_store: object, **configured) -> TestEnvironment:
     """Two contexts that register a `store`, and one bank between them."""
     bank = Store()
     contexts = [
-        UseFramework(name, log_after_execution=False) for name in ("my-sales", "stock")
+        BoundedContext(name, log_after_execution=False) for name in ("my-sales", "stock")
     ]
     for context, store in zip(contexts, (Store(), second_store), strict=True):
         context.add_dependency("store", store)

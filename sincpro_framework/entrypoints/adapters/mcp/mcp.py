@@ -26,8 +26,8 @@ from sincpro_framework.problem import Problem, problem_of
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.plugins.auth import AccessControl
-    from sincpro_framework.use_bus import UseFramework
 
 EMPTY = inspect.Parameter.empty
 
@@ -107,7 +107,7 @@ def tool_function(
     name: str,
     description: str,
     run: Callable[[dict[str, Any]], Any],
-    bus: "UseFramework | None" = None,
+    bus: "BoundedContext | None" = None,
     on_failure: Callable[[Exception], Any] = tool_error,
 ) -> Callable[..., Any]:
     """Build a typed function FastMCP inspects to generate the MCP schema.
@@ -175,7 +175,7 @@ def tool_function(
 
 
 def fastmcp_callable(
-    operation: PackedFeatureOrAppService, bus: "UseFramework | None" = None
+    operation: PackedFeatureOrAppService, bus: "BoundedContext | None" = None
 ) -> Callable[..., Any]:
     """A catalog entry as a function FastMCP registers — `tool_function` over its DTO, name,
     description and bound run."""
@@ -185,7 +185,7 @@ def fastmcp_callable(
 
 
 def publish_metamodel(
-    mcp: Any, name: str, bus: "UseFramework", operations: list[str]
+    mcp: Any, name: str, bus: "BoundedContext", operations: list[str]
 ) -> None:
     """The bounded context's models, as a resource an agent reads before it filters or writes:
     `metamodel://<name>` answers `metamodel_of(bus)` — each model's contract, the operations
@@ -215,7 +215,7 @@ def publish_metamodel(
 def catalog_server(
     name: str,
     operations: Iterable[PackedFeatureOrAppService],
-    bus: "UseFramework",
+    bus: "BoundedContext",
     auth: "AccessControl[Any] | None" = None,
     base_url: str | None = None,
 ) -> Any:

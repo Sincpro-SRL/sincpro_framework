@@ -156,7 +156,7 @@ except MissingCredentials:
 ### Going on as whoever is calling
 
 ```python
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.plugins.auth import AccessControl, Credentials
 from sincpro_framework.plugins.auth.client.adapters.outbound_provider import (
     OutboundCredentialsProvider,
@@ -176,7 +176,7 @@ auth = AccessControl(providers=[
     StaticProvider({"ana-token": Identity.user("user:ana", tenant="acme")}),
     OutboundCredentialsProvider({"orders": for_orders}),     # for the calls to the context `orders`
 ])
-billing = UseFramework("billing-exchanges", log_after_execution=False)
+billing = BoundedContext("billing-exchanges", log_after_execution=False)
 
 
 class CommandShip(DataTransferObject):

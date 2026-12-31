@@ -24,7 +24,7 @@ test can stand in.
 
 from dataclasses import dataclass, field
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.ddd.events import DomainEvent
@@ -69,13 +69,13 @@ class Shop:
     """Four bounded contexts and however many databases the shape asked for."""
 
     shape: str
-    buses: dict[str, UseFramework] = field(default_factory=dict)
+    buses: dict[str, BoundedContext] = field(default_factory=dict)
     stores: dict[str, Repository] = field(default_factory=dict)
     databases: dict[str, Database] = field(default_factory=dict)
     publisher: Publisher = field(init=False)
     broker: HoldingBroker = field(default_factory=HoldingBroker)
 
-    def __getitem__(self, name: str) -> UseFramework:
+    def __getitem__(self, name: str) -> BoundedContext:
         return self.buses[name]
 
     def store(self, name: str) -> Repository:

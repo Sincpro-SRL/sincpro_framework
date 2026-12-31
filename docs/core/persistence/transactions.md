@@ -350,10 +350,10 @@ else had changed on them is still to be saved.
 ### Several use cases, one transaction
 
 ```python
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 
 repository.save([Account(holder="carla", balance=100), Account(holder="dan", balance=0)])
-treasury_bus = UseFramework("treasury", log_after_execution=False)
+treasury_bus = BoundedContext("treasury", log_after_execution=False)
 treasury_bus.add_dependency("repository", repository)
 
 

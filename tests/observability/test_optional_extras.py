@@ -67,7 +67,7 @@ from sincpro_framework import (
     ApplicationService,
     DataTransferObject,
     Feature,
-    UseFramework,
+    BoundedContext,
 )
 
 class Child(DataTransferObject):
@@ -79,7 +79,7 @@ class Parent(DataTransferObject):
 class Boom(DataTransferObject):
     pass
 
-fw = UseFramework("bare-client", log_after_execution=False)
+fw = BoundedContext("bare-client", log_after_execution=False)
 
 @fw.feature(Child)
 class DoChild(Feature):
@@ -126,12 +126,12 @@ def test_the_tracing_api_runs_without_the_extras():
     assert_ran(run_bare("""
 import warnings
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 
 class Ping(DataTransferObject):
     pass
 
-fw = UseFramework("bare-client", log_after_execution=False)
+fw = BoundedContext("bare-client", log_after_execution=False)
 
 @fw.feature(Ping)
 class DoPing(Feature):
@@ -161,13 +161,13 @@ print("ok")
 def test_the_observability_api_answers_without_the_extras():
     """Both doors are safe to call and report `off`, never raise."""
     assert_ran(run_bare("""
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.observability import process
 
 class Ping(DataTransferObject):
     pass
 
-fw = UseFramework("bare-client", log_after_execution=False)
+fw = BoundedContext("bare-client", log_after_execution=False)
 
 @fw.feature(Ping)
 class DoPing(Feature):
@@ -201,7 +201,7 @@ print("ok")
 
 
 def test_nothing_configured_reports_off_and_still_executes(monkeypatch):
-    from sincpro_framework import DataTransferObject, Feature, UseFramework
+    from sincpro_framework import BoundedContext, DataTransferObject, Feature
     from sincpro_framework.settings import framework_settings
 
     monkeypatch.setattr(framework_settings, "otlp_endpoint", None)
@@ -210,7 +210,7 @@ def test_nothing_configured_reports_off_and_still_executes(monkeypatch):
     class Ping(DataTransferObject):
         pass
 
-    framework = UseFramework("nothing-configured", log_after_execution=False)
+    framework = BoundedContext("nothing-configured", log_after_execution=False)
 
     @framework.feature(Ping)
     class DoPing(Feature):
@@ -246,7 +246,7 @@ def test_an_unreachable_collector_neither_blocks_nor_raises(monkeypatch):
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-    from sincpro_framework import DataTransferObject, Feature, UseFramework
+    from sincpro_framework import BoundedContext, DataTransferObject, Feature
     from sincpro_framework.observability.registry import observability_registry
 
     provider = TracerProvider()
@@ -258,7 +258,7 @@ def test_an_unreachable_collector_neither_blocks_nor_raises(monkeypatch):
     class Ping(DataTransferObject):
         pass
 
-    framework = UseFramework("dead-collector", log_after_execution=False)
+    framework = BoundedContext("dead-collector", log_after_execution=False)
 
     @framework.feature(Ping)
     class DoPing(Feature):

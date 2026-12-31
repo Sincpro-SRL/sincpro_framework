@@ -11,7 +11,7 @@ from collections.abc import Iterator
 import grpc
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import GrpcGateway
 from sincpro_framework.entrypoints.domain.surface import Exposure
 from sincpro_framework.remote_execution import Attach
@@ -26,8 +26,8 @@ class ResponsePing(DataTransferObject):
     where: str
 
 
-def _billing(name: str, where: str) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def _billing(name: str, where: str) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandPing)
     class Ping(Feature):

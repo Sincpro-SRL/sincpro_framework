@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import Column, MetaData, Text, func, select
 from sqlalchemy.orm import registry
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -123,7 +123,7 @@ def test_a_value_unique_per_tenant_is_refused_twice_in_one(repository):
 
 
 def test_a_feature_joined_to_another_s_unit_of_work_reads_through_the_filter(repository):
-    bus = UseFramework("tenancy-sql", log_after_execution=False)
+    bus = BoundedContext("tenancy-sql", log_after_execution=False)
     bus.add_dependency("accounts", repository)
     tenancy.on(bus)
 

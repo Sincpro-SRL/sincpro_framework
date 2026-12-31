@@ -66,7 +66,7 @@ the bus.
 ```python
 from typing import Any
 
-from sincpro_framework import CallNext, DataTransferObject, Feature, UseFramework
+from sincpro_framework import CallNext, DataTransferObject, Feature, BoundedContext
 
 
 class CommandQuote(DataTransferObject):
@@ -77,8 +77,8 @@ class ResponseQuote(DataTransferObject):
     total: int
 
 
-def new_shop() -> UseFramework:
-    shop = UseFramework("shop", log_after_execution=False)
+def new_shop() -> BoundedContext:
+    shop = BoundedContext("shop", log_after_execution=False)
 
     @shop.feature(CommandQuote)
     class Quote(Feature):
@@ -95,7 +95,7 @@ class Audit:
         self.commands = commands
         self.written: list[tuple[str, Any]] = []
 
-    def attach(self, bus: UseFramework) -> None:
+    def attach(self, bus: BoundedContext) -> None:
         @bus.interceptor(*self.commands, sequence=5)
         def audit(dto: Any, call_next: CallNext[Any]) -> Any:
             answer = call_next(dto)
@@ -120,7 +120,7 @@ class CountryTax:
     def __init__(self, rate_percent: int) -> None:
         self.rate_percent = rate_percent
 
-    def attach(self, bus: UseFramework) -> None:
+    def attach(self, bus: BoundedContext) -> None:
         rate = self.rate_percent
 
         @bus.feature(CommandQuote, replaces=bus.handler_of(CommandQuote))
@@ -154,7 +154,7 @@ class FixedRates:
         return self.fixed
 
 
-rates = UseFramework("rates", log_after_execution=False)
+rates = BoundedContext("rates", log_after_execution=False)
 rates.add_dependency("rates", FixedRates(10))
 
 
@@ -232,6 +232,6 @@ test_the_tax_is_added_to_the_quote()
   [contracts](../application_components/operate.md) are that, for the ports of the framework.
 - **It opens and closes nothing.** A connection is opened by whoever creates it, and `fresh()` shares it.
 
-[Bus](../../sincpro_framework/use_bus.py) · [Order](../../sincpro_framework/common/ordering/placement.py) ·
-[Tests](../../tests/core/use_bus/) · [Where each file goes](application-architecture.md) ·
+[Bus](../../sincpro_framework/bounded_context.py) · [Order](../../sincpro_framework/common/ordering/placement.py) ·
+[Tests](../../tests/core/bounded_context/) · [Where each file goes](application-architecture.md) ·
 [Dependencies between contexts](../entrypoints/deployment.md)

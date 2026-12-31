@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Criteria,
@@ -76,8 +76,8 @@ class CommandCountShelf(DataTransferObject):
 SUNSET = Deprecation(sunset=date(2027, 1, 1), replacement=QueryGetIssue)
 
 
-def tracker() -> UseFramework:
-    bus = UseFramework("tracker", log_after_execution=False)
+def tracker() -> BoundedContext:
+    bus = BoundedContext("tracker", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryGetIssue)
@@ -104,8 +104,8 @@ def tracker() -> UseFramework:
     return bus
 
 
-def stock() -> UseFramework:
-    bus = UseFramework("stock", log_after_execution=False)
+def stock() -> BoundedContext:
+    bus = BoundedContext("stock", log_after_execution=False)
 
     @bus.feature(CommandCountShelf)
     @rpc()
@@ -116,7 +116,7 @@ def stock() -> UseFramework:
     return bus
 
 
-def wires(*buses: UseFramework) -> list[Any]:
+def wires(*buses: BoundedContext) -> list[Any]:
     """One gateway per wire over `buses` — the ones that need no extra to list their surface."""
     return [
         RpcGateway(list(buses)),
@@ -137,7 +137,7 @@ class IssueMoved(DomainEvent):
     issue_id: str
 
 
-def tracker_hearing_moves() -> UseFramework:
+def tracker_hearing_moves() -> BoundedContext:
     """The tracker, reacting to its own moves — a subscriber no wire exposes."""
     bus = tracker()
 
@@ -258,7 +258,7 @@ def test_the_fields_of_a_record_are_written_in_the_order_they_were_declared(tmp_
         reason: str
         at: str
 
-    contacts = UseFramework("contacts", log_after_execution=False)
+    contacts = BoundedContext("contacts", log_after_execution=False)
 
     @contacts.feature(CommandCallContact)
     @rpc()
@@ -297,7 +297,7 @@ def test_a_document_asked_before_changes_nothing_of_a_contract():
     assert closing["input"]["properties"]["criteria"] == {"$ref": "#/$defs/Criteria"}
 
 
-def _issues_with(field: str | None) -> UseFramework:
+def _issues_with(field: str | None) -> BoundedContext:
     """A tracker whose `Issue` holds `field` beside its title — the same classes otherwise."""
 
     @dataclass(kw_only=True)
@@ -315,7 +315,7 @@ def _issues_with(field: str | None) -> UseFramework:
     class QueryGetIssue(Get[Issue, ResponseIssue]):
         pass
 
-    bus = UseFramework("tracker", log_after_execution=False)
+    bus = BoundedContext("tracker", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryGetIssue)

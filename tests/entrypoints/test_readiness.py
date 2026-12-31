@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import RestGateway, RpcGateway
 from sincpro_framework.entrypoints.services.readiness import ReadinessChecks
 
@@ -23,8 +23,8 @@ class Answer(DataTransferObject):
     total: int
 
 
-def _bus() -> UseFramework:
-    framework = UseFramework("readiness-billing", log_after_execution=False)
+def _bus() -> BoundedContext:
+    framework = BoundedContext("readiness-billing", log_after_execution=False)
 
     @framework.feature(Ask)
     class DoIt(Feature):

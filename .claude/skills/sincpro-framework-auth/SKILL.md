@@ -132,7 +132,7 @@ anybody (`open`); `@auth.authenticated` anybody *known*. `security.as_system(rea
   cryptography), argon2 the `[argon2]` one. PyJWT only signs and verifies: claims are always
   checked by `plugins/auth/common/infrastructure/jws.py`. `import sincpro_framework.plugins.auth` never loads an extra.
 
-**Inside a consumer service** (one `UseFramework` per bounded context, created in
+**Inside a consumer service** (each bounded context is one `BoundedContext`, created in
 `infrastructure/framework.py` before `services/` is imported; `auth.on(bus)` before any gateway):
 
 ```
@@ -145,7 +145,7 @@ billing/
                                #     KEYCLOAK, audience="billing-api", mapping=ClaimMapping.keycloak(client=…),
                                #     resolvers=[GrantResolver(catalog, KeyValueGrants(), revocations=…)])])
     dependencies.py            # DependencyContextType: auth: AccessControl[BillingPermission]  (typing only)
-    framework.py               # UseFramework(...); register_dependencies(...); auth.on(instance); auth.on(hooks)
+    framework.py               # BoundedContext(...); register_dependencies(...); auth.on(instance); auth.on(hooks)
   services/issue_invoice.py    # @billing.feature(Cmd) + @auth.requires(BillingPermission.ISSUE_INVOICE)
   entrypoints/                 # gateways — they authenticate by themselves
 ```

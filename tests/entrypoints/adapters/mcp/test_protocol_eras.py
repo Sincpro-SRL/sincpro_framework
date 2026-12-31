@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import McpGateway, mcp
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
 from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
@@ -49,11 +49,11 @@ ISSUER = Identity.user("user:1", tenant="bo", permissions={BillingPermission.ISS
 CLERK = Identity.user("user:2", tenant="bo")
 
 
-def _guarded() -> tuple[UseFramework, AccessControl[BillingPermission]]:
+def _guarded() -> tuple[BoundedContext, AccessControl[BillingPermission]]:
     access = AccessControl[BillingPermission](
         providers=[StaticProvider({"t-issuer": ISSUER, "t-clerk": CLERK})]
     )
-    billing = UseFramework("eras-billing", log_after_execution=False)
+    billing = BoundedContext("eras-billing", log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
     @access.requires(BillingPermission.ISSUE)

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.common.failures import GUIDANCE_OF, TITLE_OF
 from sincpro_framework.context import ContextKey, context_propagation, use_context
 from sincpro_framework.ddd.exceptions import DomainError
@@ -29,8 +29,8 @@ class CommandClose(DataTransferObject):
     month: str
 
 
-def desk(lang_provider: bool = False) -> UseFramework:
-    bus = UseFramework("desk", log_after_execution=False)
+def desk(lang_provider: bool = False) -> BoundedContext:
+    bus = BoundedContext("desk", log_after_execution=False)
 
     if lang_provider:
 
@@ -57,7 +57,7 @@ def desk(lang_provider: bool = False) -> UseFramework:
     return bus
 
 
-def _client(bus: UseFramework) -> Any:
+def _client(bus: BoundedContext) -> Any:
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 

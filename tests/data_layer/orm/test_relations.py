@@ -11,7 +11,7 @@ from typing import Any, cast
 import pytest
 from sqlalchemy import event
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
@@ -375,7 +375,7 @@ def test_the_built_in_search_answers_at_every_log_level(shelf, level, monkeypatc
     class SearchBooks(Search[Book, ResponseBooks]):
         pass
 
-    bus = UseFramework(f"books-at-{level.lower()}", log_after_execution=False)
+    bus = BoundedContext(f"books-at-{level.lower()}", log_after_execution=False)
     bus.add_dependency("repository", shelf)
 
     @bus.feature(SearchBooks)

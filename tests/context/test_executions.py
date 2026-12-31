@@ -17,9 +17,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
 )
 from sincpro_framework.context import ContextKey, ContextLevel, Execution, carrying
 from sincpro_framework.context.services.executions import current_execution
@@ -46,9 +46,9 @@ class SaleConfirmed(DomainEvent):
     name = "tests.identity.sale.v1.confirmed"
 
 
-def _buses(seen: list[Execution]) -> tuple[UseFramework, UseFramework]:
-    warehouse = UseFramework("identity-warehouse", log_after_execution=False)
-    sales = UseFramework("identity-sales", log_after_execution=False)
+def _buses(seen: list[Execution]) -> tuple[BoundedContext, BoundedContext]:
+    warehouse = BoundedContext("identity-warehouse", log_after_execution=False)
+    sales = BoundedContext("identity-sales", log_after_execution=False)
     sales.add_dependency("warehouse", warehouse)
 
     @warehouse.feature(CommandReserve)
@@ -186,7 +186,7 @@ def test_a_generator_given_after_the_build_mints_from_the_next_execution(seen):
 
 
 def test_threads_each_see_their_own_execution():
-    bus = UseFramework("identity-threads", log_after_execution=False)
+    bus = BoundedContext("identity-threads", log_after_execution=False)
     found: dict[str, Execution] = {}
     barrier = threading.Barrier(4)
 
@@ -221,8 +221,8 @@ def test_an_async_caller_keeps_the_chain(seen):
 
 
 def test_an_execution_an_event_starts_is_caused_by_the_event():
-    billing = UseFramework("identity-billing", log_after_execution=False)
-    notifications = UseFramework("identity-notifications", log_after_execution=False)
+    billing = BoundedContext("identity-billing", log_after_execution=False)
+    notifications = BoundedContext("identity-notifications", log_after_execution=False)
     publisher = Publisher(SyncQueue(Subscriber(notifications)))
     published: list[DomainEvent] = []
     heard: list[Execution] = []
@@ -254,7 +254,7 @@ def test_an_execution_an_event_starts_is_caused_by_the_event():
 def test_every_signal_reads_the_executions_own_identity():
     """Logs, spans, GlitchTip and metrics read `execution_context()`: a nested execution says its
     own id there, never the one its root was handed."""
-    bus = UseFramework("identity-signals", log_after_execution=False)
+    bus = BoundedContext("identity-signals", log_after_execution=False)
     said: list[tuple[dict, Execution]] = []
 
     @bus.feature(CommandCheckCredit)

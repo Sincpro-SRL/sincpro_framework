@@ -11,6 +11,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `ApplicationService` | Second layer of the framework, orchestration of features. |
+| `BoundedContext` | One bounded context of a service — where its use cases are registered, its dependencies wired, and it is called. |
 | `CallNext` | What an interceptor calls with the Command to go on: the next one, or the handler. |
 | `ClientError` | The caller's: what it sent is wrong — a request that does not validate, a criteria that cannot be answered, a record that is not there, missing credentials. |
 | `DataTransferObject` | What travels between layers — a Command, an answer, a message, a configuration: its fields are validated as they come in, and it is written to JSON and read back whole. |
@@ -28,7 +29,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `ProgrammingError` | The developer's: the code or its configuration uses the framework against its contract — a DTO registered twice, an extension that cannot work, a write where none is allowed. |
 | `ReadOnly` | A Command that only reads: every wire publishes it as a read — REST may bind it as `GET`, MCP marks it read-only, JSON-RPC idempotent, the metamodel a `query` — and no `Idempotency-Key` is asked for it. |
 | `ServiceUnavailableError` | The dependency did not answer — down, unreachable, past a bound — so the call did not run. |
-| `UseFramework` | One bounded context's bus — where its use cases are registered, its dependencies wired, and it is called. |
 | `cache` | The service's cache: the process's store for the cache, else memory. |
 | `idempotency` | The service's idempotency: the process's store for idempotency, else memory. |
 | `logger` | The framework's own logger; a use case has its bus's, `self.logger`. |
@@ -811,12 +811,12 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Binding` | What one use case declares for one wire. |
 | `CheckReport` | One readiness check, as it answered. |
 | `Deprecation` | A binding on its way out: since when, when it stops being answered, and the DTO that replaces it. |
-| `Entrypoint` | MCP facade over one UseFramework instance: every JSON-safe use case a tool named by its DTO class, with no declaration needed. |
+| `Entrypoint` | MCP facade over one bounded context: every JSON-safe use case a tool named by its DTO class, with no declaration needed. |
 | `Exposure` | `DECLARED` publishes only the use cases with a binding for the gateway's wire — nothing is public by forgetting; `CATALOG` publishes every use case of every bus, and logs each one it publishes, so an automatic surface is never a surprise. `DECLARED`, `CATALOG` |
 | `Gateway` | What every entrypoint shares: the buses it serves, each as a filtered `Catalog`, and the resolution of which use cases its wire publishes. |
 | `Group` | The conventions of one bounded context on a wire — `None` leaves the wire's default: REST a prefix, tags and a version segment; JSON-RPC a namespace; gRPC a package. |
 | `GrpcBinding` | A method of a gRPC service — `service` splits a context's one service. |
-| `GrpcGateway` | gRPC facade over one or more UseFramework instances. |
+| `GrpcGateway` | gRPC facade over one or more bounded contexts. |
 | `HttpMethod` | The method of a route. `GET`, `POST`, `PUT`, `PATCH`, `DELETE` |
 | `Loop` | A loop this process can run: `run` blocks, `stop` makes it return. |
 | `ManifestEntry` | One operation of a surface, as an inventory reads it — JSON-safe, so a project snapshots `gateway.manifest()` in a test and every change to its public surface shows in the diff. |
@@ -875,7 +875,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `CronProcess` | The crons of a service in a process of their own, that begins and ends with it. |
 | `CronRuns` | The once-per-tick guard, and the record the next tick is decided from. |
 | `CronStatus` | What `CronGateway.status()` answers per cron — a health page, an admin screen. |
-| `Crons` | Parameterize with the bounded context's `CronDependencyContextType` so `deps` is typed, the way a bus is `UseFramework[DependencyContextType]`. |
+| `Crons` | Parameterize with the bounded context's `CronDependencyContextType` so `deps` is typed, the way a bus is `BoundedContext[DependencyContextType]`. |
 | `Missed` | What happens to ticks that passed while nothing ran — a deploy, an outage. `SKIP`, `RUN_LATEST`, `RUN_ALL` |
 | `Overlap` | What a tick does while the previous run of its cron has not finished. `SKIP`, `ALLOW` |
 | `Run` | One claimed tick — a DTO because the shared record stores it as JSON. |
@@ -1700,7 +1700,7 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
-| `Registry` | One process's buses, keyed by `UseFramework.name`, in the order `add` was called. |
+| `Registry` | One process's buses, keyed by `BoundedContext.name`, in the order `add` was called. |
 
 ## `sincpro_framework.remote_execution`
 

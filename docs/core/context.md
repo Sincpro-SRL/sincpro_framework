@@ -99,7 +99,7 @@ flowchart TB
 ### Open a scope and call a Feature
 
 ```python
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context import Context, ContextLevel, EntrypointKind, use_context
 
 
@@ -111,7 +111,7 @@ class CommandCheckCredit(DataTransferObject):
     pass
 
 
-sales = UseFramework("sales-context", log_after_execution=False)
+sales = BoundedContext("sales-context", log_after_execution=False)
 seen: list[Context] = []
 
 
@@ -159,7 +159,7 @@ class CommandStamp(DataTransferObject):
     pass
 
 
-orders = UseFramework("orders-context", log_after_execution=False)
+orders = BoundedContext("orders-context", log_after_execution=False)
 
 
 @orders.feature(CommandStamp)
@@ -220,7 +220,7 @@ class TaxContext(TypedDict, total=False):
     company_number: str
 
 
-tax = UseFramework("tax-context", log_after_execution=False)
+tax = BoundedContext("tax-context", log_after_execution=False)
 tax.context_schema(TaxContext)                         # what a scope is opened with, typed
 
 
@@ -269,12 +269,12 @@ contexts = store_context_in(                              # the whole service, o
     cache=cache,
     interactions=interactions,
 )
-warehouse = UseFramework("warehouse-context")             # a bounded context that says nothing
+warehouse = BoundedContext("warehouse-context")             # a bounded context that says nothing
 assert warehouse.store(StoreSection.CACHE).key_value_store() is cache
 assert warehouse.store(StoreSection.INTERACTIONS) is interactions
 assert warehouse.store(StoreSection.DRAFTS) is contexts   # every other one, on the one store
 
-invoicing = UseFramework("invoicing-context")             # one with a Redis of its own
+invoicing = BoundedContext("invoicing-context")             # one with a Redis of its own
 invoicing.store_context_in(KeyValueContexts(InMemoryKeyValue()))
 assert invoicing.store(StoreSection.CACHE) is not warehouse.store(StoreSection.CACHE)
 ```
@@ -320,7 +320,7 @@ class CommandPublish(DataTransferObject):
     pass
 
 
-messages = UseFramework("messages-context", log_after_execution=False)
+messages = BoundedContext("messages-context", log_after_execution=False)
 sent: list[dict[str, str]] = []
 
 
@@ -394,7 +394,7 @@ assert "plan" not in carried                                        # the receiv
 | A [text](language.md), and what a [failure](failures.md) says to do | The language |
 | An [event](../application_components/events.md), a call to [another service](../entrypoints/remote-contexts.md) | What caused it, and the values that travel |
 | [Logs, spans and reports](../application_components/observability.md) | The company, the user and the ids of the execution, with nothing written in the use case |
-| A [metric](../application_components/metrics.md) | The company. What else it is split by, `UseFramework(metric_labels=[…])` says |
+| A [metric](../application_components/metrics.md) | The company. What else it is split by, `BoundedContext(metric_labels=[…])` says |
 | Whatever is saved | [Whose it is](#store-sections) |
 
 ### What fills it in
@@ -499,7 +499,7 @@ the store a short timeout and no retries of its own: `RedisKeyValue.from_url(url
   [access control](../application_components/identity/README.md) or
   [tenancy](../application_components/identity/tenancy.md) decides it.
 - **It hides nothing.** What is put in it goes in the logs, the spans and the headers.
-  `UseFramework(hide_in_logs=[…])` takes a key out of the first two. Out of the headers, only not putting
+  `BoundedContext(hide_in_logs=[…])` takes a key out of the first two. Out of the headers, only not putting
   it there.
 - **It is not where a use case hides an argument.** A total, a list of lines or a flag of the business is a
   field of the DTO: whoever calls has to see that it is needed.

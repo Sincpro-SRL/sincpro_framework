@@ -8,7 +8,7 @@ This example shows how to use the new context manager to:
 4. Handle errors with context enrichment
 """
 
-from sincpro_framework import UseFramework, DataTransferObject, Feature, ApplicationService
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, ApplicationService
 
 
 # Define DTOs
@@ -98,7 +98,7 @@ def main():
     """Demonstrate context manager functionality"""
     
     # Initialize framework
-    framework = UseFramework("order-service")
+    framework = BoundedContext("order-service")
     
     # Add some dependencies
     framework.add_dependency("payment_gateway", "mock_payment_gateway")
@@ -167,7 +167,7 @@ def main():
     print("4. Error handling with context enrichment:")
     
     # Create a separate framework instance for the error test to avoid DTO conflicts
-    error_framework = UseFramework("error-test-service")
+    error_framework = BoundedContext("error-test-service")
     
     @error_framework.feature(PaymentDTO)
     class FailingPaymentFeature(Feature):

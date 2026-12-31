@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import Column, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import (
     Repository,
     map_aggregates,
@@ -211,8 +211,8 @@ STAFF = {"user_id": "ana", "staff": True}
 CUSTOMER = {"user_id": "luis"}
 
 
-def a_shop(repository: Repository) -> UseFramework:
-    bus = UseFramework("shop", log_after_execution=False)
+def a_shop(repository: Repository) -> BoundedContext:
+    bus = BoundedContext("shop", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(
@@ -273,14 +273,14 @@ def a_shop(repository: Repository) -> UseFramework:
     return bus
 
 
-def delivered(bus: UseFramework, repository: Repository, after: str = "") -> None:
+def delivered(bus: BoundedContext, repository: Repository, after: str = "") -> None:
     """What a subscriber gets once the messages are committed: each event, in order."""
     for one in repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id"))):
         if one.id > after:
             bus(one)
 
 
-def call_as(bus: UseFramework, who: dict[str, Any], dto: Any) -> Any:
+def call_as(bus: BoundedContext, who: dict[str, Any], dto: Any) -> Any:
     with bus.context(who):
         return bus(dto)
 
@@ -341,7 +341,7 @@ class CommandReceiveChatMessage(ReceiveMessage[Chat, ResponseShopMessage]):
     pass
 
 
-def with_chats(bus: UseFramework) -> UseFramework:
+def with_chats(bus: BoundedContext) -> BoundedContext:
     """The shop's bus with chats: opened, joined, listed — and each chat's conversation, said in
     the shop's own messages and told by the shop's subscriber."""
 

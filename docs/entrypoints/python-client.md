@@ -81,7 +81,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context import use_context
 from sincpro_framework.entrypoints import RestGateway, export_client_contract, rest
 from sincpro_framework.exceptions import ClientError, FailureKind
@@ -106,7 +106,7 @@ class AccountNotFound(ClientError):
     failure_kind = FailureKind.NOT_FOUND
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 @billing.feature(CommandOpenAccount)

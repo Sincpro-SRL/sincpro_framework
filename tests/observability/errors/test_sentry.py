@@ -7,9 +7,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.ddd.exceptions import DomainError
@@ -150,7 +150,7 @@ def test_record_sentry_error_never_raises():
 
 def test_bus_error_still_raises_without_sentry():
     """Auto-instrument must not swallow bus errors when Sentry is off."""
-    app = UseFramework("test-sentry-noop", log_after_execution=False)
+    app = BoundedContext("test-sentry-noop", log_after_execution=False)
 
     @app.feature(BoomDTO)
     class Boom(Feature):
@@ -218,7 +218,7 @@ def test_release_is_the_sdk_distribution_and_its_version(monkeypatch):
         lambda name: "5.0.3" if name == "sincpro-payments-sdk" else "x",
     )
 
-    app = UseFramework(
+    app = BoundedContext(
         "payment-cybersource",
         log_after_execution=False,
         package="sincpro-payments-sdk",
@@ -301,7 +301,7 @@ def test_error_handler_still_reports_unexpected(monkeypatch):
     state = CaptureState()
     _install_fake_sentry(monkeypatch, state)
 
-    app = UseFramework("payment-cybersource", log_after_execution=False)
+    app = BoundedContext("payment-cybersource", log_after_execution=False)
     app.add_feature_error_handler(lambda error: "swallowed")
 
     @app.feature(BoomDTO)
@@ -320,7 +320,7 @@ def test_ignored_exception_is_not_reported(monkeypatch):
     state = CaptureState()
     _install_fake_sentry(monkeypatch, state)
 
-    app = UseFramework("payment-cybersource", log_after_execution=False)
+    app = BoundedContext("payment-cybersource", log_after_execution=False)
     app.ignore_sentry_exceptions(ValidationError)
     app.add_feature_error_handler(lambda error: "ok")
 
@@ -338,7 +338,7 @@ def test_framework_error_uses_framework_release(monkeypatch):
     state = CaptureState()
     _install_fake_sentry(monkeypatch, state)
 
-    app = UseFramework("payment-cybersource", log_after_execution=False)
+    app = BoundedContext("payment-cybersource", log_after_execution=False)
 
     class GhostDTO(DataTransferObject):
         pass
@@ -359,7 +359,7 @@ def test_framework_error_is_not_affected_by_ignore_list(monkeypatch):
     state = CaptureState()
     _install_fake_sentry(monkeypatch, state)
 
-    app = UseFramework("payment-cybersource", log_after_execution=False)
+    app = BoundedContext("payment-cybersource", log_after_execution=False)
     app.ignore_sentry_exceptions(Exception)
 
     class GhostDTO(DataTransferObject):
@@ -386,7 +386,7 @@ def test_framework_runs_without_otel_or_sentry_packages(monkeypatch):
     monkeypatch.setitem(sys.modules, "opentelemetry.sdk.trace", None)
     monkeypatch.setattr("sincpro_framework.observability.errors.setup.SDK_AVAILABLE", False)
 
-    fw = UseFramework("no-extras-client", log_after_execution=False)
+    fw = BoundedContext("no-extras-client", log_after_execution=False)
 
     @fw.feature(BoomDTO)
     class Ok(Feature):
@@ -404,7 +404,7 @@ def test_status_is_off_without_the_sentry_sdk(monkeypatch):
 
     monkeypatch.setattr(setup, "SDK_AVAILABLE", False)
 
-    app = UseFramework("payment-cybersource", log_after_execution=False)
+    app = BoundedContext("payment-cybersource", log_after_execution=False)
 
     @app.feature(BoomDTO)
     class Ok(Feature):
@@ -422,7 +422,7 @@ def test_status_is_on_when_conf_has_a_dsn(monkeypatch):
     state = CaptureState()
     _install_fake_sentry(monkeypatch, state)
 
-    app = UseFramework("payment-cybersource", log_after_execution=False)
+    app = BoundedContext("payment-cybersource", log_after_execution=False)
 
     @app.feature(BoomDTO)
     class Ok(Feature):
@@ -460,7 +460,7 @@ def test_client_failure_does_not_break_the_bus(monkeypatch):
     monkeypatch.setattr(setup.framework_settings, "sentry_dsn", "https://key@host/1")
     monkeypatch.setitem(__import__("sys").modules, "sentry_sdk", BoomSentry)
 
-    app = UseFramework("payment-cybersource", log_after_execution=False)
+    app = BoundedContext("payment-cybersource", log_after_execution=False)
 
     @app.feature(BoomDTO)
     class Ok(Feature):
@@ -487,7 +487,7 @@ def test_setup_sentry_reports_dsn_missing(monkeypatch):
 
 
 def test_status_before_build_is_not_built():
-    app = UseFramework("payment-cybersource", log_after_execution=False)
+    app = BoundedContext("payment-cybersource", log_after_execution=False)
     status = app.observability.status
     assert status.sentry.reason == "not_built"
     assert status.otel.reason == "not_built"
@@ -529,7 +529,7 @@ def test_appservice_feature_error_is_sent_once_from_where_it_happened(monkeypatc
     class ParentDTO(DataTransferObject):
         pass
 
-    app = UseFramework("payment-cybersource", log_after_execution=False)
+    app = BoundedContext("payment-cybersource", log_after_execution=False)
 
     @app.feature(ChildDTO)
     class Child(Feature):
@@ -599,8 +599,8 @@ class GatewayDown(exceptions.ServiceUnavailableError):
     pass
 
 
-def _raising(name: str, error: Exception) -> UseFramework:
-    framework = UseFramework(name, log_after_execution=False)
+def _raising(name: str, error: Exception) -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=False)
 
     @framework.feature(BoomDTO)
     class Boom(Feature):

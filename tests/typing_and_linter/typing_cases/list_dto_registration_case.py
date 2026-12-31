@@ -1,4 +1,4 @@
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 
 
 class CommandA(DataTransferObject):
@@ -9,7 +9,7 @@ class CommandB(DataTransferObject):
     value: str
 
 
-framework = UseFramework("typing-list-dto")
+framework = BoundedContext("typing-list-dto")
 
 
 @framework.feature([CommandA, CommandB])

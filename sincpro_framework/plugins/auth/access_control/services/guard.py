@@ -49,8 +49,8 @@ from sincpro_framework.plugins.auth.common.infrastructure.security_context impor
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
-    from sincpro_framework.use_bus import UseFramework
 
 GUARD_SEQUENCE = -(10**9)
 """Lower than any a project writes: the guard wraps every other interceptor of a bus, so a
@@ -138,7 +138,7 @@ class BusGuard:
     generation `fresh()` makes of it, so each resolves its own handlers and reads its own
     context."""
 
-    def __init__(self, access: Access, bus: "UseFramework") -> None:
+    def __init__(self, access: Access, bus: "BoundedContext") -> None:
         """The guard of `bus` for `access`, with an empty cache of declarations.
 
             BusGuard(auth, billing).__qualname__   ->  "AccessControl.guard[billing]"

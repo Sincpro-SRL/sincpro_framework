@@ -2,8 +2,8 @@ from enum import StrEnum
 from typing import Any, NotRequired, TypedDict, assert_type
 
 from sincpro_framework import ApplicationService as _ApplicationService
+from sincpro_framework import BoundedContext
 from sincpro_framework import Feature as _Feature
-from sincpro_framework import UseFramework
 
 
 class SIATEnvironment(StrEnum):
@@ -74,9 +74,9 @@ def verify_feature_context_direct(feature: Feature) -> None:
 
 
 def verify_typed_dict_context_with_manager() -> None:
-    siat_soap_sdk = UseFramework("typing-context")
+    siat_soap_sdk = BoundedContext("typing-context")
 
     with siat_soap_sdk.context(
         ContextApp(TOKEN="token", SIAT_ENV=SIATEnvironment.TEST)
     ) as sdk:
-        assert_type(sdk, UseFramework)
+        assert_type(sdk, BoundedContext)

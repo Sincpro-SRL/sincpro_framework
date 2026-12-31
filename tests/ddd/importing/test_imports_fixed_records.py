@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Entity,
@@ -56,8 +56,8 @@ class CommandImportCursos(Import[Curso, ResponseImport]):
     pass
 
 
-def bus_with(repository: MemoryRepository) -> UseFramework:
-    bus = UseFramework("fixed-records", log_after_execution=False)
+def bus_with(repository: MemoryRepository) -> BoundedContext:
+    bus = BoundedContext("fixed-records", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature([CommandImportOrganos, CommandImportMiembros, CommandImportCursos])
@@ -202,7 +202,7 @@ class CommandImportOrders(Import[Order, ResponseImport]):
 
 def test_a_child_of_a_child_is_matched_and_edited_in_place():
     repository = MemoryRepository()
-    bus = UseFramework("nested-children", log_after_execution=False)
+    bus = BoundedContext("nested-children", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandImportOrders)

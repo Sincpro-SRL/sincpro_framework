@@ -118,7 +118,7 @@ the ones held in that tenant.
 | You have a tenancy of your own | nothing of this, an adapter injected as a dependency; or `select_tenants(bus, yours)` so the guard judges permissions in the tenant you answer |
 
 ```python
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.plugins.auth import AccessControl, PermissionDenied, security
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.plugins.tenancy import (
@@ -147,9 +147,9 @@ class Answer(DataTransferObject):
     tenant: str | None
 
 
-def shop(**options) -> UseFramework:
+def shop(**options) -> BoundedContext:
     """The same service, wired each way the table says."""
-    bus = UseFramework("shop", log_after_execution=False)
+    bus = BoundedContext("shop", log_after_execution=False)
     AccessControl(providers=[JwtProvider.for_token_issuer(stateless)]).on(bus)
     tenancy = Tenancy(
         memberships=InMemoryMemberships({"user:ana": ["acme", "globex"]}),
@@ -177,7 +177,7 @@ def shop(**options) -> UseFramework:
     return bus
 
 
-def call(bus: UseFramework, dto: DataTransferObject, credentials: Credentials):
+def call(bus: BoundedContext, dto: DataTransferObject, credentials: Credentials):
     """What every gateway does; a service writes none of it."""
     with security.authenticated_as(bus, credentials), bus.context({}, kind=EntrypointKind.REST):
         return bus(dto)
@@ -265,7 +265,7 @@ class Companies:
             raise PermissionDenied(subject, company)
 
 
-own = UseFramework("own-rules", log_after_execution=False)
+own = BoundedContext("own-rules", log_after_execution=False)
 own.add_dependency("companies", Companies())
 AccessControl().on(own)                              # only who is calling
 

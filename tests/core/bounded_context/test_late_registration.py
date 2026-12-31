@@ -12,9 +12,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -29,8 +29,8 @@ class CommandLate(DataTransferObject):
     pass
 
 
-def _built() -> UseFramework:
-    bus = UseFramework("late-registration", log_after_execution=False)
+def _built() -> BoundedContext:
+    bus = BoundedContext("late-registration", log_after_execution=False)
 
     @bus.feature(CommandPing)
     class Ping(Feature):
@@ -64,7 +64,7 @@ def test_an_application_service_registered_after_the_build_answers_from_the_next
 
 
 def test_a_dependency_added_after_the_build_reaches_the_handlers_from_the_next_execution():
-    bus = UseFramework("late-dependency", log_after_execution=False)
+    bus = BoundedContext("late-dependency", log_after_execution=False)
 
     @bus.feature(CommandPing)
     class Ping(Feature):
@@ -116,7 +116,7 @@ def test_loading_a_second_package_still_registers_its_hooks(tmp_path, monkeypatc
 
 
 def test_everything_registered_before_the_build_still_works():
-    bus = UseFramework("in-order", log_after_execution=False)
+    bus = BoundedContext("in-order", log_after_execution=False)
     bus.add_dependency("clock", object())
 
     @bus.feature(CommandPing)

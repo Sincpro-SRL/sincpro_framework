@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import fakeredis
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.store import StoreUnavailable
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -335,7 +335,7 @@ def test_a_role_taken_away_holds_on_the_very_next_call() -> None:
         resolvers=[GrantResolver(catalog, grants, revocations=revocations)],
     )
     auth = AccessControl[BillingPermission](providers=[provider])
-    billing = UseFramework("grants-billing", log_after_execution=False)
+    billing = BoundedContext("grants-billing", log_after_execution=False)
 
     @billing.feature(CommandIssue)
     @auth.requires(BillingPermission.ISSUE)

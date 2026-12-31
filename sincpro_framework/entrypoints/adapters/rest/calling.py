@@ -22,6 +22,7 @@ from fastapi import Depends, Request
 from pydantic import Field
 
 from sincpro_framework.aio.async_threads import on_async_thread
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.context import EntrypointKind, context_executions, context_propagation
 from sincpro_framework.data_layer.caching import IDEMPOTENCY_KEY, IdempotentCommand
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
@@ -33,7 +34,6 @@ from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import trace_id_of
 from sincpro_framework.plugins.auth import AccessControl, Credentials, security
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
-from sincpro_framework.use_bus import UseFramework
 
 type BusCall = Callable[[Any], Awaitable[Any]]
 """`await call(dto)` — the bus's answer, or its failure raised as itself."""
@@ -131,7 +131,7 @@ async def request_context(request: Request) -> RequestContext:
     )
 
 
-def requires_idempotency_key(bus: UseFramework, command: type) -> bool:
+def requires_idempotency_key(bus: BoundedContext, command: type) -> bool:
     """A use case that runs once, whose Command says nothing of what identifies it: only the
     header tells a retry from a new request with the same fields. A read never asks for one —
     running it twice changes nothing (`only_reads`)."""
@@ -145,7 +145,7 @@ def requires_idempotency_key(bus: UseFramework, command: type) -> bool:
 
 
 def run_on_bus(
-    bus: UseFramework,
+    bus: BoundedContext,
     dto: Any,
     credentials: Credentials | None,
     context: RequestContext,
@@ -183,7 +183,7 @@ def run_on_bus(
         return bus(dto)
 
 
-def bus_call(bus: UseFramework) -> Callable[..., Awaitable[BusCall]]:
+def bus_call(bus: BoundedContext) -> Callable[..., Awaitable[BusCall]]:
     """A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bus` the way
     every generated route does — on the bus's async threads: its own (`async_threads=`), or the
     process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`).

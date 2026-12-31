@@ -6,7 +6,7 @@ say who it was when they happened.
 
 from dataclasses import dataclass, field
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     ChangeTrackingMixin,
@@ -46,8 +46,8 @@ class QueryMemberEvents(DomainEvents[Member, ResponseMemberEvents]):
     pass
 
 
-def dues() -> tuple[UseFramework, MemoryRepository]:
-    bus = UseFramework("dues", log_after_execution=False)
+def dues() -> tuple[BoundedContext, MemoryRepository]:
+    bus = BoundedContext("dues", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
 

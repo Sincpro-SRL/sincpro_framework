@@ -14,7 +14,7 @@ from decimal import Decimal
 
 import pytest
 
-from sincpro_framework import Preview, UseFramework
+from sincpro_framework import BoundedContext, Preview
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -73,10 +73,10 @@ ANA = new_entity_id()
 LUIS = new_entity_id()
 
 
-def contexts(repository: MemoryRepository) -> tuple[UseFramework, UseFramework]:
-    members = UseFramework("members", log_after_execution=False)
+def contexts(repository: MemoryRepository) -> tuple[BoundedContext, BoundedContext]:
+    members = BoundedContext("members", log_after_execution=False)
     members.add_dependency("repository", repository)
-    payments = UseFramework("payments", log_after_execution=False)
+    payments = BoundedContext("payments", log_after_execution=False)
     payments.add_dependency("repository", repository)
 
     @members.feature(CommandImportMembers)

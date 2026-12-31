@@ -18,7 +18,7 @@ from sqlalchemy import Column, ForeignKey, MetaData, Table, Text
 from sqlalchemy.orm import registry
 from structlog.testing import capture_logs
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import TypedJson, map_aggregates, map_events
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -158,7 +158,7 @@ def a_service_over(repository: Any, core: Core) -> Service:
     class QueryEvents(Search[core.StockEvent, ResponseEvents]):
         pass
 
-    bus = UseFramework("stock", log_after_execution=False)
+    bus = BoundedContext("stock", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(QueryMoves)

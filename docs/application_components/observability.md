@@ -61,8 +61,8 @@ on a fault, sends one event to GlitchTip. Without `[opentelemetry]` or `[sentry]
 endpoint or DSN, those backends are no-ops and the log lines keep every key. A measurement or a
 report never fails a use case.
 
-**Two doors.** `Observability` belongs to one `UseFramework`: it knows who the bus is, installs
-the bus's own `TracerProvider` and an isolated Sentry client, and never replaces a provider or
+**Two doors.** `Observability` belongs to one `BoundedContext`: it knows which one it is, installs
+its own `TracerProvider` and an isolated Sentry client, and never replaces a provider or
 client that a host (Odoo, FastAPI, Celery) already installed. `process` belongs to the transport
 around the buses: the ASGI request, the httpx call, uvicorn's loggers, a 500 that dies before any
 Feature runs. Those signals carry the process identity, never a bus's name. `http_middleware(app)`
@@ -130,7 +130,7 @@ same code exports to OTLP, Prometheus and GlitchTip once the deployment sets the
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.bus_pipeline.outcomes import ExecutionFailed
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.observability import ObservabilityIdentity, process
@@ -155,7 +155,7 @@ class BankLinkDown(Exception):
     pass
 
 
-billing = UseFramework("billing-observed", log_after_execution=False)
+billing = BoundedContext("billing-observed", log_after_execution=False)
 
 
 @billing.feature(CommandPostPayment)
@@ -279,7 +279,7 @@ assert identity.release == "registry.example.com/sales/sincpro-billing:2.4.0"
 
 | API | Effect |
 |---|---|
-| `UseFramework(name, package="", hide_in_logs=(), metric_labels=())` | `package` names the distribution for the release; `hide_in_logs` keeps context keys off every signal; `metric_labels` puts context keys on every metric series |
+| `BoundedContext(name, package="", hide_in_logs=(), metric_labels=())` | `package` names the distribution for the release; `hide_in_logs` keeps context keys off every signal; `metric_labels` puts context keys on every metric series |
 | `bus.ignore_sentry_exceptions(*types)` | These classes are not faults on this bus |
 | `bus.report_sentry_exceptions(*types)` | These classes are faults on this bus, even a `ClientError` or `DomainError` |
 | `bus.observability.faulted(error)` | The judgement every signal reads |

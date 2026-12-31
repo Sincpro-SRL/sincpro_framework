@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import assert_type
 
-from sincpro_framework import DataTransferObject, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject
 
 
 class Command(DataTransferObject):
@@ -20,7 +20,7 @@ class MappedEntity:
 
 
 def verify_every_response_type_is_accepted() -> None:
-    framework = UseFramework("response-types")
+    framework = BoundedContext("response-types")
     command = Command(identifier="x")
 
     assert_type(framework(command, Response), Response)

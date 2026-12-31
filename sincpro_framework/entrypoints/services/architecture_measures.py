@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.domain.patterns import effective_patterns
 from sincpro_framework.entrypoints.services.architecture_facts import (
     IntegrationKind,
@@ -18,7 +19,6 @@ from sincpro_framework.plugins.auth.access_control.entrypoint.access_control imp
     AccessControl,
 )
 from sincpro_framework.plugins.tenancy.entrypoint.tenancy import Tenancy
-from sincpro_framework.use_bus import UseFramework
 
 
 def _cycles(edges: Iterable[tuple[str, str]]) -> list[list[str]]:
@@ -307,7 +307,7 @@ def summary_of(
 def problems_of(
     contexts: Mapping[str, Mapping[str, Any]],
     integrations: list[dict[str, Any]],
-    buses: tuple[UseFramework, ...],
+    buses: tuple[BoundedContext, ...],
 ) -> list[str]:
     """What the design declares that will hurt, one sentence each: the checks each guard and
     component already runs, and what only the whole map shows."""

@@ -1,4 +1,4 @@
-"""`BusCachingMixin`: what a `UseFramework` adds to hold, for its bounded context, a cache and an
+"""`BusCachingMixin`: what a `BoundedContext` adds to hold, for its bounded context, a cache and an
 idempotency where it stores its context — `billing.cache`, `billing.idempotency`.
 
     @billing.cache.ttl(timedelta(minutes=5))
@@ -40,7 +40,7 @@ class BusCachingMixin:
 
         @property
         def name(self) -> str:
-            """The bus's name — declared for the type checker; `UseFramework` defines it."""
+            """The bus's name — declared for the type checker; `BoundedContext` defines it."""
             ...
 
         def store(self, section: StoreSection | None = None) -> ContextStore:

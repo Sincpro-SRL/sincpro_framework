@@ -11,8 +11,8 @@ is in the `sincpro-framework` skill.
 
 ## Context
 
-Inside a service, one `UseFramework` bus per bounded context answers Commands with Features and
-ApplicationServices. Three concerns cut across every use case of that bus: **who/what the call is
+Inside a service, each `BoundedContext` answers Commands with Features and ApplicationServices, through
+its bus. Three concerns cut across every use case of it: **who/what the call is
 about** (correlation id, user, tenant), **rules applied from outside a handler** (veto, audit,
 cache, retry, an addon answering instead), and **turning exceptions into answers**. This skill
 covers those three: `bus.context(...)`, `@bus.interceptor(...)` / `replaces=`, and the
@@ -29,26 +29,26 @@ covers those three: `bus.context(...)`, `@bus.interceptor(...)` / `replaces=`, a
 
 | Term | What it is | Kind | Import |
 |---|---|---|---|
-| `UseFramework` | The bus of one bounded context; registers handlers, dependencies, interceptors, error handlers | registry | `from sincpro_framework import UseFramework` |
-| `bus.context(mapping)` | Context manager: opens metadata for every call made inside the `with` | function | method of `UseFramework` (returns `FrameworkContext`) |
+| `BoundedContext` | One bounded context of the service: registers handlers, dependencies, interceptors and error handlers, and executes a DTO on its bus | registry | `from sincpro_framework import BoundedContext` |
+| `bus.context(mapping)` | Context manager: opens metadata for every call made inside the `with` | function | method of `BoundedContext` (returns `FrameworkContext`) |
 | `self.context` | What a Feature/ApplicationService reads: the context of the execution in progress | DTO | attribute of `Feature` / `ApplicationService` |
-| `bus.current_context()` | The context in play as this bus sees it, read-only — the object `self.context` is | function | method of `UseFramework` |
+| `bus.current_context()` | The context in play as this bus sees it, read-only — the object `self.context` is | function | method of `BoundedContext` |
 | `use_context()` | The same context from anywhere, no bus in hand (`sincpro-framework-context`) | function | `from sincpro_framework.context import use_context` |
 | `EntityRef` / `EntityRefs` / `Resolve` | A record of any bounded context as one text (`billing.Invoice:0192…`) for a payload that comes back later; resolved only through that record's own `Get`, its guards deciding anew; `Resolve` publishes it on every wire — docs/core/references.md | value / service / DTO | `from sincpro_framework.ddd.references import EntityRef, EntityRefs, Resolve, EntityRefResolution` |
 | `ContextExecutor` / `in_context(function)` | A thread pool that hands each task its submitter's context / one function for a pool of the project's, wrapped once for any number of tasks at a time | class / function | `from sincpro_framework.context import ContextExecutor, in_context` |
 | `AsyncBus` | `bus.get_async_bus()`: stateless `async` door of a bus for `async def` code of the project's; each call on the bus's async threads — the same ones every async gateway (REST, JSON-RPC, MCP, queues) runs it on, automatically — docs/core/async.md | adapter | `from sincpro_framework.aio import AsyncBus` |
-| `async_threads=` / `SINCPRO_FRAMEWORK_ASYNC_THREADS` | How many calls coming through async doors run at once: the process's pool (40) shared by every bus, or `UseFramework("sandbox", async_threads=8)` — a bus's own, so a slow context never takes the others' threads. Sync callers (`billing(dto)`, crons, gRPC) never use them | setting | `UseFramework(..., async_threads=)` / environment |
+| `async_threads=` / `SINCPRO_FRAMEWORK_ASYNC_THREADS` | How many calls coming through async doors run at once: the process's pool (40) shared by every bus, or `BoundedContext("sandbox", async_threads=8)` — a bus's own, so a slow context never takes the others' threads. Sync callers (`billing(dto)`, crons, gRPC) never use them | setting | `BoundedContext(..., async_threads=)` / environment |
 | `self.context.cancelled` | `True` once whoever awaited the call stopped waiting (an MCP tool call cancelled, a queue's `time_limit`, a task cancelled); nothing is stopped for it — a use case that works in steps reads it and stops itself | value | property of `self.context` / `use_context()` |
-| `@bus.interceptor(*Commands)` | Registers a function `(dto, call_next) -> response` around those Commands (all when none) | decorator | method of `UseFramework` |
+| `@bus.interceptor(*Commands)` | Registers a function `(dto, call_next) -> response` around those Commands (all when none) | decorator | method of `BoundedContext` |
 | `CallNext[R]` | Type of `call_next`: runs the next interceptor or the handler | function | `from sincpro_framework import CallNext` |
 | `replaces=` on `@bus.feature` / `@bus.app_service` | Another handler answers **instead** of the registered one | decorator | — |
 | `replaces=` on `@bus.interceptor` / `add_*_error_handler` | Another interceptor/handler takes **its place in the chain** | decorator | — |
 | `ErrorHandler` | `(error) -> answer`, or re-raise to delegate | function | `from sincpro_framework.error_handler import ErrorHandler` |
-| `add_global_error_handler` / `add_feature_error_handler` / `add_app_service_error_handler` | Append a handler to one of three chains | registry | methods of `UseFramework` |
-| `ignore_sentry_exceptions(*types)` | Marks error types as answers, not faults: not sent to Sentry, an `info` line, `sincpro.fault="false"` | setting | method of `UseFramework` |
+| `add_global_error_handler` / `add_feature_error_handler` / `add_app_service_error_handler` | Append a handler to one of three chains | registry | methods of `BoundedContext` |
+| `ignore_sentry_exceptions(*types)` | Marks error types as answers, not faults: not sent to Sentry, an `info` line, `sincpro.fault="false"` | setting | method of `BoundedContext` |
 | `ProgrammingError` | Raised when an interceptor changes the Command's or response's class | DTO | `from sincpro_framework import exceptions` → `exceptions.ProgrammingError` |
-| `extend(module.attach)` | Install a module: a function (or an object's `attach`) that registers on the bus; before or after the build — after, it answers from the next execution | method | method of `UseFramework`; guide `docs/core/composition.md` |
-| `add_dependency(name, dep, replaces=old)` | Put another adapter in the place of a registered one; without `replaces`, a taken name raises `DependencyAlreadyRegistered` | method | method of `UseFramework` |
+| `extend(module.attach)` | Install a module: a function (or an object's `attach`) that registers on the bus; before or after the build — after, it answers from the next execution | method | method of `BoundedContext`; guide `docs/core/composition.md` |
+| `add_dependency(name, dep, replaces=old)` | Put another adapter in the place of a registered one; without `replaces`, a taken name raises `DependencyAlreadyRegistered` | method | method of `BoundedContext` |
 | `describe` / `features` | What answers a Command and which interceptors wrap it | function | `from sincpro_framework.introspection import describe, features` |
 | `HttpClient(service, base_url, retry=…, circuit_breaker=None, raises_for_status=True, **httpx options)` | The client of one HTTP service, an `httpx.Client` (extra `[httpx]`): 10 s timeout, failures as `ServiceUnavailableError` / `OutcomeUnknownError` / `HttpStatusError` (`status`, `response`, `retry_after`), retry with backoff and jitter only for idempotent methods, an `Idempotency-Key` or a request never sent | class | `from sincpro_framework.infrastructure.http_client import HttpClient`; guide `docs/application_components/reliability/http-client.md` |
 | `CircuitBreaker(name, failures=5, open_for=30s)` | Stops calling a dependency that fails repeatedly: `with circuit:`, `@circuit` (functions, methods, coroutines, generators — guarded while iterated), `circuit.call(fn, ...)`, or handed to an adapter's constructor; open → `CircuitOpen` (`UNAVAILABLE` + `retry_after`, ≥ 1 s) without calling; `probe_for=` (default `open_for`) longer than the slowest call; state where the context stores its leases | component | `from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen`; guide `docs/application_components/reliability/circuit-breaker.md` |
@@ -63,7 +63,7 @@ Look-alikes: `bus.context(...)` **opens** a context; `self.context` **reads** it
 **In the framework** (`sincpro_framework/`, primary dependencies only — nothing here needs an extra):
 
 ```text
-use_bus.py         UseFramework: registration, build (lazy, once, under a lock), context, error chains
+bounded_context.py         BoundedContext: registration, build (lazy, once, under a lock), context, error chains
 bus.py             FrameworkBus → FeatureBus / ApplicationServiceBus: dispatch by DTO class,
                    run_around(interceptors), then the scope's error handler
 error_handler.py   ErrorHandler and the chain (first registered runs first)
@@ -148,7 +148,7 @@ anywhere with `use_context()`, two ways to write, threads, providers, required k
 propagation: **`sincpro-framework-context`**. What matters here:
 
 - Every context key goes on log lines, spans and error events of that bus;
-  `UseFramework(name, hide_in_logs=["TOKEN"])` excludes a key from them — or make it a `Secret`.
+  `BoundedContext(name, hide_in_logs=["TOKEN"])` excludes a key from them — or make it a `Secret`.
 - A bus called from inside another's execution — or inside its `with` — runs under the caller's
   context; nothing it adds flows back.
 - A typed `self.context`: `Feature[Command, Response, MyContext]` with `MyContext` a `TypedDict`, and
@@ -203,9 +203,9 @@ Three chains: **feature** (errors raised in a Feature), **app service** (in an A
 next, and from the last one to the next scope out.
 
 ```python
-framework.add_global_error_handler(handler)
-framework.add_feature_error_handler(handler)
-framework.add_app_service_error_handler(handler)
+bounded_context.add_global_error_handler(handler)
+bounded_context.add_feature_error_handler(handler)
+bounded_context.add_app_service_error_handler(handler)
 ```
 
 - Handlers can be added before or after the first execution; same `replaces=`, `before=`, `after=`,

@@ -159,7 +159,7 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import Field
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context import EntryConflict, Owner, use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.ddd.exceptions import DomainError
@@ -171,7 +171,7 @@ from sincpro_framework.interactions import (
     find_interaction_problems,
 )
 
-treasury = UseFramework("treasury", log_after_execution=False)
+treasury = BoundedContext("treasury", log_after_execution=False)
 treasury.store_context_in(InMemoryContexts())
 PAYMENTS = {"PAY-7": {"amount": 1200, "status": "pending"}}
 

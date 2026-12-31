@@ -27,7 +27,7 @@ import pytest
 from sqlalchemy import Boolean, Column, Numeric, String
 from sqlalchemy.orm import registry
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, ReadOnly
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.caching import QueryCachePolicy
 from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
@@ -226,8 +226,8 @@ def orders() -> list[SalesOrder]:
     ]
 
 
-def guarded(auth: AccessControl[SalesPermission], repository: Any) -> UseFramework:
-    bus = UseFramework("sales-data-access", log_after_execution=False)
+def guarded(auth: AccessControl[SalesPermission], repository: Any) -> BoundedContext:
+    bus = BoundedContext("sales-data-access", log_after_execution=False)
     bus.add_dependency("repository", repository)
     auth.on(bus)
 
@@ -301,7 +301,7 @@ def repository(request) -> Any:
 
 
 @pytest.fixture
-def bus(repository) -> UseFramework:
+def bus(repository) -> BoundedContext:
     return guarded(with_rules(), repository)
 
 
@@ -318,13 +318,13 @@ def boss():
     )
 
 
-def numbers(bus: UseFramework) -> list[str]:
+def numbers(bus: BoundedContext) -> list[str]:
     answer = bus(QueryListOrders(), ResponseOrders)
     assert answer is not None
     return sorted(one.number for one in answer.orders)
 
 
-def id_of(bus: UseFramework, number: str) -> str:
+def id_of(bus: BoundedContext, number: str) -> str:
     with security.as_system("the test finds its record"):
         answer = bus(
             QueryListOrders(
@@ -690,7 +690,7 @@ class QueryGetBadge(Get[Badge, ResponseBadge]):
 def test_a_key_the_caller_may_not_read_still_finds_the_record_it_names_and_verify_says_so():
     auth = AccessControl[SalesPermission]()
     auth.field_rule(Badge, read=lambda b: {b.code: SalesPermission.SUPERVISE})
-    bus = UseFramework("badges", log_after_execution=False)
+    bus = BoundedContext("badges", log_after_execution=False)
     bus.add_dependency(
         "repository",
         MemoryRepository().add(
@@ -767,9 +767,9 @@ class QueryDealEvents(DomainEvents[Deal, ResponseDealEvents]):
     pass
 
 
-def deals(auth: AccessControl[SalesPermission]) -> tuple[UseFramework, MemoryRepository]:
+def deals(auth: AccessControl[SalesPermission]) -> tuple[BoundedContext, MemoryRepository]:
     repository = MemoryRepository()
-    bus = UseFramework("deals", log_after_execution=False)
+    bus = BoundedContext("deals", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(QueryDealEvents)
@@ -883,7 +883,7 @@ class QueryListSharedOrders(Search[SalesOrder, ResponseOrders]):
 
 def test_a_draft_shared_with_others_never_tells_a_record_their_reads_hide():
     auth = with_rules()
-    bus = UseFramework("shared-drafts", log_after_execution=False)
+    bus = BoundedContext("shared-drafts", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository().add(*orders()))
 
     @bus.feature([CommandShareOrder, QueryListSharedOrders, QueryListOrders])
@@ -920,7 +920,7 @@ class QueryResolveOrders(Resolve):
 
 def test_resolve_writes_a_record_as_its_own_read_answers_it(repository):
     sales = guarded(with_rules(), repository)
-    platform = UseFramework("platform", log_after_execution=False)
+    platform = BoundedContext("platform", log_after_execution=False)
     platform.add_dependency("refs", EntityRefs([sales]))
 
     @platform.feature(QueryResolveOrders)
@@ -958,7 +958,7 @@ def with_field_rules_only() -> AccessControl[SalesPermission]:
 
 def cached(
     auth: AccessControl[SalesPermission], repository: Any
-) -> tuple[UseFramework, list[str | None]]:
+) -> tuple[BoundedContext, list[str | None]]:
     bus = guarded(auth, repository)
     executions: list[str | None] = []
 

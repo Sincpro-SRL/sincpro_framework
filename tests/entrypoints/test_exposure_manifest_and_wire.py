@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.ddd import Query
 from sincpro_framework.entrypoints import Gateway, Group, declare, mcp, rest
 from sincpro_framework.entrypoints.domain.bindings import Binding, Deprecation
@@ -45,9 +45,9 @@ class RestSurface(Gateway):
     wire = "rest"
 
 
-def _guarded_billing() -> tuple[UseFramework, AccessControl[BillingPermission]]:
+def _guarded_billing() -> tuple[BoundedContext, AccessControl[BillingPermission]]:
     auth = AccessControl[BillingPermission]()
-    bus = UseFramework("manifest-billing", log_after_execution=False)
+    bus = BoundedContext("manifest-billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE)
@@ -134,7 +134,7 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
 
 
 def test_a_surface_nobody_guards_says_it_is_open_in_its_manifest():
-    bus = UseFramework("open-manifest", log_after_execution=False)
+    bus = BoundedContext("open-manifest", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @rest.post("/invoices")
@@ -192,7 +192,7 @@ class CliWire(Wire[CliBinding]):
         return Cli({self.name_of(one): one.operation.run for one in surface})
 
 
-def _cli_billing() -> UseFramework:
+def _cli_billing() -> BoundedContext:
     bus, _ = _guarded_billing()
     declare(bus.handler_of(CommandIssueInvoice) or CommandIssueInvoice, CliBinding())
     declare(bus.handler_of(QueryInvoice) or QueryInvoice, CliBinding(command="billing show"))
@@ -242,8 +242,8 @@ class BinaryCliWire(CliWire):
     carries_bytes = True
 
 
-def _documents() -> UseFramework:
-    bus = UseFramework("manifest-documents", log_after_execution=False)
+def _documents() -> BoundedContext:
+    bus = BoundedContext("manifest-documents", log_after_execution=False)
 
     @bus.feature(CommandStoreDocument)
     class StoreDocument(Feature):

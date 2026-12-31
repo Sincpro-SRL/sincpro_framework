@@ -62,7 +62,7 @@ stateDiagram-v2
 ### A recipe
 
 ```python
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.plugins.pipelines import Pipeline, PipelineRuns, PipelineState, Resume, StepStatus
 
@@ -92,7 +92,7 @@ class StepAnswer(DataTransferObject):
     summary: str = ""
 
 
-billing = UseFramework("billing-pipelines", log_after_execution=False)
+billing = BoundedContext("billing-pipelines", log_after_execution=False)
 billing.store_context_in(InMemoryContexts())                  # where the runs are stored
 credit = {"enough": False}
 did: list[str] = []
@@ -208,7 +208,7 @@ class GatewayBusy(Exception):
 
 
 busy = {"times": 2}
-retrying = UseFramework("billing-retry", log_after_execution=False)
+retrying = BoundedContext("billing-retry", log_after_execution=False)
 retrying.store_context_in(InMemoryContexts())
 
 
@@ -244,7 +244,7 @@ class CommandRunApproved(DataTransferObject):
     approval: str = ""                             # the decision the run waits for
 
 
-approvals = UseFramework("billing-approvals", log_after_execution=False)
+approvals = BoundedContext("billing-approvals", log_after_execution=False)
 approvals.store_context_in(InMemoryContexts())
 billed: list[str] = []
 
@@ -315,7 +315,7 @@ class CommandRunAlone(DataTransferObject):
     run_id: str
 
 
-alone = UseFramework("billing-alone", log_after_execution=False)
+alone = BoundedContext("billing-alone", log_after_execution=False)
 alone.store_context_in(InMemoryContexts())
 refused: list[str] = []
 

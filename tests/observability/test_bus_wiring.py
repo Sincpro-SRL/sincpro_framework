@@ -1,6 +1,6 @@
 """How the ``Observability`` object reaches the buses, and where its scope ends.
 
-The container injects one instance per ``UseFramework`` into the three buses. Two
+The container injects one instance per ``BoundedContext`` into the three buses. Two
 things can silently break that and neither shows up as a failing execution: a bus
 holding a different instance (spans labelled with the wrong bus, ignored exception
 types not applied), or two frameworks sharing one (a bounded context reporting
@@ -9,7 +9,7 @@ under its neighbour's identity). Both are pinned here.
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 
 
 class ChildDTO(DataTransferObject):
@@ -20,8 +20,8 @@ class ParentDTO(DataTransferObject):
     pass
 
 
-def build_framework(name: str) -> UseFramework:
-    framework = UseFramework(name, log_after_execution=False)
+def build_framework(name: str) -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=False)
 
     @framework.feature(ChildDTO)
     class Child(Feature):

@@ -5,7 +5,7 @@ place: entries share accounts, so two postings move one account at the same time
 
 import asyncio
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
@@ -22,7 +22,7 @@ from .ledger import Account, Entry
 CONCURRENT = 30
 
 
-def post_all(bus: UseFramework, entries: list[Entry]) -> list[ResponsePostEntry]:
+def post_all(bus: BoundedContext, entries: list[Entry]) -> list[ResponsePostEntry]:
     async def run() -> list[ResponsePostEntry]:
         posting = bus.get_async_bus()
         return await asyncio.gather(
@@ -39,8 +39,8 @@ def post_all(bus: UseFramework, entries: list[Entry]) -> list[ResponsePostEntry]
 
 
 def test_concurrent_postings_leave_every_balance_right(
-    ledger_context: UseFramework,
-    reporting: UseFramework,
+    ledger_context: BoundedContext,
+    reporting: BoundedContext,
     ledger: Repository,
     new_draft,
     heard: list[Heard],
@@ -65,7 +65,7 @@ def test_concurrent_postings_leave_every_balance_right(
     )
 
 
-def test_the_async_publisher_answers_typed(reporting: UseFramework, post_by_hand):
+def test_the_async_publisher_answers_typed(reporting: BoundedContext, post_by_hand):
     entry, posted = post_by_hand()
     publisher = Publisher(SyncQueue(Subscriber(reporting))).get_async_publisher()
 

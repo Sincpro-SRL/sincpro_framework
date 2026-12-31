@@ -1,7 +1,7 @@
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 
 
 class FakeAdapter:
@@ -15,7 +15,7 @@ class CommandNoop(DataTransferObject):
 
 def test_deps_returns_the_registered_instance():
     adapter = FakeAdapter()
-    framework = UseFramework("deps-access", log_after_execution=False)
+    framework = BoundedContext("deps-access", log_after_execution=False)
     framework.add_dependency("adapter_1", adapter)
 
     assert framework.deps.adapter_1 is adapter
@@ -24,14 +24,14 @@ def test_deps_returns_the_registered_instance():
 
 def test_deps_getitem_matches_attribute_access():
     adapter = FakeAdapter()
-    framework = UseFramework("deps-getitem", log_after_execution=False)
+    framework = BoundedContext("deps-getitem", log_after_execution=False)
     framework.add_dependency("adapter_1", adapter)
 
     assert framework.deps["adapter_1"] is framework.deps.adapter_1
 
 
 def test_deps_unknown_name_raises():
-    framework = UseFramework("deps-missing", log_after_execution=False)
+    framework = BoundedContext("deps-missing", log_after_execution=False)
     framework.add_dependency("adapter_1", FakeAdapter())
 
     with pytest.raises(exceptions.DependencyNotRegistered, match="missing_adapter"):
@@ -42,13 +42,13 @@ def test_deps_unknown_name_raises():
 
 
 def test_deps_getattr_default_still_works():
-    framework = UseFramework("deps-getattr", log_after_execution=False)
+    framework = BoundedContext("deps-getattr", log_after_execution=False)
 
     assert getattr(framework.deps, "missing_adapter", None) is None
 
 
 def test_deps_is_read_only():
-    framework = UseFramework("deps-readonly", log_after_execution=False)
+    framework = BoundedContext("deps-readonly", log_after_execution=False)
     framework.add_dependency("adapter_1", FakeAdapter())
 
     with pytest.raises(AttributeError, match="read-only"):
@@ -59,7 +59,7 @@ def test_deps_is_read_only():
 
 
 def test_deps_contains_and_len():
-    framework = UseFramework("deps-contains", log_after_execution=False)
+    framework = BoundedContext("deps-contains", log_after_execution=False)
     framework.add_dependency("adapter_1", FakeAdapter())
 
     assert "adapter_1" in framework.deps
@@ -69,7 +69,7 @@ def test_deps_contains_and_len():
 
 def test_deps_survives_bus_build():
     adapter = FakeAdapter()
-    framework = UseFramework("deps-build", log_after_execution=False)
+    framework = BoundedContext("deps-build", log_after_execution=False)
     framework.add_dependency("adapter_1", adapter)
 
     @framework.feature(CommandNoop)
@@ -84,8 +84,8 @@ def test_deps_survives_bus_build():
 def test_deps_are_isolated_per_instance():
     first = FakeAdapter()
     second = FakeAdapter()
-    framework_a = UseFramework("deps-a", log_after_execution=False)
-    framework_b = UseFramework("deps-b", log_after_execution=False)
+    framework_a = BoundedContext("deps-a", log_after_execution=False)
+    framework_b = BoundedContext("deps-b", log_after_execution=False)
     framework_a.add_dependency("adapter_1", first)
     framework_b.add_dependency("adapter_1", second)
 
@@ -102,8 +102,8 @@ class OtherAdapter:
         return "other"
 
 
-def _pinging(name: str) -> UseFramework:
-    framework = UseFramework(name, log_after_execution=False)
+def _pinging(name: str) -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=False)
 
     @framework.feature(CommandNoop)
     class Ping(Feature):
@@ -116,7 +116,7 @@ def _pinging(name: str) -> UseFramework:
 
 
 def test_a_second_dependency_under_a_taken_name_is_refused_naming_what_is_there():
-    framework = UseFramework("deps-taken", log_after_execution=False)
+    framework = BoundedContext("deps-taken", log_after_execution=False)
     framework.add_dependency("adapter", FakeAdapter())
 
     with pytest.raises(

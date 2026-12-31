@@ -63,7 +63,7 @@ sequenceDiagram
 from dataclasses import dataclass
 from typing import TypedDict
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, Hook, Hooks, exceptions
 
@@ -97,7 +97,7 @@ class BillingHook(Hook[BillingContext], DependencyContextType):
     `DependencyContextType`, `self.context` from `Hook[BillingContext]`, and `self.bus`."""
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 billing.add_dependency("billing", BillingClient())
 billing.add_dependency("trail", [])
 
@@ -168,7 +168,7 @@ class SalesHook(Hook, SalesDependencies):
     """The sales context's base hook."""
 
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 sales.add_dependency("customers", MemoryRepository(Customer(id="c1", credit_limit=1_000)))
 
 

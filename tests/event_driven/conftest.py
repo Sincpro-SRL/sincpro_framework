@@ -1,7 +1,7 @@
 """Fixtures for the event tests: fresh bounded contexts per test, the subscriber that holds
 them, the queues, and a publisher on each.
 
-Every fixture builds new `UseFramework` instances, so no test hears what another published.
+Every fixture builds new `BoundedContext` instances, so no test hears what another published.
 The background queue is a yield fixture: whatever a test does, the worker process is stopped.
 """
 
@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.background_queue import BackgroundQueue
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
@@ -25,31 +25,31 @@ def heard() -> dict[str, list[str]]:
 
 
 @pytest.fixture
-def feature_bus(heard: dict[str, list[str]]) -> UseFramework:
+def feature_bus(heard: dict[str, list[str]]) -> BoundedContext:
     """A context with a Feature on `[CommandNotify, TicketClosed]`."""
     return notifying_bus(heard["support"], "support")
 
 
 @pytest.fixture
-def app_service_bus(heard: dict[str, list[str]]) -> UseFramework:
+def app_service_bus(heard: dict[str, list[str]]) -> BoundedContext:
     """A context with an ApplicationService on `[CommandAudit, TicketClosed]`."""
     return auditing_bus(heard["audit"], "audit")
 
 
 @pytest.fixture
-def silent_bus() -> UseFramework:
+def silent_bus() -> BoundedContext:
     """A context that registered nothing for the event."""
-    return UseFramework("silent", log_after_execution=False)
+    return BoundedContext("silent", log_after_execution=False)
 
 
 @pytest.fixture
-def broken_bus() -> UseFramework:
+def broken_bus() -> BoundedContext:
     return failing_bus()
 
 
 @pytest.fixture
 def subscriber(
-    feature_bus: UseFramework, app_service_bus: UseFramework, silent_bus: UseFramework
+    feature_bus: BoundedContext, app_service_bus: BoundedContext, silent_bus: BoundedContext
 ) -> Subscriber:
     """The three contexts, handed in explicitly, in this order."""
     return Subscriber(feature_bus, app_service_bus, silent_bus)

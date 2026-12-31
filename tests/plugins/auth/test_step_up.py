@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.plugins.auth import (
     AccessControl,
     Assurance,
@@ -39,9 +39,9 @@ class Answer(DataTransferObject):
     by: str = ""
 
 
-def guarded() -> tuple[UseFramework, AccessControl[BillingPermission]]:
+def guarded() -> tuple[BoundedContext, AccessControl[BillingPermission]]:
     auth = AccessControl[BillingPermission](clock=lambda: NOW.timestamp())
-    billing = UseFramework("step-up-billing", log_after_execution=False)
+    billing = BoundedContext("step-up-billing", log_after_execution=False)
 
     @billing.feature(CommandApprove)
     @auth.requires(

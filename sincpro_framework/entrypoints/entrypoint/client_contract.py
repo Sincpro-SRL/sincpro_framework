@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from sincpro_framework import exceptions
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.naming import local_name, registered_name
 from sincpro_framework.common.serialization import document_text, document_version
 from sincpro_framework.ddd.events import DomainEvent
@@ -46,7 +47,6 @@ from sincpro_framework.entrypoints.domain.noticed import Noticed
 from sincpro_framework.entrypoints.domain.surface import ManifestEntry
 from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 from sincpro_framework.introspection import metamodel_of
-from sincpro_framework.use_bus import UseFramework
 
 FORMAT = "sincpro.client-contract/1"
 """What a client reads the document as; a change to its shape that breaks a reader is another
@@ -117,7 +117,7 @@ def client_contracts(
     asked —, `version` the fingerprint of all of it.
     """
     listed = [gateways] if isinstance(gateways, Gateway) else list(gateways)
-    buses: dict[str, UseFramework] = {}
+    buses: dict[str, BoundedContext] = {}
     published: dict[str, list[tuple[ManifestEntry, dict[str, Any]]]] = {}
     for gateway in listed:
         catalogs, addresses = gateway.catalogs, gateway.addresses()

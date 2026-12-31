@@ -25,7 +25,7 @@ import os
 import time
 from decimal import Decimal
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.ddd import exceptions
 
 
@@ -61,7 +61,7 @@ class ResponseEcho(DataTransferObject):
     data: bytes
 
 
-billing = UseFramework("billing-two-processes", log_after_execution=False)
+billing = BoundedContext("billing-two-processes", log_after_execution=False)
 
 
 @billing.feature(CommandIssueInvoice)

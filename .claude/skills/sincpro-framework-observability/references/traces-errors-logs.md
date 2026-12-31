@@ -71,9 +71,9 @@ through an ApplicationService), **global** (the bus, outermost). Within a scope 
 registered runs first; a re-raise passes to the next handler, then to the next scope out.
 
 ```python
-framework.add_global_error_handler(handler)
-framework.add_feature_error_handler(handler)
-framework.add_app_service_error_handler(handler)
+bounded_context.add_global_error_handler(handler)
+bounded_context.add_feature_error_handler(handler)
+bounded_context.add_app_service_error_handler(handler)
 ```
 
 Handlers can be registered before or after the first execution. **What a handler returns becomes the

@@ -1,13 +1,13 @@
 ---
 name: sincpro-framework
-description: Program any bounded context with sincpro_framework (UseFramework, Feature, ApplicationService, DataTransferObject). Use whenever you add a use case, a bounded context, a dependency, an aggregate, a repository, a Criteria query, a domain event, an entrypoint or observability to a Sincpro Python service (sincpro_mcp_odoo, sincpro_payments_sdk, sincpro_siat_soap, or a new one). It explains the framework's context, vocabulary and architecture, and the mistakes to avoid (such as registering use cases in entrypoints/). This is the router; read it first, then the layer skill it points at.
+description: Program any bounded context with sincpro_framework (BoundedContext, Feature, ApplicationService, DataTransferObject). Use whenever you add a use case, a bounded context, a dependency, an aggregate, a repository, a Criteria query, a domain event, an entrypoint or observability to a Sincpro Python service (sincpro_mcp_odoo, sincpro_payments_sdk, sincpro_siat_soap, or a new one). It explains the framework's context, vocabulary and architecture, and the mistakes to avoid (such as registering use cases in entrypoints/). This is the router; read it first, then the layer skill it points at.
 ---
 
 # sincpro-framework
 
-The application layer of every Sincpro Python service: one `UseFramework` per bounded context, a
-`Feature`/`ApplicationService` per use case, both routed by the DTO they answer. Without
-configuring anything, every call on the bus gets a span, an error report on every unexpected
+The application layer of every Sincpro Python service: each bounded context is one `BoundedContext`,
+each use case a `Feature` or an `ApplicationService`, routed by the DTO it answers. Without
+configuring anything, every call gets a span, an error report on every unexpected
 exception, and typed dependency injection.
 
 This skill stands alone: it explains what the framework is, its vocabulary and the architecture of a
@@ -55,8 +55,8 @@ What it is not:
 
 | Term | What it is | Kind | Import |
 |---|---|---|---|
-| `UseFramework` (the bus) | One instance per bounded context. Registers handlers by DTO, holds dependencies, runs each call with span, error report and context. Called as `bus(dto, Response)`. | class | `from sincpro_framework import UseFramework` |
-| Bounded context | A vocabulary with its own lifecycle: a folder with its own bus, `infrastructure/` and `services/`. | convention | — |
+| `BoundedContext` | One bounded context, as an object: registers handlers by DTO, holds dependencies and is called, `billing(dto, Response)`. Its **bus** runs each call with span, error report and context. | class | `from sincpro_framework import BoundedContext` |
+| Bounded context | A vocabulary with its own lifecycle: a folder with its own `BoundedContext`, `infrastructure/` and `services/`. | convention | — |
 | `Feature` | One atomic use case. `@bus.feature(Command)` on a class with `execute(self, dto)`. Talks to adapters and domain. | base class | `from sincpro_framework import Feature` |
 | `ApplicationService` | Composes two or more Features of the **same** bus that succeed or fail together, through `self.feature_bus`. `@bus.app_service(Command)`. | base class | `from sincpro_framework import ApplicationService` |
 | `DataTransferObject` | Pydantic model for every value a project declares: Commands, Queries, Responses, messages, settings and their items. A `@dataclass` is for an entity, a domain event, an object holding live ones (session, lock, function, class) or a list shared with who gave it. | base class | `from sincpro_framework import DataTransferObject` |
@@ -64,7 +64,7 @@ What it is not:
 | Command / Response naming | `Command<VerbNoun>` in, `Response<VerbNoun>` out. Sincpro convention; the framework routes by class and never requires the prefix. | convention | — |
 | `Query` | DTO for a read: carries `criteria: Criteria`. Answered with `ResponsePaginatedQuery`. | base class | `from sincpro_framework.ddd import Query, ResponsePaginatedQuery` |
 | `DependencyContextType` | Per-context typing mixin declaring each injected attribute (`token_adapter: TokenAdapter`). Never instantiated; mixed into the context's `Feature`/`ApplicationService` bases. | convention | defined in `infrastructure/dependencies.py` |
-| Dependencies registry | `bus.add_dependency("name", instance)` → `self.name` inside a handler, `bus.deps.name` outside. Registering a name twice raises. | method | on `UseFramework` |
+| Dependencies registry | `bus.add_dependency("name", instance)` → `self.name` inside a handler, `bus.deps.name` outside. Registering a name twice raises. | method | on `BoundedContext` |
 | `feature_bus` / `app_service_bus` | The two halves of the root bus. `self.feature_bus` is injected into every ApplicationService and executes **Features only**; `app_service_bus` is internal and never injected — an ApplicationService cannot call another one. | attribute | `from sincpro_framework.bus import FeatureBus` (typing only) |
 | `Entity` / aggregate | `@dataclass` with `id`, `created_at`, `updated_at`. The aggregate is the Entity a `Repository` reads and writes as one unit. Not a DTO. | base class | `from sincpro_framework.ddd import Entity` |
 | `IRepository` | The read/write aggregate port. `Analyzes`, `WritesInBulk` and `Transacts` are separate capabilities; the SQL adapter is `orm.Repository`. | port | `from sincpro_framework.ddd import IRepository` |
@@ -133,7 +133,7 @@ boundary and what earns a place in `common/`:
 ### Bootstrap order (load-bearing)
 
 1. **Bus instance** — `billing = config_billing_framework("billing")` in the context `__init__.py`
-   (creates `UseFramework`, registers dependencies).
+   (creates `BoundedContext`, registers dependencies).
 2. **`from . import services`** — decorators register against that instance at import time.
 3. **Things that need the handlers** — `auth.on(billing)`, interceptors, error handlers,
    `ignore_sentry_exceptions(...)`.
@@ -151,7 +151,7 @@ HTTP / MCP / RPC / cron / test / another context
   gateway (entrypoints/)  ── auth, Idempotency-Key header → context, failure kind → status
         │  bus(Command, Response)
         ▼
-  UseFramework (bus) ── context, interceptors, span, error report
+  BoundedContext ── its bus: context, interceptors, span, error report
         ├── FeatureBus ──────────► Feature.execute(dto)        (@idempotency.once wraps it here)
         └── ApplicationServiceBus ► ApplicationService.execute(dto)
                                          └─ self.feature_bus(ChildCommand, ChildResponse) → Feature
@@ -189,7 +189,7 @@ Silent ones first: the top rows work in a demo and fail in production without ra
 
 | Mistake | Why it hurts | Do this instead |
 |---|---|---|
-| Registering a Feature/ApplicationService or a `UseFramework` inside `entrypoints/` to get a route | A second surface: MCP, RPC and tests never see it, and it exists only if that module was imported | Decorate the existing handler in `services/` with `@rest.post(...)`/`@mcp()`; `entrypoints/` only builds the gateway (`sincpro-framework-entrypoints`) |
+| Registering a Feature/ApplicationService or a `BoundedContext` inside `entrypoints/` to get a route | A second surface: MCP, RPC and tests never see it, and it exists only if that module was imported | Decorate the existing handler in `services/` with `@rest.post(...)`/`@mcp()`; `entrypoints/` only builds the gateway (`sincpro-framework-entrypoints`) |
 | Writing `@app.exception_handler(...)` or catching to build a JSON error | Two classifications drift; the gateway's RFC 9457 problems, logging and Sentry rules are bypassed | Subclass `DomainError`, declare `failure_kind`; raise it from the Feature |
 | Calling `Feature().execute(dto)` or `handler.execute(...)` directly, in code or tests | No span, no Sentry event, no context, no interceptors, no auth; dependencies are missing | `bus(Command(...), Response)`; `self.feature_bus(...)` inside an ApplicationService |
 | Importing a Feature class (or a helper function) from another service | Bypasses the bus: no span, no error report, no interceptors | Import that use case's DTOs and execute them on the bus |

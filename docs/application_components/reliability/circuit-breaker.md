@@ -145,12 +145,12 @@ assert list(pages()) == ["page 1", "page 2"]
 ### Its state is the context's
 
 ```python
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 
 payments = CircuitBreaker("payments-docs", failures=1)  # no store: the context's
 contexts = InMemoryContexts()                           # KeyValueContexts(RedisKeyValue(...)) on replicas
-shop = UseFramework("circuits-shop", log_after_execution=False)
+shop = BoundedContext("circuits-shop", log_after_execution=False)
 shop.store_context_in(contexts)
 
 

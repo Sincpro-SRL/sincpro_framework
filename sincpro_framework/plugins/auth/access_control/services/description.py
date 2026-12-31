@@ -26,12 +26,12 @@ from sincpro_framework.plugins.auth.common.domain.permissions import (
 from sincpro_framework.plugins.auth.common.domain.provider import AuthProvider
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.ddd.repositories.hooks import Hooks
-    from sincpro_framework.use_bus import UseFramework
 
 
 def find_declared_use_cases(
-    declarations: DeclarationRegistry, buses: Iterable["UseFramework"]
+    declarations: DeclarationRegistry, buses: Iterable["BoundedContext"]
 ) -> dict[str, AccessDeclaration | None]:
     """What each use case of `buses` declared, by its Command's dotted name — `None` for one
     that declared nothing; a replaced use case answers its replacement's."""
@@ -46,9 +46,9 @@ def find_declared_use_cases(
 
 def find_requirements(
     declarations: DeclarationRegistry,
-    buses: Iterable["UseFramework"],
+    buses: Iterable["BoundedContext"],
     cls: type,
-    bus: "UseFramework | None" = None,
+    bus: "BoundedContext | None" = None,
 ) -> AccessDeclaration | None:
     """What a Command's use case, a handler or a hook declared — `None` for nothing.
 
@@ -134,7 +134,7 @@ def _defaults_over_restricted(aggregate: type, rules: Sequence[FieldRule]) -> li
 
 def find_problems(
     declarations: DeclarationRegistry,
-    buses: Iterable["UseFramework"],
+    buses: Iterable["BoundedContext"],
     hooks: Iterable["Hooks"],
     enabled: bool,
     record_rules: Mapping[type, Sequence[RecordRule]],
@@ -201,7 +201,7 @@ def find_problems(
 
 def describe(
     declarations: DeclarationRegistry,
-    buses: Iterable["UseFramework"],
+    buses: Iterable["BoundedContext"],
     hooks: Iterable["Hooks"],
     enabled: bool,
     providers: Iterable[AuthProvider],

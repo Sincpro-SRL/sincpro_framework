@@ -23,6 +23,7 @@ from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.adapters.rest import exceptions
 from sincpro_framework.entrypoints.adapters.rest.wire import (
     RestWire,
@@ -40,7 +41,6 @@ from sincpro_framework.entrypoints.entrypoint.client_contract import contract_of
 from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.entrypoints.infrastructure.changes import noticed_reads
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
-from sincpro_framework.use_bus import UseFramework
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, FastAPI
@@ -106,8 +106,8 @@ class RestGateway(Gateway):
 
     def add(
         self,
-        alias: str | UseFramework,
-        framework_instance: UseFramework | None = None,
+        alias: str | BoundedContext,
+        framework_instance: BoundedContext | None = None,
         include: Iterable[type | str] | None = None,
         exclude: Iterable[type | str] | None = None,
         wrap: Mapping[type | str, Wrapper] | None = None,
@@ -166,7 +166,7 @@ class RestGateway(Gateway):
         ]
 
     def _surface_of(
-        self, bus: UseFramework | str | None, exclude: Iterable[type]
+        self, bus: BoundedContext | str | None, exclude: Iterable[type]
     ) -> list[Resolved[RestBinding]]:
         """The validated surface narrowed to one context — the bus or its alias, every one
         when `None` — without the Commands in `exclude`."""
@@ -183,7 +183,7 @@ class RestGateway(Gateway):
         return self.build()
 
     def router(
-        self, bus: UseFramework | str | None = None, exclude: Iterable[type] = ()
+        self, bus: BoundedContext | str | None = None, exclude: Iterable[type] = ()
     ) -> "APIRouter":
         """The routes of one context — the bus or its alias — or of every one, with their
         prefixes; `exclude` leaves out the Commands a project answers with routes of its own.
@@ -213,12 +213,12 @@ class RestGateway(Gateway):
             return next(iter(built.values()))
         return joined_router(built.values())
 
-    def operation_extra(self, bus: UseFramework, command: type) -> dict[str, Any]:
+    def operation_extra(self, bus: BoundedContext, command: type) -> dict[str, Any]:
         """The module's `operation_extra`, reachable from the gateway a project holds."""
         return operation_extra(bus, command)
 
     def problem_responses(
-        self, bus: UseFramework, command: type
+        self, bus: BoundedContext, command: type
     ) -> dict[int | str, dict[str, Any]]:
         """The module's `problem_responses`, with no declared errors."""
         return problem_responses(bus, command)

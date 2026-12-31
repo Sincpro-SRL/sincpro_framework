@@ -13,9 +13,9 @@ from weakref import WeakKeyDictionary
 from sincpro_framework.plugins.tenancy.domain.discriminator import WhenUndeclared
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
-tenant_buses: "WeakKeyDictionary[UseFramework, tuple[Any, WhenUndeclared]]" = (
+tenant_buses: "WeakKeyDictionary[BoundedContext, tuple[Any, WhenUndeclared]]" = (
     WeakKeyDictionary()
 )
 """The `Tenancy` on each bus of the process, and what its undeclared use cases get, by the bus."""

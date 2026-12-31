@@ -58,7 +58,7 @@ flowchart LR
 ```python
 from typing import Any
 
-from sincpro_framework import CallNext, DataTransferObject, Feature, Interceptor, UseFramework
+from sincpro_framework import CallNext, DataTransferObject, Feature, Interceptor, BoundedContext
 from sincpro_framework.ddd import DomainError, StaleAggregate
 
 
@@ -74,8 +74,8 @@ class ResponseCreateInvoice(DataTransferObject):
     note: str = ""
 
 
-def new_billing() -> UseFramework:
-    billing = UseFramework("billing", log_after_execution=False)
+def new_billing() -> BoundedContext:
+    billing = BoundedContext("billing", log_after_execution=False)
 
     @billing.feature(CommandCreateInvoice)
     class CreateInvoice(Feature):
@@ -165,7 +165,7 @@ class CommandCreateLead(WriteCommand):
     name: str
 
 
-sales = UseFramework("sales-interceptors", log_after_execution=False)
+sales = BoundedContext("sales-interceptors", log_after_execution=False)
 writes: list[str] = []
 
 
@@ -192,7 +192,7 @@ class CommandPostEntry(DataTransferObject):
     entry_id: str
 
 
-ledger = UseFramework("ledger", log_after_execution=False)
+ledger = BoundedContext("ledger", log_after_execution=False)
 attempts: list[int] = []
 
 

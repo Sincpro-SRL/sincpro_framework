@@ -1,4 +1,4 @@
-"""Tests for `UseFramework.get_async_bus()` / `AsyncBus`.
+"""Tests for `BoundedContext.get_async_bus()` / `AsyncBus`.
 
 `AsyncBus` is the async door of a bus: a caller that is itself `async def` and wants to fan out
 DTOs concurrently still needs the `contextvars` overlay propagated into the framework's worker the
@@ -11,7 +11,7 @@ from typing import Any, Dict, cast
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.aio import AsyncBus
 from tests.fixtures import CommandFeatureTest1, ResponseFeatureTest1
 
@@ -44,8 +44,8 @@ class RaisingFeature(Feature):
         raise FeatureBoom("boom")
 
 
-def _build_framework(name: str) -> UseFramework:
-    framework = UseFramework(name)
+def _build_framework(name: str) -> BoundedContext:
+    framework = BoundedContext(name)
 
     @framework.feature(AsyncThreadDTO)
     class _Feature(AsyncThreadAwareFeature):

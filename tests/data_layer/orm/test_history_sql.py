@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import Column, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import (
     Repository,
     map_aggregates,
@@ -116,8 +116,8 @@ def repository(engine_url: str) -> Repository:
     return Repository(fresh(engine_url, histories.metadata))
 
 
-def site_reads(repository: Repository) -> UseFramework:
-    bus = UseFramework("site-history", log_after_execution=False)
+def site_reads(repository: Repository) -> BoundedContext:
+    bus = BoundedContext("site-history", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(QuerySiteEvents)

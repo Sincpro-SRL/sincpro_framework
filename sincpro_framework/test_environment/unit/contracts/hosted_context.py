@@ -22,15 +22,15 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.remote_execution import Attach, serve_contexts
-from sincpro_framework.use_bus import UseFramework
 
 
 class HostedContextContract:
     """Inherit, answer `make_context` and `calls` — `refusals` when some calls must fail — and
     run with pytest."""
 
-    def make_context(self) -> UseFramework:
+    def make_context(self) -> BoundedContext:
         """Answer a fresh bus of the bounded context, built from the project's own code — a
         new one each time, with state of its own."""
         raise NotImplementedError("answer a fresh bus of the bounded context")
@@ -45,7 +45,7 @@ class HostedContextContract:
         return []
 
     @contextmanager
-    def _hosted(self) -> Generator[UseFramework]:
+    def _hosted(self) -> Generator[BoundedContext]:
         """A bus that sends every call to another one of the context, hosted over gRPC on this
         process's threads — stopped once the block ends."""
         host = serve_contexts([self.make_context()], "127.0.0.1:0", Attach.THREAD)

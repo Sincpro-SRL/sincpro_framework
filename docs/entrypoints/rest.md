@@ -85,7 +85,7 @@ sequenceDiagram
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, exceptions
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext, exceptions
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.entrypoints import RestGateway, rest
 from sincpro_framework.entrypoints.adapters.rest import (
@@ -141,7 +141,7 @@ auth = AccessControl[BillingPermission](
         )
     ]
 )
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 @billing.feature(CommandIssueInvoice)
@@ -292,7 +292,7 @@ class DocumentUnreadable(DomainError):
     failure_kind = exceptions.FailureKind.INVALID
 
 
-documents = UseFramework("documents", log_after_execution=False)
+documents = BoundedContext("documents", log_after_execution=False)
 
 
 @documents.feature(CommandMeasureDocument)
@@ -353,7 +353,7 @@ class ResponseMovements(ResponsePaginatedQuery):
     movements: list[int]
 
 
-ledger = UseFramework("ledger", log_after_execution=False)
+ledger = BoundedContext("ledger", log_after_execution=False)
 
 
 @ledger.feature(QueryMovements)
@@ -395,7 +395,7 @@ class CommandCloseMonth(DataTransferObject):
     month: str
 
 
-closing = UseFramework("closing", log_after_execution=False)
+closing = BoundedContext("closing", log_after_execution=False)
 
 
 @closing.feature(CommandCloseMonth)

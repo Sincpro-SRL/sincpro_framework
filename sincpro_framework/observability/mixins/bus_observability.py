@@ -1,4 +1,4 @@
-"""`BusObservabilityMixin`: what a `UseFramework` mixes in to trace a block of executions and to
+"""`BusObservabilityMixin`: what a `BoundedContext` mixes in to trace a block of executions and to
 choose which errors GlitchTip never hears of."""
 
 from typing import Any, Callable, Mapping, cast
@@ -8,7 +8,7 @@ from sincpro_framework.observability.tracing.span_context import FrameworkSpanCo
 
 
 class BusObservabilityMixin:
-    """What a `UseFramework` adds to trace and report."""
+    """What a `BoundedContext` adds to trace and report."""
 
     observability: Observability
     build_root_bus: Callable[[], None]

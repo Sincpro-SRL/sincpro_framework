@@ -25,7 +25,7 @@ from typing import Any
 from sqlalchemy import Boolean, Column, ForeignKey, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import BoundedContext, Feature
 from sincpro_framework.data_layer.orm import TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -184,7 +184,7 @@ def _events_bus(
     class ResponseSearchInvoiceEvents(ResponsePaginatedQuery):
         entries: list[event]
 
-    bus = UseFramework("invoice_events", log_after_execution=False)
+    bus = BoundedContext("invoice_events", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandSearchInvoiceEvents)
@@ -213,7 +213,7 @@ def _customers_bus(
     class ResponseSearchCustomers(ResponsePaginatedQuery):
         customers: list[customer]
 
-    bus = UseFramework("customers", log_after_execution=False)
+    bus = BoundedContext("customers", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandSearchCustomers)

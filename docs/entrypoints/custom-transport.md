@@ -50,7 +50,7 @@ given wins over what the wire derives, so the decorator gives only what was said
 from collections.abc import Callable, Sequence
 from typing import Any, ClassVar
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.entrypoints import (
     Binding,
@@ -94,7 +94,7 @@ class ResponseCloseMonth(DataTransferObject):
     closed: str
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 @billing.feature(CommandIssueInvoice)

@@ -12,7 +12,7 @@ from decimal import Decimal
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.context import ContextStore
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.domain.exceptions import DraftConflict
@@ -165,7 +165,7 @@ def context_store(request) -> ContextStore:
 
 @dataclass
 class Shop:
-    bus: UseFramework
+    bus: BoundedContext
     repository: MemoryRepository
     committed: list[str] = field(default_factory=list)
 
@@ -217,7 +217,7 @@ class Shop:
 
 @pytest.fixture
 def shop(context_store: ContextStore) -> Shop:
-    bus = UseFramework("edits-shop", log_after_execution=False)
+    bus = BoundedContext("edits-shop", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
     bus.store_context_in(context_store)
@@ -408,7 +408,7 @@ def test_a_form_whose_drafts_belong_to_nobody_shares_one_draft_of_a_record(
 ):
     """`drafts_by = ()`: every user who opens the record edits the same draft — the last
     save names the version the previous one left."""
-    bus = UseFramework("edits-shared", log_after_execution=False)
+    bus = BoundedContext("edits-shared", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
     bus.store_context_in(context_store)
 
@@ -507,7 +507,7 @@ def test_two_bounded_contexts_sharing_one_store_never_read_each_others_drafts(
     the same cashier: each reads only its own."""
     shops = []
     for name in ("billing", "purchases"):
-        bus = UseFramework(name, log_after_execution=False)
+        bus = BoundedContext(name, log_after_execution=False)
         bus.add_dependency("repository", MemoryRepository())
         bus.store_context_in(context_store)
 

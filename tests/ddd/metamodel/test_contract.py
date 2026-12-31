@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from pydantic import JsonValue
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Criteria,
@@ -342,7 +342,7 @@ def test_what_a_wire_exposes_publishes_the_contract_of_what_it_answers():
     class QueryOrders(Query):
         pass
 
-    shop = UseFramework("shop", log_after_execution=False)
+    shop = BoundedContext("shop", log_after_execution=False)
 
     @shop.feature(QueryOrders)
     @entity_tags(Order)
@@ -535,7 +535,7 @@ def test_an_agent_reads_the_models_of_what_the_mcp_wire_exposes():
     class QueryMcpOrders(Query):
         pass
 
-    shop = UseFramework("shop-mcp", log_after_execution=False)
+    shop = BoundedContext("shop-mcp", log_after_execution=False)
 
     @shop.feature(QueryMcpOrders)
     @entity_tags(Order)
@@ -575,10 +575,10 @@ class QueryGetOrder(Get[Order, ResponseOrderRead], Query):
     pass
 
 
-def a_bus_whose_read_declares_no_answer() -> UseFramework:
+def a_bus_whose_read_declares_no_answer() -> BoundedContext:
     """The usual read: `EntityReads` answers `Get[Order, …]` and its `execute` declares nothing,
     so the answer's schema says nothing of `Order` — the operation still belongs to it."""
-    shop = UseFramework("shop-reads", log_after_execution=False)
+    shop = BoundedContext("shop-reads", log_after_execution=False)
     shop.add_dependency("repository", MemoryRepository())
 
     @shop.feature(QueryGetOrder)

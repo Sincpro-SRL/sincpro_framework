@@ -3,7 +3,7 @@ answer carries, a stale version as a conflict, and the answer schemas OpenAPI pu
 
 from pydantic import Field
 
-from sincpro_framework import DataTransferObject, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.interactions import Interaction, InteractionCommand
 
@@ -32,7 +32,7 @@ def test_a_client_drives_an_interaction_over_rest():
 
     from sincpro_framework.entrypoints import Profile, RestGateway
 
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.store_context_in(InMemoryContexts())
 
     @sales.interaction
@@ -129,7 +129,7 @@ def test_a_screen_streams_an_interaction_and_reads_again_when_told(serve, notice
 
     from sincpro_framework.entrypoints import Profile, RestGateway
 
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.store_context_in(InMemoryContexts())
 
     @sales.interaction
@@ -174,7 +174,7 @@ def test_a_screen_streams_an_interaction_and_reads_again_when_told(serve, notice
 def test_the_document_publishes_the_topics_a_screen_may_stream():
     from sincpro_framework.entrypoints import Profile, RestGateway
 
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.store_context_in(InMemoryContexts())
 
     @sales.interaction

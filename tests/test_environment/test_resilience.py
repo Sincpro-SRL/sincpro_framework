@@ -10,7 +10,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import AccessControl, Identity, security
@@ -110,7 +110,7 @@ def test_the_environment_is_free_again_even_when_a_patch_cannot_be_removed(
 
 
 def test_a_section_is_read_and_cleared_without_the_others():
-    context = UseFramework("sections", log_after_execution=False)
+    context = BoundedContext("sections", log_after_execution=False)
     environment = TestEnvironment(
         TestEnvironmentConfiguration(
             target=EnvironmentTarget.LOCAL,
@@ -282,7 +282,7 @@ class Catalogue:
 def catalogue_environment(monkeypatch):
     monkeypatch.setenv("SINCPRO_TEST_TARGET", "local")
     catalogue = Catalogue()
-    context = UseFramework("shop", log_after_execution=False)
+    context = BoundedContext("shop", log_after_execution=False)
     context.add_dependency("catalogue", catalogue)
     context.add_dependency("waiting", queue.Queue())
     environment = TestEnvironment(
@@ -430,7 +430,7 @@ def test_datasets_and_business_rules_run_as_the_system_and_the_test_as_nobody():
         TestEnvironmentConfiguration(
             target=EnvironmentTarget.LOCAL,
             data_policy=DataPolicy.CLEAN_AFTER_EACH_TEST,
-            bounded_contexts=[UseFramework("guarded", log_after_execution=False)],
+            bounded_contexts=[BoundedContext("guarded", log_after_execution=False)],
             datasets=[WhoCreatesDataset],
             business_rules=[rule_reads_as_the_system],
         )
@@ -455,8 +455,8 @@ def test_who_ran_a_use_case_is_known_when_the_context_it_called_fails():
     """Who calls is known once its access was decided, after the use case started; and the failure is
     announced by the use case it began in, never by its caller."""
     access = AccessControl()
-    bank = UseFramework("bank", log_after_execution=False)
-    shop = UseFramework("shop", log_after_execution=False)
+    bank = BoundedContext("bank", log_after_execution=False)
+    shop = BoundedContext("shop", log_after_execution=False)
     shop.add_dependency("bank", bank)
 
     @bank.feature(CommandAnswer)
@@ -467,7 +467,7 @@ def test_who_ran_a_use_case_is_known_when_the_context_it_called_fails():
     @shop.feature(CommandAskTheBank)
     @access.authenticated
     class AskTheBank(Feature):
-        bank: UseFramework
+        bank: BoundedContext
 
         def execute(self, dto: CommandAskTheBank) -> None:
             self.bank(CommandAnswer())

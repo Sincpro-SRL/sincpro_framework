@@ -104,7 +104,7 @@ stdlib default). `sincpro_framework/data_layer/orm/sqlalchemy/` is the only plac
 (`Database`, the SQL `Repository`, `data_mapper.py`, `relation_resolver.py`); importing
 `sincpro_framework.data_layer.orm` without the `[sqlalchemy]` extra raises an `ImportError` naming the extra.
 
-**(b) Inside a consumer service** — one `UseFramework` bus per bounded context:
+**(b) Inside a consumer service** — each bounded context is one `BoundedContext`:
 
 ```text
 domains/billing/
@@ -117,7 +117,7 @@ domains/billing/
                                 from .hooks import billing_hooks
                                 billing_hooks.inject(bus); add_dependency("repository", Repository(database, billing_hooks))
     framework.py              typed Feature/ApplicationService/Hook bases · config_billing_framework():
-                                UseFramework(...), apply_mappings(), register_dependencies()
+                                BoundedContext(...), apply_mappings(), register_dependencies()
   services/
     register_invoice.py       Command* · Response* · @billing.feature(...) class RegisterInvoice(Feature)
     hooks/__init__.py         (empty)

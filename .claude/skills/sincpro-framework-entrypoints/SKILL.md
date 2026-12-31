@@ -5,7 +5,7 @@ description: Expose a sincpro_framework bus over a transport — REST, JSON-RPC 
 
 # sincpro-framework-entrypoints
 
-A `UseFramework` already knows every DTO it answers and what each means. An entrypoint publishes
+A `BoundedContext` already knows every DTO it answers and what each means. An entrypoint publishes
 that catalog over a transport **without the domain learning about the transport**. They are extras:
 `[rest]` (FastAPI), `[rpc]`, `[grpc]`, `[mcp]`, `[faststream]`. A service that only runs a bus
 installs none.
@@ -68,7 +68,7 @@ the same wire (`docs/application_components/aws.md`).
 ```text
 my_service/
   domains/<ctx>/
-    infrastructure/framework.py   bus = UseFramework("<ctx>")   + auth.on(bus), interceptors
+    infrastructure/framework.py   bus = BoundedContext("<ctx>")   + auth.on(bus), interceptors
     services/<use_case>.py        @bus.feature(Command…) + @rest.post(...) / @mcp() ← bindings here
     domain/exceptions.py          class …(DomainError): failure_kind = …
   entrypoints/
@@ -154,7 +154,7 @@ gets its `APIRouter`s and its application. `prefix="/api"` goes before every pat
 ## Mistakes an agent makes
 
 - **Registering a Feature, an ApplicationService or a bus in `entrypoints/`** to get a route
-  (`@bus.feature(BodyDto)` wrapping the real Command, `UseFramework(...)` for HTTP). That creates
+  (`@bus.feature(BodyDto)` wrapping the real Command, `BoundedContext(...)` for HTTP). That creates
   a second surface that MCP, RPC and the tests do not see, and it only exists if the router
   module happened to be imported. Instead, decorate the existing handler, or write a
   hand-written route with `bus_call`.

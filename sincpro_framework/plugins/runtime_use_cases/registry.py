@@ -18,10 +18,10 @@ from collections.abc import Iterable
 from types import ModuleType
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.plugins.runtime_use_cases import exceptions
 from sincpro_framework.plugins.runtime_use_cases.domain import RuntimeUseCase, UseCaseStore
 from sincpro_framework.plugins.runtime_use_cases.loading import load, module_name
-from sincpro_framework.use_bus import UseFramework
 
 
 def _joined(active: list[RuntimeUseCase], use_case: RuntimeUseCase) -> list[RuntimeUseCase]:
@@ -44,7 +44,7 @@ class BusRegistry:
         registry.generation                                       ->  1
     """
 
-    def __init__(self, bus: UseFramework, store: UseCaseStore) -> None:
+    def __init__(self, bus: BoundedContext, store: UseCaseStore) -> None:
         """`bus` is the context's bus as the code declares it — each generation starts from its
         `fresh()`. Nothing is read nor built until the first `current`, `execute` or `reload`.
 
@@ -60,7 +60,7 @@ class BusRegistry:
         self._lock = threading.Lock()
         self._loaded: tuple[RuntimeUseCase, ...] = ()
         self._modules: dict[str, ModuleType] = {}
-        self._current: UseFramework | None = None
+        self._current: BoundedContext | None = None
 
     def _settle_modules(self, touched: Iterable[str]) -> None:
         """`sys.modules` and `linecache` hold the stored modules `current` answers with, and none
@@ -74,7 +74,7 @@ class BusRegistry:
 
     def _built(
         self, use_cases: list[RuntimeUseCase]
-    ) -> tuple[UseFramework, dict[str, ModuleType]]:
+    ) -> tuple[BoundedContext, dict[str, ModuleType]]:
         """Build a generation with `use_cases` on top of the code's bus — not swapped in.
 
         1. A `fresh()` copy of the code's bus.
@@ -96,10 +96,10 @@ class BusRegistry:
 
     def _swapped_in(
         self,
-        bus: UseFramework,
+        bus: BoundedContext,
         modules: dict[str, ModuleType],
         use_cases: list[RuntimeUseCase],
-    ) -> UseFramework:
+    ) -> BoundedContext:
         """Make `bus` the generation in force, retiring the modules it no longer loads.
 
         Context: called under the lock, with a generation already built."""
@@ -111,7 +111,7 @@ class BusRegistry:
         self.generation += 1
         return bus
 
-    def _first_generation(self) -> UseFramework:
+    def _first_generation(self) -> BoundedContext:
         """Build and swap in the first generation — once: a caller that waited on the lock
         answers the one another caller built."""
         with self._lock:
@@ -121,7 +121,7 @@ class BusRegistry:
             return self._swapped_in(*self._built(use_cases), use_cases)
 
     @property
-    def current(self) -> UseFramework:
+    def current(self) -> BoundedContext:
         """The bus answering — built from the store on the first call, read with no lock after.
         Raises `UseCaseRefused` while the first generation does not load."""
         current = self._current

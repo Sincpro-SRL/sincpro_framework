@@ -66,8 +66,8 @@ from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.sincpro_abstractions import Feature
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.ddd.events import DomainEvent
-    from sincpro_framework.use_bus import UseFramework
 
 logger: logging.Logger = logging.getLogger("sincpro_framework.data_layer.caching")
 
@@ -79,7 +79,7 @@ EVERYTHING = "*"
 class _Cached:
     """One Query cached by `on()`: its bus, its policy, and how its answer is read back."""
 
-    bus: "UseFramework"
+    bus: "BoundedContext"
     query: type
     policy: QueryCachePolicy
     response: TypeAdapter[Any]
@@ -134,7 +134,7 @@ class QueryCaching:
         namespace: str = "",
         enabled: bool = True,
         store_of: Callable[[], KeyValueStore] | None = None,
-        bus: "UseFramework | None" = None,
+        bus: "BoundedContext | None" = None,
     ) -> None:
         """`store` holds the answers and their tags — none, where the context stores what it
         shares: `store_of` says which (a bus's `cache.queries` passes its own, so a write in
@@ -396,7 +396,7 @@ class QueryCaching:
             return cached.response.validate_json(arrived.value)
         return call_next(dto)
 
-    def on(self, bus: "UseFramework", query: type, policy: QueryCachePolicy) -> None:
+    def on(self, bus: "BoundedContext", query: type, policy: QueryCachePolicy) -> None:
         """Cache `query`'s answers on `bus` — its handler registered, the bus not built yet.
         Only a `QueryCachePolicy`: a `Cache`'s `CachePolicy` judges a value, not a Query's answer.
 
@@ -478,11 +478,11 @@ class QueryCaching:
         for model in target.__mro__[:-1]:
             self.store.increment(self._tag_key(qualified_name(model)))
 
-    def _listener(self, name: str) -> "UseFramework":
+    def _listener(self, name: str) -> "BoundedContext":
         """A new bus named `name`, of the kind of the bus this caching caches for — logging no
         line after each execution.
 
-            QueryCaching(bus=billing)._listener("query-caching")   ->  UseFramework("query-caching")
+            QueryCaching(bus=billing)._listener("query-caching")   ->  BoundedContext("query-caching")
 
         Context: the caching is part of the bus (`bus.cache`), so it never imports the bus to
         build one; it builds one of the kind it was handed.
@@ -504,7 +504,7 @@ class QueryCaching:
         self,
         events: Mapping[type["DomainEvent"], Iterable[type]],
         name: str = "query-caching",
-    ) -> "UseFramework":
+    ) -> "BoundedContext":
         """A bus that hears `events` and lets go of what depends on the aggregates each names —
         hand it to the `Subscriber` beside the others, and a write another process published
         reaches this cache.

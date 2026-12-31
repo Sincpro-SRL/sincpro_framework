@@ -121,7 +121,7 @@ sequenceDiagram
     participant Agent as AI assistant
     participant Host as FastMCP server
     participant Wire as MCP wire
-    participant Bus as UseFramework (bus)
+    participant Bus as BoundedContext
     participant F as Feature
 
     Agent->>Host: tools/list
@@ -160,10 +160,10 @@ import asyncio
 
 from fastmcp import Client
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, entrypoints
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext, entrypoints
 from sincpro_framework.ddd import DomainError
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 BALANCES = {"INV-14": 500.0}
 
 
@@ -297,7 +297,7 @@ class TreasuryPermission(Permission):
 
 
 treasury_access = AccessControl[TreasuryPermission]()
-treasury = UseFramework("treasury", log_after_execution=False)
+treasury = BoundedContext("treasury", log_after_execution=False)
 
 
 class CommandVoidInvoice(DataTransferObject):

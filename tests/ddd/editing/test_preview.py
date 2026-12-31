@@ -12,7 +12,7 @@ from enum import StrEnum
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions, problem_of
+from sincpro_framework import BoundedContext, exceptions, problem_of
 from sincpro_framework.data_layer.repositories import MemoryNumbering, MemoryRepository
 from sincpro_framework.ddd import (
     ArchivableMixin,
@@ -96,8 +96,8 @@ class QueryPreviewInvoice(PreviewEntity[Invoice, ResponsePreviewInvoice]):
     pass
 
 
-def billing(*invoices: Invoice) -> tuple[UseFramework, MemoryRepository]:
-    bus = UseFramework("billing-preview", log_after_execution=False)
+def billing(*invoices: Invoice) -> tuple[BoundedContext, MemoryRepository]:
+    bus = BoundedContext("billing-preview", log_after_execution=False)
     repository = MemoryRepository().add(*invoices)
     bus.add_dependency("repository", repository)
 
@@ -442,7 +442,7 @@ class QueryPreviewNumbered(PreviewEntity[NumberedInvoice, ResponsePreviewNumbere
 
 
 def test_a_number_taken_by_domain_code_during_a_preview_is_refused_and_not_spent():
-    bus = UseFramework("numbering-preview", log_after_execution=False)
+    bus = BoundedContext("numbering-preview", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryPreviewNumbered)
@@ -492,7 +492,7 @@ class QueryPreviewCart(PreviewEntity[Cart, ResponsePreviewCart]):
 
 def test_what_a_preview_does_to_a_line_never_reaches_the_stored_line():
     stored = Cart(lines=[CartLine("cuaderno", 2), CartLine("lapiz", 3)])
-    bus = UseFramework("cart-preview", log_after_execution=False)
+    bus = BoundedContext("cart-preview", log_after_execution=False)
     repository = MemoryRepository().add(stored)
     bus.add_dependency("repository", repository)
 
@@ -710,7 +710,7 @@ def test_the_advice_about_the_record_and_about_a_field_say_where_they_are():
 
 
 def test_a_preview_answers_the_advice_of_a_line_typed_in_a_new_form():
-    bus = UseFramework("sale-preview", log_after_execution=False)
+    bus = BoundedContext("sale-preview", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryPreviewSale)

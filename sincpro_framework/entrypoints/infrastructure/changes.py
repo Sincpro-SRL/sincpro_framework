@@ -28,7 +28,7 @@ from sincpro_framework.entrypoints.domain import exceptions
 from sincpro_framework.entrypoints.domain.noticed import Noticed
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 KEEP_ALIVE = 15.0
 """Seconds between the comments a quiet stream sends, so a proxy does not close it."""
@@ -37,8 +37,8 @@ UNSEEN = "\x00"
 
 
 def noticed_reads(
-    reads: Iterable[tuple["UseFramework", type]],
-) -> list[tuple[str, "UseFramework", type[Noticed]]]:
+    reads: Iterable[tuple["BoundedContext", type]],
+) -> list[tuple[str, "BoundedContext", type[Noticed]]]:
     """The reads a topic may open, each with the start of the topics it answers — the
     longest first, so the most precise wins.
 
@@ -55,8 +55,8 @@ def noticed_reads(
 
 
 def read_of(
-    noticed: Sequence[tuple[str, "UseFramework", type[Noticed]]], topic: str
-) -> tuple["UseFramework", type, dict[str, Any]]:
+    noticed: Sequence[tuple[str, "BoundedContext", type[Noticed]]], topic: str
+) -> tuple["BoundedContext", type, dict[str, Any]]:
     """The bus, the read and its payload that open `topic`: the key after the read's start —
     the payload the DTO makes of it (`notice_payload`), else its `id`, else the caller's own
     read (an inbox). `TopicNotFound` for a topic no read answers."""
@@ -97,7 +97,7 @@ def answered_topic(topic: str, answer: Any) -> None:
 
 
 def watched_by_store(
-    opened: Sequence[tuple[str, "UseFramework"]],
+    opened: Sequence[tuple[str, "BoundedContext"]],
 ) -> list[tuple[ChangeNotices, dict[str, str]]]:
     """Each topic under the store and channel its bus tells it on (`notices_of`) — one group
     per store, every topic `UNSEEN` so its position is told when the stream opens."""

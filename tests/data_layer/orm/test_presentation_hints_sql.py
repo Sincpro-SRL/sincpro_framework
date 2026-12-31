@@ -9,7 +9,7 @@ from enum import StrEnum
 from sqlalchemy import Column, Enum, Numeric, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
@@ -109,7 +109,7 @@ def test_a_confirmed_sale_still_saves_a_new_customer_and_the_screen_is_told_to_g
         stored.customer_id = "c2"
         repository.save(stored)
 
-    bus = UseFramework("sales-screen", log_after_execution=False)
+    bus = BoundedContext("sales-screen", log_after_execution=False)
     bus.add_dependency("repository", store)
 
     @bus.feature(QueryGetSale)

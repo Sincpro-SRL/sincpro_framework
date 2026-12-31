@@ -8,7 +8,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent, Query
@@ -47,7 +47,7 @@ class ResponseInvoice(DataTransferObject):
 
 def _bus(declare_on_handler, command: type = CommandIssueInvoice, answers: object = None):
     """One use case answering `command`, its handler decorated by `declare_on_handler`."""
-    bus = UseFramework("validated-billing", log_after_execution=False)
+    bus = BoundedContext("validated-billing", log_after_execution=False)
     response = ResponseIssueInvoice if answers is None else answers
 
     class Handler(Feature):

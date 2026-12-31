@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import BoundedContext, Feature
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
@@ -63,7 +63,7 @@ class CommandRecordShopDelivery(RecordDelivery[ResponseShopDelivery]):
     pass
 
 
-def _bridge(repository: Any, whatsapp: WhatsApp) -> UseFramework:
+def _bridge(repository: Any, whatsapp: WhatsApp) -> BoundedContext:
     """The shop, with the customer reached on WhatsApp: a follower whose id is a contact's."""
     bus = a_shop(repository)
     for handler in bus.feature_handlers().values():
@@ -169,7 +169,7 @@ def test_another_context_hangs_a_bot_on_the_message_event(repository):
     """The message event is the decoupled API: a bot in its own bounded context hears every post
     through the same Subscriber, and answers through the shop's own use case."""
     shop = a_shop(repository)
-    bots = UseFramework("bots", log_after_execution=False)
+    bots = BoundedContext("bots", log_after_execution=False)
     answered: list[str] = []
 
     @bots.feature([ShopMessageEvent])

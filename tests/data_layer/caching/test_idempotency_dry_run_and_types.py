@@ -10,11 +10,11 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     DryRunnable,
     Feature,
     Preview,
-    UseFramework,
     idempotency,
 )
 from sincpro_framework.context.adapters.stores import KeyValueContexts
@@ -79,10 +79,10 @@ class ResponseConverted(DataTransferObject):
 
 def write_bus(
     name: str, store: Any, written: list[str], declared: bool = True
-) -> UseFramework:
+) -> BoundedContext:
     """A bus whose writes answer their dry run in `execute` — `written` is what reached the
     customer's system; `declared` puts `@bus.idempotency` on the Feature itself."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
     bus.store_context_in(KeyValueContexts(store))
 
     class UpdateOpportunity(Feature):
@@ -142,7 +142,7 @@ def test_with_the_store_down_a_dry_run_answers_and_the_run_does_not():
 
 def test_an_application_service_and_exactly_once_let_a_dry_run_through_too():
     store, ran = WatchedKeyValue(), []
-    bus = UseFramework("crm-dry-exactly", log_after_execution=False)
+    bus = BoundedContext("crm-dry-exactly", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(store))
 
     @bus.app_service(CommandConvertLead)
@@ -166,7 +166,7 @@ def test_an_application_service_and_exactly_once_let_a_dry_run_through_too():
 # --- F2: declared once, for a type of Command -----------------------------------------------------
 
 
-def typed_bus(name: str, written: list[str]) -> UseFramework:
+def typed_bus(name: str, written: list[str]) -> BoundedContext:
     """A bus whose idempotency is declared once for every `WriteCommand`, and whose Features
     declare none — one registered before the declaration, one after."""
     bus = write_bus(name, WatchedKeyValue(), written, declared=False)
@@ -236,7 +236,7 @@ def test_a_class_that_declares_its_own_keeps_it():
 def test_the_nearer_type_wins():
     class CommandCloseOpportunity(CommandUpdateOpportunity): ...
 
-    bus = UseFramework("crm-nearer", log_after_execution=False)
+    bus = BoundedContext("crm-nearer", log_after_execution=False)
 
     @bus.feature(CommandCloseOpportunity)
     class CloseOpportunity(Feature):
@@ -303,7 +303,7 @@ def test_the_service_declaration_reaches_every_bus(monkeypatch: pytest.MonkeyPat
 
 
 def test_a_key_run_by_hand_says_whether_it_completed():
-    bus = UseFramework("crm-by-hand", log_after_execution=False)
+    bus = BoundedContext("crm-by-hand", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(InMemoryKeyValue()))
     policy = IdempotencyPolicy(expires_after=timedelta(milliseconds=50))
     codec = JsonCodec(ResponseUpdated)
@@ -329,7 +329,7 @@ def test_the_service_facade_answers_it_too():
 def test_a_run_that_answers_a_preview_is_never_kept_as_what_it_wrote():
     asked: list[str] = []
     written: list[str] = []
-    bus = UseFramework("crm-asked-again", log_after_execution=False)
+    bus = BoundedContext("crm-asked-again", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(InMemoryKeyValue()))
     bus.idempotency.declare_for(WriteCommand, expires_after=TWO_MINUTES)
 

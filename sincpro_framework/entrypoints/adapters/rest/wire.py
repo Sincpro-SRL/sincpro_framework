@@ -33,6 +33,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
 from starlette.convertors import CONVERTOR_TYPES
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.failures import HTTP_STATUS_OF
 from sincpro_framework.common.naming import kebab, qualified_name
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
@@ -81,7 +82,6 @@ from sincpro_framework.introspection.schemas import inlined, schema_of
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.plugins.auth import AccessControl
 from sincpro_framework.sincpro_abstractions import DryRunnable, Preview
-from sincpro_framework.use_bus import UseFramework
 
 TEMPLATE_FIELD = re.compile(r"\{([^{}]+)\}")
 PATH_PARAMETER = re.compile(r"\{[^{}:]+(?::([^{}]+))?\}")
@@ -221,7 +221,7 @@ def _body_without(command: type, path_fields: Sequence[str]) -> dict[str, Any]:
     return {BODY_EXTENSION: schema}
 
 
-def operation_extra(bus: UseFramework, command: type) -> dict[str, Any]:
+def operation_extra(bus: BoundedContext, command: type) -> dict[str, Any]:
     """`openapi_extra` of the operation answering `command` on `bus` — its `security`, what it
     requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the
     schemes it names, whether it runs once.
@@ -274,7 +274,7 @@ def _kind_of_error(error: type) -> exceptions.FailureKind:
 
 
 def problem_responses(
-    bus: UseFramework, command: type, errors: Iterable[type] = ()
+    bus: BoundedContext, command: type, errors: Iterable[type] = ()
 ) -> dict[int | str, dict[str, Any]]:
     """`responses=` of the operation answering `command` on `bus`: every problem it can answer,
     as `application/problem+json` — `errors` adds the domain errors it declares.

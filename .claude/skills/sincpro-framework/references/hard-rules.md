@@ -1,6 +1,6 @@
 # Hard rules — and the incident each prevents
 
-`UseFramework` is not a style preference. It is what produces, for free: a Sentry/GlitchTip event on
+`BoundedContext` is not a style preference. It is what produces, for free: a Sentry/GlitchTip event on
 every unexpected exception, a trace span per Feature, and typed dependency injection of the context.
 A parallel "execute this for me" path throws those away. The symptom is a production incident with
 nothing in Sentry and no span to open. That already happened once.
@@ -182,7 +182,7 @@ Re-raise to delegate to the next handler.
 ## 9. `entrypoints/` exposes; it never registers
 
 `entrypoints/` builds gateways and, at most, hand-written routes that translate a body into a
-Command and call the bus. It never creates a `UseFramework`, never declares `@bus.feature` /
+Command and call the bus. It never creates a `BoundedContext`, never declares `@bus.feature` /
 `@bus.app_service`, and never writes `@app.exception_handler`. A use case that exists only to get a
 route is a second surface: MCP, RPC and the tests do not see it, and it is registered only if that
 router module happened to be imported. To publish an existing use case, decorate its handler in

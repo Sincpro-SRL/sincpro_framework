@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
 from sincpro_framework.entrypoints import rest
@@ -37,7 +37,7 @@ def _client():
 
     from sincpro_framework.entrypoints import RestGateway
 
-    bus = UseFramework("dues", log_after_execution=False)
+    bus = BoundedContext("dues", log_after_execution=False)
     repository = MemoryRepository()
     repository.save(
         [Fee(state="paid", amount=n) for n in range(3)] + [Fee(state="due", amount=9)]

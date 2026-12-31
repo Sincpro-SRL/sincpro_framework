@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.criteria import Criteria
@@ -84,7 +84,7 @@ class QueryAskInventoryUndecided(DataTransferObject):
 
 
 def inventory(tenancy: Tenancy, store: MemoryRepository, when_undeclared: WhenUndeclared):
-    bus = UseFramework("contexts-inventory", log_after_execution=False)
+    bus = BoundedContext("contexts-inventory", log_after_execution=False)
     bus.add_dependency("store", store)
     tenancy.on(bus, when_undeclared=when_undeclared)
 
@@ -122,10 +122,10 @@ def inventory(tenancy: Tenancy, store: MemoryRepository, when_undeclared: WhenUn
 def billing(
     tenancy: Tenancy,
     store: MemoryRepository,
-    inventory_bus: UseFramework,
+    inventory_bus: BoundedContext,
     when_undeclared: WhenUndeclared,
 ):
-    bus = UseFramework("contexts-billing", log_after_execution=False)
+    bus = BoundedContext("contexts-billing", log_after_execution=False)
     bus.add_dependency("store", store)
     bus.add_dependency("inventory", inventory_bus)
     tenancy.on(bus, when_undeclared=when_undeclared)
@@ -161,7 +161,7 @@ def store() -> MemoryRepository:
 
 def contexts(
     store: MemoryRepository, when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE
-) -> UseFramework:
+) -> BoundedContext:
     """Billing calling inventory — each context declaring only its own aggregate, both buses
     doing the same with what declares nothing."""
     catalog = InMemoryTenantCatalog.of("acme", "globex")
@@ -177,7 +177,7 @@ def contexts(
     )
 
 
-def ask(bus: UseFramework, dto: DataTransferObject) -> int:
+def ask(bus: BoundedContext, dto: DataTransferObject) -> int:
     with bus.context({"tenant_id": "acme"}):
         return bus(dto, ResponseCount).value
 

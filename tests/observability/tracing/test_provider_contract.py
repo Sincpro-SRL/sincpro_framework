@@ -480,7 +480,7 @@ def test_root_span_and_dto_spans_report_the_same_service(monkeypatch):
     exported as `service.name=odoo` while its own children exported as sincpro —
     one trace split across two services, with the entry span mislabelled.
     """
-    from sincpro_framework import DataTransferObject, Feature, UseFramework
+    from sincpro_framework import BoundedContext, DataTransferObject, Feature
 
     monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     monkeypatch.setattr(framework_settings, "app_release", "sincpro_mcp_odoo:0.8.0")
@@ -491,7 +491,7 @@ def test_root_span_and_dto_spans_report_the_same_service(monkeypatch):
     class Ping(DataTransferObject):
         value: str
 
-    framework = UseFramework("common_mcp", log_after_execution=False)
+    framework = BoundedContext("common_mcp", log_after_execution=False)
 
     @framework.feature(Ping)
     class DoPing(Feature):
@@ -593,7 +593,7 @@ def exploding_processor():
 
 
 def framework_with_exploding_spans(bus: str):
-    from sincpro_framework import DataTransferObject, Feature, UseFramework
+    from sincpro_framework import BoundedContext, DataTransferObject, Feature
 
     provider = real_provider()
     provider.add_span_processor(exploding_processor())
@@ -602,7 +602,7 @@ def framework_with_exploding_spans(bus: str):
     class Charge(DataTransferObject):
         amount: int
 
-    framework = UseFramework(bus, log_after_execution=False)
+    framework = BoundedContext(bus, log_after_execution=False)
 
     @framework.feature(Charge)
     class Do(Feature):

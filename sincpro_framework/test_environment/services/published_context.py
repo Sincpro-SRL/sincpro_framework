@@ -24,6 +24,7 @@ from typing import Any
 from fastapi.responses import JSONResponse
 from pydantic import PydanticSchemaGenerationError, create_model
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.naming import pascal
 from sincpro_framework.entrypoints import RestGateway, client_contracts, rest
 from sincpro_framework.entrypoints.entrypoint.client_contract import with_version
@@ -35,7 +36,6 @@ from sincpro_framework.test_environment.infrastructure.carried import (
     carried_as_json,
     written_as_json,
 )
-from sincpro_framework.use_bus import UseFramework
 
 type Arguments = Mapping[str, tuple[Any, Any]]
 """Each argument of an operation by its name: its type and its default, `...` when it has none."""
@@ -160,7 +160,7 @@ class PublishedContext:
     __test__ = False
 
     def __init__(self, service: str) -> None:
-        self.bus: UseFramework[Any] = UseFramework(
+        self.bus: BoundedContext[Any] = BoundedContext(
             f"{service}_testing", log_after_execution=False
         )
         self._places: dict[str, tuple[str, str]] = {}

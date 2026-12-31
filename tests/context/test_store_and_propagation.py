@@ -13,7 +13,7 @@ import pytest
 from pydantic import Secret
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import Context, ContextKey, ContextStore, use_context
 from sincpro_framework.context.adapters.codecs import PickleCodec, PlainCodec, TypedCodec
 from sincpro_framework.context.adapters.propagation import (
@@ -223,7 +223,7 @@ def test_a_store_of_a_projects_own_changes_with_a_read_and_a_save():
 
 
 def test_only_the_process_level_is_shared():
-    bus = UseFramework("context-share-refused", log_after_execution=False)
+    bus = BoundedContext("context-share-refused", log_after_execution=False)
     with bus.context({"tenant_id": "acme"}):
         with pytest.raises(TypeError, match="only the process level"):
             use_context().share(InMemoryContexts(), "process:billing")
@@ -233,7 +233,7 @@ def test_only_the_process_level_is_shared():
 
 
 def test_what_is_injected_is_extracted_the_same():
-    bus = UseFramework("context-propagation", log_after_execution=False)
+    bus = BoundedContext("context-propagation", log_after_execution=False)
     sent: list[tuple[dict[str, str], Context]] = []
 
     @bus.feature(CommandWork)

@@ -8,8 +8,8 @@ what a project's bus must do — never answer one tenant what another holds.
             return OurCatalog(...)          new and empty for each test
 
     class TestBillingIsolation(TenantIsolationContract):
-        def make_bus(self) -> UseFramework: ...
-        def seed(self, bus: UseFramework, tenant: str) -> list[str]: ...
+        def make_bus(self) -> BoundedContext: ...
+        def seed(self, bus: BoundedContext, tenant: str) -> list[str]: ...
 
 """
 
@@ -34,7 +34,7 @@ from sincpro_framework.plugins.tenancy.domain.declaration import TenantDeclarati
 from sincpro_framework.test_environment.unit import exceptions
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
 class TenantCatalogContract:
@@ -165,10 +165,10 @@ class TenantIsolationContract:
     never answered to another — by any read of the bus, nor by one naming its record.
 
         class TestBillingIsolation(TenantIsolationContract):
-            def make_bus(self) -> UseFramework:
+            def make_bus(self) -> BoundedContext:
                 return build_billing(MemoryRepository())            new for each test
 
-            def seed(self, bus: UseFramework, tenant: str) -> list[str]:
+            def seed(self, bus: BoundedContext, tenant: str) -> list[str]:
                 issued = bus(CommandIssueInvoice(total=100), ResponseInvoice)
                 return [issued.id, issued.number]
 
@@ -188,17 +188,17 @@ class TenantIsolationContract:
     unheld: str = "held-by-nobody"
     """A key no record holds, in the shape the reads by identity accept."""
 
-    def make_bus(self) -> "UseFramework":
+    def make_bus(self) -> "BoundedContext":
         """Answer the bus under test, its `Tenancy` on it — new for each test."""
         raise NotImplementedError("answer the bus under test, tenancy.on(bus) done")
 
-    def seed(self, bus: "UseFramework", tenant: str) -> list[str]:
+    def seed(self, bus: "BoundedContext", tenant: str) -> list[str]:
         """Arrange what `tenant` holds — through `bus` or a repository — and answer the text
         that names each of its records: its id, its number. No other tenant's answer may carry
         it, so it is never the tenant's own id."""
         raise NotImplementedError("arrange what the tenant holds, answer its records' ids")
 
-    def _isolated_reads(self, bus: "UseFramework") -> list[type]:
+    def _isolated_reads(self, bus: "BoundedContext") -> list[type]:
         """Every read of `bus`, except one declared across tenants or once per tenant."""
         found = []
         for command, handler in bus.handlers().items():
@@ -216,7 +216,7 @@ class TenantIsolationContract:
         except (ValidationError, TypeError):
             return None
 
-    def reads(self, bus: "UseFramework") -> list[Any]:
+    def reads(self, bus: "BoundedContext") -> list[Any]:
         """The reads run as each tenant: every read of `bus` built with no argument — an
         `Export` as JSON Lines, whose rows are read as text —; a project adds the ones that
         take one.
@@ -234,7 +234,7 @@ class TenantIsolationContract:
         )
         return [one for one in built if one is not None]
 
-    def reads_of(self, bus: "UseFramework", record: str) -> list[Any]:
+    def reads_of(self, bus: "BoundedContext", record: str) -> list[Any]:
         """The reads naming `record`: every `Get` and `GetMany` of `bus` — a project adds its
         own reads by identity, each built from the key it is given: the contract builds them
         with `unheld` too, to compare.
@@ -251,7 +251,7 @@ class TenantIsolationContract:
                 named.append(self._built(command, ids=[record]))
         return [one for one in named if one is not None]
 
-    def _seeded(self) -> tuple["UseFramework", dict[str, list[str]]]:
+    def _seeded(self) -> tuple["BoundedContext", dict[str, list[str]]]:
         """A new bus with each tenant's records seeded in it, and the text naming them."""
         bus = self.make_bus()
         tenancy = Tenancy.of(bus)
@@ -263,7 +263,7 @@ class TenantIsolationContract:
             assert held[tenant], f"seed(bus, {tenant!r}) named no record"
         return bus, held
 
-    def _answered(self, bus: "UseFramework", tenant: str, read: Any) -> str:
+    def _answered(self, bus: "BoundedContext", tenant: str, read: Any) -> str:
         """What `read` answered `tenant`, as JSON text — a stream's bytes read once it returned,
         as a wire reads them — or the refusal it raised as the caller's
         (`refused: AggregateNotFound`), whose class is what a caller tells apart."""

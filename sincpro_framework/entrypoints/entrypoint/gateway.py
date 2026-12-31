@@ -29,6 +29,7 @@ from typing import Any, ClassVar, Self
 from pydantic import BaseModel, ValidationError
 
 from sincpro_framework import exceptions
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.naming import qualified_name, registered_name
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.entrypoints.domain.bindings import (
@@ -57,14 +58,13 @@ from sincpro_framework.plugins.auth import OPEN, AccessControl
 from sincpro_framework.plugins.tenancy import Tenancy
 from sincpro_framework.sincpro_abstractions import ReadOnly
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.use_bus import UseFramework
 
 DEFAULT_LAYERS = (Layer.APP_SERVICES, Layer.FEATURES)
 
-type Buses = Mapping[str, UseFramework] | Iterable[UseFramework]
+type Buses = Mapping[str, BoundedContext] | Iterable[BoundedContext]
 """`{"billing": billing}` names each bus; `[billing, sales]` publishes each under its own name."""
 
-type Published = tuple[str, UseFramework, PackedFeatureOrAppService]
+type Published = tuple[str, BoundedContext, PackedFeatureOrAppService]
 """One use case as a gateway publishes it — `("billing", billing, packed)`: alias, bus,
 entry."""
 
@@ -122,7 +122,7 @@ def _merged(baseline: Binding | None, declared: Mapping[str, Any]) -> dict[str, 
     return merged
 
 
-def _declared(bus: UseFramework, command: type, handler: type) -> dict[str, Binding]:
+def _declared(bus: BoundedContext, command: type, handler: type) -> dict[str, Binding]:
     """What one use case declares, by wire: its handler's binding — or the one of the handler it
     replaced —, with the fields its DTO declares over it. A component answers many DTOs, so the
     route a DTO says wins over its handler's.
@@ -218,17 +218,17 @@ class Gateway:
         accepts any; a wire narrows it (a gRPC package, a JSON-RPC namespace)."""
         return alias
 
-    def alias_for(self, framework_instance: UseFramework) -> str:
+    def alias_for(self, framework_instance: BoundedContext) -> str:
         """The alias a bus added by itself is published under — its name, fit for the wire."""
         return framework_instance.name
 
-    def added(self, alias: str, framework_instance: UseFramework) -> None:
+    def added(self, alias: str, framework_instance: BoundedContext) -> None:
         """Called once a bus is added — what a wire checks or warns about one."""
 
     def add(
         self,
-        alias: str | UseFramework,
-        framework_instance: UseFramework | None = None,
+        alias: str | BoundedContext,
+        framework_instance: BoundedContext | None = None,
         include: Iterable[type | str] | None = None,
         exclude: Iterable[type | str] | None = None,
         wrap: Mapping[type | str, Wrapper] | None = None,
@@ -245,7 +245,7 @@ class Gateway:
            first.
         Final: the resolved surface let go, the wire told (`added`), the gateway returned.
         """
-        if isinstance(alias, UseFramework):
+        if isinstance(alias, BoundedContext):
             framework_instance, alias = alias, self.alias_for(alias)
         if framework_instance is None:
             raise TypeError(f"add({alias!r}) names no bus: add({alias!r}, bus) or add(bus)")
@@ -267,7 +267,7 @@ class Gateway:
         """Each added bus's catalog, by the alias it is published under — a copy."""
         return dict(self._catalogs)
 
-    def buses(self) -> list[UseFramework]:
+    def buses(self) -> list[BoundedContext]:
         """Every bus added, in the order added — one bus added under two aliases is listed
         twice."""
         return [catalog.framework_instance for catalog in self._catalogs.values()]
@@ -327,7 +327,7 @@ class Gateway:
                 layers.append(entry)
         return layers, bound
 
-    def _access_of(self, bus: UseFramework, command: type) -> str:
+    def _access_of(self, bus: BoundedContext, command: type) -> str:
         """Who may call `command` — what it declared to its bus's `AccessControl`; `open` when
         it declared nothing, or its bus has no `AccessControl`.
 
@@ -590,7 +590,7 @@ class Gateway:
 
     def group(
         self,
-        bus: UseFramework | str,
+        bus: BoundedContext | str,
         prefix: str | None = None,
         tags: tuple[str, ...] = (),
         version: str | None = None,

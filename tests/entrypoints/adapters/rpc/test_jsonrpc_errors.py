@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.common.failures import GUIDANCE_OF
 from sincpro_framework.common.naming import upper_snake
 from sincpro_framework.data_layer.caching.domain.exceptions import (
@@ -70,8 +70,8 @@ class QueryInvoices(Query):
     """A read, with its criteria: a union told apart by a field."""
 
 
-def _billing() -> UseFramework:
-    billing = UseFramework("rpc-errors-billing", log_after_execution=False)
+def _billing() -> BoundedContext:
+    billing = BoundedContext("rpc-errors-billing", log_after_execution=False)
 
     @billing.feature(CommandFail)
     @rpc()

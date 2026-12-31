@@ -1,4 +1,4 @@
-"""The buses a `UseFramework` dispatches through: a `FrameworkBus` facade that routes each DTO
+"""The buses a `BoundedContext` dispatches through: a `FrameworkBus` facade that routes each DTO
 to the `FeatureBus` or the `ApplicationServiceBus` that has it registered.
 
     billing(CommandIssueInvoice(amount=10), ResponseIssueInvoice)   the FrameworkBus routes
@@ -71,7 +71,7 @@ class FeatureBus(Bus):
         log_after_execution: bool = True,
     ):
         """Every collaborator optional, so a test builds one bare; the container hands in the
-        ones the whole `UseFramework` shares — its observability, incomes, outcomes, context
+        ones the whole `BoundedContext` shares — its observability, incomes, outcomes, context
         owner and providers — so both layers report to the same places. The registry,
         interceptors, replacements and `handle_error` are filled after, by the container.
 
@@ -453,7 +453,7 @@ class FrameworkBus(Bus):
     def execute(  # type: ignore[override]
         self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
-        """Run a DTO through the layer bus that has it — what `UseFramework.__call__` ends in.
+        """Run a DTO through the layer bus that has it — what `BoundedContext.__call__` ends in.
 
         Context: the layer buses already reported a failure where it happened; this is the
         last place an error is seen before the caller, so only here, and only when this call

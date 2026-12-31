@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import in_context
 
 
@@ -33,8 +33,8 @@ class ResponseCatalog(DataTransferObject):
     read_for: list[str]
 
 
-def catalog_bus(name: str) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def catalog_bus(name: str) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandReadPage)
     class ReadPage(Feature):

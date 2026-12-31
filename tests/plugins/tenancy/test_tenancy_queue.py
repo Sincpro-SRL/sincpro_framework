@@ -19,7 +19,7 @@ from typing import Any
 from faststream import Context, StreamMessage
 from faststream.kafka import KafkaBroker, TestKafkaBroker
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import QueueGateway, queue
 from sincpro_framework.entrypoints.adapters.queue import DEAD_LETTER_KIND, QueueOptions
 from sincpro_framework.event_driven import Envelope
@@ -65,8 +65,8 @@ def signed_for(tenant: str) -> AccessControl:
     )
 
 
-def dunning(ran: list[str | None], access: AccessControl | None) -> UseFramework:
-    bus = UseFramework("tenancy-queue", log_after_execution=False)
+def dunning(ran: list[str | None], access: AccessControl | None) -> BoundedContext:
+    bus = BoundedContext("tenancy-queue", log_after_execution=False)
     tenancy = Tenancy(
         memberships=InMemoryMemberships({"ana": ["acme"]}),
         catalog=InMemoryTenantCatalog.of("acme", "globex"),

@@ -1,4 +1,4 @@
-"""`BusStoreMixin`: what a `UseFramework` adds to say where its bounded context saves what it
+"""`BusStoreMixin`: what a `BoundedContext` adds to say where its bounded context saves what it
 saves — `billing.store()`, `billing.store(StoreSection.CACHE)`.
 
     billing.store_context_in(KeyValueContexts(RedisKeyValue(redis)))   its own store
@@ -30,7 +30,7 @@ class BusStoreMixin:
 
         @property
         def name(self) -> str:
-            """The bus's name — declared for the type checker; `UseFramework` defines it."""
+            """The bus's name — declared for the type checker; `BoundedContext` defines it."""
             ...
 
     def store(self, section: StoreSection | None = None) -> ContextStore:

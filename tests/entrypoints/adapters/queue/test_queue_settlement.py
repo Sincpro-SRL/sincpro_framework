@@ -22,7 +22,7 @@ from faststream.message import AckStatus
 from faststream.rabbit import RabbitBroker, TestRabbitBroker
 from faststream.redis import RedisBroker, TestRedisBroker
 
-from sincpro_framework import Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, Feature, exceptions
 from sincpro_framework.data_layer.caching import IdempotencyRecord, RecordState
 from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -72,7 +72,7 @@ class Delivery:
         broker_cls: type,
         test_broker: Callable[[Any], Any],
         options: QueueOptions | None = None,
-        buses: Callable[[list[str]], list[UseFramework]] | None = None,
+        buses: Callable[[list[str]], list[BoundedContext]] | None = None,
     ) -> None:
         self.settled: list[AckStatus | None] = []
         self.dead: list[dict[str, str]] = []
@@ -254,8 +254,8 @@ def test_a_message_with_no_producer_is_refused_where_producers_are_declared():
 
 
 def test_a_conflict_is_retried():
-    def conflicting(ran: list[str]) -> list[UseFramework]:
-        bus = UseFramework("billing", log_after_execution=False)
+    def conflicting(ran: list[str]) -> list[BoundedContext]:
+        bus = BoundedContext("billing", log_after_execution=False)
 
         @bus.feature(CommandIssueInvoice)
         @queue.consumes(ISSUE_CHANNEL, producers=(SALES,), max_attempts=2)
@@ -278,8 +278,8 @@ def test_an_auth_refusal_is_dead_lettered_and_logged_as_security(caplog):
 
     auth = AccessControl[Can]()
 
-    def guarded(ran: list[str]) -> list[UseFramework]:
-        bus = UseFramework("billing", log_after_execution=False)
+    def guarded(ran: list[str]) -> list[BoundedContext]:
+        bus = BoundedContext("billing", log_after_execution=False)
 
         @bus.feature(CommandIssueInvoice)
         @auth.requires(Can.ISSUE)
@@ -314,8 +314,8 @@ def test_a_message_signed_over_its_body_is_verified_and_a_tampered_one_refused()
         ]
     )
 
-    def guarded(ran: list[str]) -> list[UseFramework]:
-        bus = UseFramework("billing", log_after_execution=False)
+    def guarded(ran: list[str]) -> list[BoundedContext]:
+        bus = BoundedContext("billing", log_after_execution=False)
 
         @bus.feature(CommandIssueInvoice)
         @auth.requires(Can.ISSUE)
@@ -377,8 +377,8 @@ def test_a_failed_delivery_releases_its_claim_so_the_retry_runs():
     ran: list[str] = []
     calls = {"n": 0}
 
-    def flaky(_: list[str]) -> list[UseFramework]:
-        bus = UseFramework("billing", log_after_execution=False)
+    def flaky(_: list[str]) -> list[BoundedContext]:
+        bus = BoundedContext("billing", log_after_execution=False)
 
         @bus.feature(CommandIssueInvoice)
         @queue.consumes(ISSUE_CHANNEL, producers=(SALES,))
@@ -438,8 +438,8 @@ def test_the_time_limit_retries_and_keeps_the_claim():
     release = threading.Event()
     finished = threading.Event()
 
-    def slow(ran: list[str]) -> list[UseFramework]:
-        bus = UseFramework("billing", log_after_execution=False)
+    def slow(ran: list[str]) -> list[BoundedContext]:
+        bus = BoundedContext("billing", log_after_execution=False)
 
         @bus.feature(CommandIssueInvoice)
         @queue.consumes(ISSUE_CHANNEL, producers=(SALES,))
@@ -489,7 +489,7 @@ def test_two_contexts_in_one_group_both_hear_and_a_retry_reruns_only_the_one_tha
     """One delivery, two contexts: the message is acked only when both ran. A retry re-runs the
     one that failed — the inbox keys each context apart, so the other is not run twice."""
     ran: list[str] = []
-    failing = UseFramework("failing", log_after_execution=False)
+    failing = BoundedContext("failing", log_after_execution=False)
 
     @failing.feature(InvoiceIssued)
     @queue.hears(group="accounting")
@@ -524,7 +524,7 @@ def test_each_context_in_a_group_gets_the_event_as_its_own_class():
         number: str = ""
 
     audited: list[str] = []
-    audit = UseFramework("audit", log_after_execution=False)
+    audit = BoundedContext("audit", log_after_execution=False)
 
     @audit.feature(IssuedAsAuditKnowsIt)
     @queue.hears(group="accounting")
@@ -598,8 +598,8 @@ def test_the_trace_crosses_the_broker():
     tracer = TracerProvider().get_tracer("test")
     seen: list[int] = []
 
-    def tracing(_: list[str]) -> list[UseFramework]:
-        bus = UseFramework("billing", log_after_execution=False)
+    def tracing(_: list[str]) -> list[BoundedContext]:
+        bus = BoundedContext("billing", log_after_execution=False)
 
         @bus.feature(CommandIssueInvoice)
         @queue.consumes(ISSUE_CHANNEL, producers=(SALES,))
@@ -780,8 +780,8 @@ class Throttled(exceptions.ClientError):
     retry_after = timedelta(milliseconds=200)
 
 
-def throttled_bus() -> UseFramework:
-    bus = UseFramework("throttled-billing", log_after_execution=False)
+def throttled_bus() -> BoundedContext:
+    bus = BoundedContext("throttled-billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     class IssueInvoice(Feature):

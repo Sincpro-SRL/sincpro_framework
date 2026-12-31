@@ -30,7 +30,7 @@ class Invoice(Entity):
 DEPENDENCIES = """
 from typing import TypedDict
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 
 from {name}.services.hooks import billing_hooks
@@ -54,14 +54,14 @@ class BillingContext(TypedDict, total=False):
     user_id: str
 
 {repository_at_the_top}
-def register_dependencies(framework: UseFramework[DependencyContextType]) -> None:
+def register_dependencies(framework: BoundedContext[DependencyContextType]) -> None:
     framework.add_dependency("numbering", Numbering())
     billing_hooks.inject(framework)
     framework.add_dependency("repository", {repository})
 """
 
 FRAMEWORK = """
-from sincpro_framework import Feature as _Feature, UseFramework
+from sincpro_framework import Feature as _Feature, BoundedContext
 from sincpro_framework.ddd import Hook as _Hook
 
 from .dependencies import BillingContext, DependencyContextType, register_dependencies
@@ -75,8 +75,8 @@ class Hook(_Hook[BillingContext], DependencyContextType):
     pass
 
 
-def config_framework(name: str) -> UseFramework[DependencyContextType]:
-    instance = UseFramework[DependencyContextType](name, log_after_execution=False)
+def config_framework(name: str) -> BoundedContext[DependencyContextType]:
+    instance = BoundedContext[DependencyContextType](name, log_after_execution=False)
     register_dependencies(instance)
     return instance
 """

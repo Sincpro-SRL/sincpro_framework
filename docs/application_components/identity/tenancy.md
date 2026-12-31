@@ -84,7 +84,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
@@ -130,7 +130,7 @@ tenancy = Tenancy(
     memberships=InMemoryMemberships({"ana": ["acme", "globex"], "bob": ["acme"]}),
     catalog=InMemoryTenantCatalog.of("acme", "globex"),
 )
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 billing.add_dependency("repository", MemoryRepository())
 tenancy.on(billing)
 
@@ -301,10 +301,10 @@ A bus proves it never answers one tenant what another holds by inheriting
 
 ```text
 class TestBillingIsolation(TenantIsolationContract):
-    def make_bus(self) -> UseFramework:
+    def make_bus(self) -> BoundedContext:
         return build_billing(MemoryRepository())          # new for each test
 
-    def seed(self, bus: UseFramework, tenant: str) -> list[str]:
+    def seed(self, bus: BoundedContext, tenant: str) -> list[str]:
         issued = bus(CommandIssueInvoice(total=100), ResponseInvoice)
         return [issued.id, issued.number]                 # the text that names each record
 ```

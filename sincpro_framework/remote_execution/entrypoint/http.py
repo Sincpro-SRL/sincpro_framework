@@ -41,10 +41,10 @@ except ImportError as error:  # pragma: no cover - depends on the installed extr
     raise ImportError(RPC_MISSING) from error
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
-def open_host_routes(contexts: "Sequence[UseFramework]") -> list[Route]:
+def open_host_routes(contexts: "Sequence[BoundedContext]") -> list[Route]:
     """The route that hosts `contexts` for calling services, keyed by their names — they run in
     this process, whatever the context map says.
 

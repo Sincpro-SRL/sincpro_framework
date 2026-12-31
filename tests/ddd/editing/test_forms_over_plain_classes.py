@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -94,7 +94,7 @@ def store() -> MemoryRepository:
 
 @pytest.fixture
 def desk(store: MemoryRepository):
-    desk = UseFramework("plain", log_after_execution=False)
+    desk = BoundedContext("plain", log_after_execution=False)
     desk.add_dependency("repository", store)
     desk.store_context_in(InMemoryContexts())
 

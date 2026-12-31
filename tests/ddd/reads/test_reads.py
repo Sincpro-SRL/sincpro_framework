@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.common.failures import refined_failure_kind
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -88,8 +88,8 @@ class QueryListAccounts(Search[Account, ResponseListAccounts]):
     pass
 
 
-def bus_with(*accounts: Account) -> UseFramework:
-    bus = UseFramework("reads", log_after_execution=False)
+def bus_with(*accounts: Account) -> BoundedContext:
+    bus = BoundedContext("reads", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository().add(*accounts))
 
     @bus.feature(
@@ -167,7 +167,7 @@ def test_a_search_answers_the_criteria_in_the_declared_order():
 
 
 def test_a_read_is_extended_by_overriding_it_and_calling_super():
-    bus = UseFramework("reads-extended", log_after_execution=False)
+    bus = BoundedContext("reads-extended", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository().add(CAJA))
     seen: list[str] = []
 
@@ -185,7 +185,7 @@ def test_a_read_is_extended_by_overriding_it_and_calling_super():
 
 
 def test_a_repository_named_otherwise_is_handed_in_by_overriding_reads_from():
-    bus = UseFramework("reads-named", log_after_execution=False)
+    bus = BoundedContext("reads-named", log_after_execution=False)
     bus.add_dependency("ledger", MemoryRepository().add(CAJA))
 
     @bus.feature(QueryGetAccount)
@@ -199,7 +199,7 @@ def test_a_repository_named_otherwise_is_handed_in_by_overriding_reads_from():
 
 
 def test_without_a_repository_the_feature_says_which_dependency_it_needs():
-    bus = UseFramework("reads-without", log_after_execution=False)
+    bus = BoundedContext("reads-without", log_after_execution=False)
 
     @bus.feature(QueryGetAccount)
     class AccountReads(EntityReads[Account]):
@@ -322,8 +322,8 @@ BANK = Ledger(code="1.2", name="Banco", city="Santa Cruz")
 CLOSED = Ledger(code="1.3", name="Caja vieja", city="Sucre", active=False)
 
 
-def ledgers(*records: Ledger) -> UseFramework:
-    bus = UseFramework("ledgers", log_after_execution=False)
+def ledgers(*records: Ledger) -> BoundedContext:
+    bus = BoundedContext("ledgers", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository().add(*records))
 
     @bus.feature([QueryGetLedger, QueryGetManyLedgers, QueryFindLedgers, QueryListLedgers])
@@ -568,7 +568,7 @@ def test_a_literal_fills_text_inside_a_list_too():
                 selection=Condition(field="code", operator=Operator.IN, value=[TEXT, "0"])
             )
 
-    bus = UseFramework("coded", log_after_execution=False)
+    bus = BoundedContext("coded", log_after_execution=False)
     bus.add_dependency(
         "repository",
         MemoryRepository().add(Coded(code="7"), Coded(code="0"), Coded(code="9")),

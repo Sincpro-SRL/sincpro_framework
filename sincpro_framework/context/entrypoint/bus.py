@@ -26,7 +26,7 @@ from sincpro_framework.context.infrastructure.closed_scopes import CLOSED_SCOPES
 from sincpro_framework.sincpro_logger import writes_debug
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
 class FrameworkContext:
@@ -35,7 +35,7 @@ class FrameworkContext:
 
     def __init__(
         self,
-        framework_instance: "UseFramework",
+        framework_instance: "BoundedContext",
         context: Mapping[Any, Any] | None = None,
         global_scope: bool = False,
         kind: EntrypointKind | None = None,
@@ -59,7 +59,7 @@ class FrameworkContext:
         self._published_before: Mapping[Any, Any] | None = None
         self._published_keys: list[Any] = []
 
-    def __enter__(self) -> "UseFramework":
+    def __enter__(self) -> "BoundedContext":
         """Open the block's context and answer the bus to call inside it.
 
         Context: a `with` block is the one place a caller says what its executions run with;

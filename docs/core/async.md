@@ -39,7 +39,7 @@ begins with nothing of who started it.
 - **The doors are asynchronous.** REST, JSON-RPC, MCP, a queue and `get_async_bus()` hand each call to the
   threads of the bus, and the loop goes on.
 - **A slow context waits on its own.** The process has forty threads for all of them, or a bus has some of
-  its own: `UseFramework("reports", async_threads=8)`.
+  its own: `BoundedContext("reports", async_threads=8)`.
 - **A thread is handed who asked.** `ContextExecutor`, `ContextThread` and `in_context` give each task the
   context of who submitted it, the same on every build of Python.
 - **Stopping is a question, not an order.** A thread cannot be stopped from outside. When the caller goes
@@ -67,9 +67,9 @@ sequenceDiagram
 import asyncio
 import threading
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 
-billing = UseFramework("billing-threads", log_after_execution=False)
+billing = BoundedContext("billing-threads", log_after_execution=False)
 
 
 class CommandIssue(DataTransferObject):
@@ -104,7 +104,7 @@ assert all(one.thread.startswith("sincpro-async") for one in issued)
 ### Threads of its own for one context
 
 ```python
-sandbox = UseFramework("sandbox-threads", log_after_execution=False, async_threads=2)
+sandbox = BoundedContext("sandbox-threads", log_after_execution=False, async_threads=2)
 
 
 @sandbox.feature(CommandIssue)
@@ -139,7 +139,7 @@ class ResponseCatalog(DataTransferObject):
     read_for: list[str]
 
 
-catalog = UseFramework("catalog-threads", log_after_execution=False)
+catalog = BoundedContext("catalog-threads", log_after_execution=False)
 
 
 @catalog.feature(CommandReadPage)
@@ -212,7 +212,7 @@ assert stopped_at and stopped_at[0] < 500
 | Name | What it does |
 |---|---|
 | `await bus.get_async_bus()(dto, Response)` | Runs it on the threads of the bus. Ask for it once and share it |
-| `UseFramework("reports", async_threads=8)` | Threads of its own for this bus |
+| `BoundedContext("reports", async_threads=8)` | Threads of its own for this bounded context |
 | `SINCPRO_FRAMEWORK_ASYNC_THREADS` | How many the process has for the rest: 40 |
 | `self.context.cancelled` | Whether whoever asked stopped waiting |
 

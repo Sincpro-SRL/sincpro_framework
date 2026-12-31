@@ -16,8 +16,8 @@ from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.payload import Payload
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.plugins.auth import Credentials
-    from sincpro_framework.use_bus import UseFramework
 
 
 def _answer_type(answer: Any, context: str) -> str:
@@ -30,7 +30,7 @@ def _answer_type(answer: Any, context: str) -> str:
 
 
 def execute_hosted(
-    contexts: "Mapping[str, UseFramework]",
+    contexts: "Mapping[str, BoundedContext]",
     context_name: str,
     body: bytes,
     carrier: Mapping[str, str],

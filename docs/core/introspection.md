@@ -69,7 +69,7 @@ An issue is read by the framework's own operation, and moved by a command of the
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityID, EntityReads, Get, ResponseRecord
 from sincpro_framework.introspection import (
@@ -111,7 +111,7 @@ class ResponseMoved(DataTransferObject):
     moved: bool
 
 
-tickets = UseFramework("tickets", log_after_execution=False)
+tickets = BoundedContext("tickets", log_after_execution=False)
 tickets.add_dependency("repository", MemoryRepository())
 tickets.feature(QueryGetIssue)(EntityReads[Issue])
 

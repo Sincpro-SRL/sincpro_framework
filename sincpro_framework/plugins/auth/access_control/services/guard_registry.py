@@ -36,7 +36,7 @@ from sincpro_framework.plugins.auth.common.infrastructure.security_context impor
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 _wirings: "WeakKeyDictionary[Any, GuardRegistry]" = WeakKeyDictionary()
 """The wiring of each `AccessControl` of the process — what a replacement finds the guard of the
@@ -65,18 +65,18 @@ class GuardRegistry:
     def __init__(self, access: Access) -> None:
         """Nothing guarded yet: no bus, no generation, no `Hooks`."""
         self.access = access
-        self.buses: WeakSet["UseFramework"] = WeakSet()
+        self.buses: WeakSet["BoundedContext"] = WeakSet()
         """Every bus guarded — those given to `on` and the generations made of them."""
-        self.guards: "WeakKeyDictionary[UseFramework, BusGuard]" = WeakKeyDictionary()
+        self.guards: "WeakKeyDictionary[BoundedContext, BusGuard]" = WeakKeyDictionary()
         """The guard put on each bus — what `on(bus, replaces=this)` replaces."""
-        self.roots: list["UseFramework"] = []
+        self.roots: list["BoundedContext"] = []
         self.hooks: list[Hooks] = []
         self.hook_guard: HookGuard = HookGuard(access)
         self._warned_names: set[str] = set()
         """The provider names a clash was already warned about."""
         _wirings[access] = self
 
-    def attach(self, bus: "UseFramework") -> None:
+    def attach(self, bus: "BoundedContext") -> None:
         """What `guard(bus)` wires, and what every generation `fresh()` makes of the bus wires
         again against itself: the guard, and the `AccessControl` as the handlers' `auth` — and,
         once per name, a warning when another `AccessControl` of the process gives a provider of
@@ -96,7 +96,7 @@ class GuardRegistry:
         self.buses.add(bus)
         guarded_buses[bus] = self.access
 
-    def replace(self, replaced: Access, bus: "UseFramework") -> None:
+    def replace(self, replaced: Access, bus: "BoundedContext") -> None:
         """What `guard(bus, replaced)` wires, and every generation `fresh()` makes of the bus
         wires again: this guard in the place of the one guarding the bus, and this
         `AccessControl` as the handlers' `auth`.
@@ -133,7 +133,7 @@ class GuardRegistry:
         guarding.buses.discard(bus)
         guarded_buses[bus] = self.access
 
-    def guard(self, target: "UseFramework | Hooks", replaced: Access | None = None) -> None:
+    def guard(self, target: "BoundedContext | Hooks", replaced: Access | None = None) -> None:
         """Guard every use case of a bus — the bus not built yet — and inject the
         `AccessControl` in its handlers as `auth`; or every hook of a collection, and of every
         copy made of it.
@@ -177,7 +177,7 @@ class GuardRegistry:
         self.roots.append(target)
 
     def find_refusal(
-        self, bus: "UseFramework", command: type, identity: Identity | None, dto: Any
+        self, bus: "BoundedContext", command: type, identity: Identity | None, dto: Any
     ) -> exceptions.AuthError | None:
         """Why `identity` — the one in play when none is given — may not run `command` on
         `bus`, without running it: the very decision the bus's guard takes. `None` when it may.

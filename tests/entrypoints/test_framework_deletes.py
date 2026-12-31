@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import ArchivableMixin, Archive, Delete, Entity, EntityEdits
 from sincpro_framework.entrypoints import rest
@@ -29,8 +29,8 @@ class CommandTrashIssue(Archive[Issue]):
     pass
 
 
-def tracker() -> tuple[UseFramework, MemoryRepository, Issue]:
-    bus = UseFramework("tracker", log_after_execution=False)
+def tracker() -> tuple[BoundedContext, MemoryRepository, Issue]:
+    bus = BoundedContext("tracker", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
     stored = Issue(title="Printer jammed")
@@ -49,7 +49,7 @@ def tracker() -> tuple[UseFramework, MemoryRepository, Issue]:
     return bus, repository, stored
 
 
-def _client(bus: UseFramework):
+def _client(bus: BoundedContext):
     """FastAPI's test client over the gateway, or the test skipped where the extra is not
     installed."""
     pytest.importorskip("fastapi")

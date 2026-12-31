@@ -13,7 +13,7 @@ from typing import Any
 import fakeredis
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import StoreSection, store_context_in, use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.entrypoint.resolution import current_store, process_store
@@ -66,7 +66,7 @@ def test_a_bounded_context_s_store_wins_over_the_process_s_section():
     """`billing` named a store of its own: its cache is there, not on the process's cache —
     unless it names a cache of its own."""
     store_context_in(InMemoryKeyValue(), cache=InMemoryKeyValue())
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
     own = KeyValueContexts(InMemoryKeyValue())
     billing.store_context_in(own)
 
@@ -82,14 +82,14 @@ def test_a_bounded_context_s_store_wins_over_the_process_s_section():
 def test_a_bounded_context_with_no_store_uses_the_process_s_sections():
     cache = InMemoryKeyValue()
     contexts = store_context_in(InMemoryKeyValue(), cache=cache)
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
 
     assert sales.store(StoreSection.CACHE).key_value_store() is cache
     assert sales.store(StoreSection.DRAFTS) is contexts
 
 
 def test_inside_an_execution_the_bus_s_section_is_the_context_s():
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     drafts = InMemoryKeyValue()
     sales.store_context_in(InMemoryKeyValue(), drafts=drafts)
 
@@ -118,7 +118,7 @@ def test_the_bus_s_cache_writes_on_the_cache_s_store():
     server = fakeredis.FakeServer()
     one = RedisKeyValue(fakeredis.FakeRedis(server=server), prefix="one:")
     cache = RedisKeyValue(fakeredis.FakeRedis(server=server), prefix="cache:")
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.store_context_in(one, cache=cache)
 
     @sales.cache.ttl(timedelta(minutes=5))
@@ -137,7 +137,7 @@ def test_the_bus_s_cache_writes_on_the_cache_s_store():
 def test_notices_are_saved_on_their_section_and_woken_by_the_channel_named():
     one, notices = InMemoryKeyValue(), InMemoryKeyValue()
     channel = InMemoryNoticeChannel()
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.store_context_in(one, notice_channel=channel, notices=notices)
 
     with sales.context({}):
@@ -152,7 +152,7 @@ def test_notices_are_saved_on_their_section_and_woken_by_the_channel_named():
 
 def test_an_interaction_is_saved_on_the_interactions_store():
     one, interactions = InMemoryKeyValue(), InMemoryKeyValue()
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.store_context_in(one, interactions=interactions)
 
     class Basket(DataTransferObject):

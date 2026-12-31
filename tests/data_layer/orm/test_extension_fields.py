@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Numeric, Table, Text, text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import Consolidated, TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -305,7 +305,7 @@ def forms(world: World):
     class CommandEditMove(Edit[Move, ResponseEditMove]):
         pass
 
-    bus = UseFramework("accounting", log_after_execution=False)
+    bus = BoundedContext("accounting", log_after_execution=False)
     bus.add_dependency("repository", world.store)
     bus.store_context_in(InMemoryContexts())
 

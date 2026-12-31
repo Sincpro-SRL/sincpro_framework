@@ -20,6 +20,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.adapters.grpc import naming, proto
 from sincpro_framework.entrypoints.adapters.grpc.naming import GrpcWire
 from sincpro_framework.entrypoints.adapters.grpc.proto import (
@@ -33,7 +34,6 @@ from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Bus
 from sincpro_framework.entrypoints.services.scalar_execution import ScalarExecution
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.use_bus import UseFramework
 
 if TYPE_CHECKING:
     from google.protobuf.struct_pb2 import Struct
@@ -47,7 +47,7 @@ NOTHING_PUBLISHED = (
 
 def bus_call[R](
     context: Any,
-    bus: UseFramework,
+    bus: BoundedContext,
     dto: DataTransferObject | Callable[[], DataTransferObject],
     to_response: Callable[[Any], R] | None = None,
     domain: str | None = None,
@@ -116,7 +116,7 @@ class _DrainsFirst:
 
 
 class GrpcGateway(Gateway):
-    """gRPC facade over one or more UseFramework instances.
+    """gRPC facade over one or more bounded contexts.
 
     Every method is unary and takes/returns `google.protobuf.Struct` — the DTO fields, by name.
     `exposure` is `Exposure.DECLARED` by default: only the use cases bound for gRPC; `port` a
@@ -162,12 +162,12 @@ class GrpcGateway(Gateway):
             )
         return alias
 
-    def alias_for(self, framework_instance: UseFramework) -> str:
+    def alias_for(self, framework_instance: BoundedContext) -> str:
         """The bus's name fit for a package — `sincpro-billing` is published as
         `sincpro_billing`."""
         return naming.alias_of(framework_instance.name)
 
-    def added(self, alias: str, framework_instance: UseFramework) -> None:
+    def added(self, alias: str, framework_instance: BoundedContext) -> None:
         """Warn when the bus added is hosted elsewhere by the context map.
 
         Context: such a bus executes every call at its host, so publishing it here adds a hop;

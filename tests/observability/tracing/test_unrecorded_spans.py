@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.observability import field_path, traces
 from sincpro_framework.observability.registry import observability_registry
 
@@ -64,7 +64,7 @@ class DroppedOnce(Sampler):
 def warehouse():
     """A bus whose Feature notes the span in play and logs one line."""
     seen: list[Any] = []
-    warehouse = UseFramework("warehouse-unrecorded", log_after_execution=False)
+    warehouse = BoundedContext("warehouse-unrecorded", log_after_execution=False)
 
     @warehouse.feature(CommandReserve)
     @traces.attributes(field_path(CommandReserve).sku, namespace="stock")

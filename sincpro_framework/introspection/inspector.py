@@ -1,4 +1,4 @@
-"""Read a built UseFramework instance's registries and describe them.
+"""Read a built bounded context's registries and describe them.
 
 Single place that knows the bus's internal shape (feature_bus.feature_registry,
 app_service_bus.app_service_registry, dto_registry) and how to describe a
@@ -13,6 +13,7 @@ import inspect
 from collections.abc import Mapping
 from typing import Any, get_args, get_origin, get_type_hints
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.bus import FrameworkBus
 from sincpro_framework.bus_pipeline.interceptors.interceptor import InterceptorCall
 from sincpro_framework.common.naming import qualified_name
@@ -24,7 +25,6 @@ from sincpro_framework.sincpro_abstractions import (
     DataTransferObject,
     Feature,
 )
-from sincpro_framework.use_bus import UseFramework
 
 NOT_BUILT = "Framework must be built before introspection"
 
@@ -83,7 +83,7 @@ class DtoMetadata(DataTransferObject):
     description: str | None
 
 
-def built_bus(framework_instance: UseFramework) -> FrameworkBus:
+def built_bus(framework_instance: BoundedContext) -> FrameworkBus:
     """The generation answering now — brought up to date first, when something was registered
     after it was built.
 
@@ -220,7 +220,7 @@ def _describe_all(
 
 
 def _registered(
-    framework_instance: UseFramework, classes: Mapping[type, type]
+    framework_instance: BoundedContext, classes: Mapping[type, type]
 ) -> dict[DtoName, FeatureOrAppServiceMetadata]:
     """A reference's handlers described from what was registered — never built."""
     replacements = {
@@ -229,7 +229,9 @@ def _registered(
     return _describe_all(classes, {}, replacements)
 
 
-def features(framework_instance: UseFramework) -> dict[DtoName, FeatureOrAppServiceMetadata]:
+def features(
+    framework_instance: BoundedContext,
+) -> dict[DtoName, FeatureOrAppServiceMetadata]:
     """Feature registry keyed by DTO name, described.
 
         features(billing)
@@ -251,7 +253,7 @@ def features(framework_instance: UseFramework) -> dict[DtoName, FeatureOrAppServ
 
 
 def app_services(
-    framework_instance: UseFramework,
+    framework_instance: BoundedContext,
 ) -> dict[DtoName, FeatureOrAppServiceMetadata]:
     """ApplicationService registry keyed by DTO name, described.
 
@@ -273,7 +275,7 @@ def app_services(
     )
 
 
-def dtos(framework_instance: UseFramework) -> dict[DtoName, DtoMetadata]:
+def dtos(framework_instance: BoundedContext) -> dict[DtoName, DtoMetadata]:
     """DTO classes keyed by name, feature and application service DTOs both included."""
     return {
         name: DtoMetadata(name=name, type=dto_type, description=_own_docstring(dto_type))
@@ -281,7 +283,9 @@ def dtos(framework_instance: UseFramework) -> dict[DtoName, DtoMetadata]:
     }
 
 
-def describe(framework_instance: UseFramework, command: type) -> FeatureOrAppServiceMetadata:
+def describe(
+    framework_instance: BoundedContext, command: type
+) -> FeatureOrAppServiceMetadata:
     """What answers `command` on this bus: the handler that runs, what it replaced, and the
     interceptors around it.
 

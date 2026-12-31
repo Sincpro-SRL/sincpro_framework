@@ -40,8 +40,8 @@ from sincpro_framework.sincpro_abstractions import ApplicationService, DataTrans
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.interactions.domain.events import InteractionEvent
-    from sincpro_framework.use_bus import UseFramework
 
 _running: ContextVar[Call | None] = ContextVar("sincpro_interaction_call", default=None)
 
@@ -140,7 +140,7 @@ class Interaction(ApplicationService, Generic[StateT]):
                 setattr(cls, step.member.title(), step.dto)
 
     @classmethod
-    def _entries(cls, bus: "UseFramework | None" = None) -> InteractionEntries:
+    def _entries(cls, bus: "BoundedContext | None" = None) -> InteractionEntries:
         """The interactions of this class for the owner in play — on the store `bus` saves its
         interactions on and told on its notices, else the context in play's. Named by the
         bounded context too, so `sales.Checkout` and `billing.Checkout` never share an entry.
@@ -287,7 +287,7 @@ class Interaction(ApplicationService, Generic[StateT]):
 
     @classmethod
     def signal(
-        cls, bus: "UseFramework", dto: InteractionCommand, return_type: type | None = None
+        cls, bus: "BoundedContext", dto: InteractionCommand, return_type: type | None = None
     ) -> Any:
         """Run one of the class's writes on the interaction `dto.id` names, from anywhere: an event
         subscriber, a webhook, a cron — no client, often no owner in play.
@@ -308,7 +308,7 @@ class Interaction(ApplicationService, Generic[StateT]):
     @classmethod
     def sweep(
         cls,
-        bus: "UseFramework",
+        bus: "BoundedContext",
         now: datetime | None = None,
         scope: Sweep = Sweep.EVERY_OWNER,
     ) -> list[str]:

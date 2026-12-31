@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import UseFramework, problem_of
+from sincpro_framework import BoundedContext, problem_of
 from sincpro_framework.context import ContextKey
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -240,7 +240,7 @@ class QueryPreviewSale(PreviewEntity[Sale, ResponsePreviewSale]):
 
 
 def test_a_preview_answers_the_warnings_of_the_checks_its_change_reached():
-    bus = UseFramework("sales-checks", log_after_execution=False)
+    bus = BoundedContext("sales-checks", log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
 
     @bus.feature(QueryPreviewSale)
@@ -364,7 +364,7 @@ def test_a_subclass_overrides_how_a_rule_is_checked_and_keeps_what_it_watches():
 
 
 def test_a_call_that_skips_the_checks_saves_what_breaks_them_and_says_why_once():
-    bus = UseFramework("sales-import", log_after_execution=False)
+    bus = BoundedContext("sales-import", log_after_execution=False)
     repository = MemoryRepository()
 
     with capture_logs() as logs, bus.context(
@@ -383,7 +383,7 @@ def test_a_call_that_skips_the_checks_saves_what_breaks_them_and_says_why_once()
 
 
 def test_skipping_the_checks_still_computes():
-    bus = UseFramework("sales-import-totals", log_after_execution=False)
+    bus = BoundedContext("sales-import-totals", log_after_execution=False)
     sale = Sale(state=SaleState.CONFIRMED, lines=[SaleLine("desk", 2, Decimal("10"))])
 
     with bus.context({ContextKey.SKIP_CHECKS: "migration"}):
@@ -406,7 +406,7 @@ class CommandEditSale(Edit[Sale, ResponseEditSale]):
 
 
 def test_a_draft_is_warned_and_saved_and_its_save_is_refused_until_the_rule_holds():
-    bus = UseFramework("sales-edits", log_after_execution=False)
+    bus = BoundedContext("sales-edits", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
     bus.store_context_in(InMemoryContexts())

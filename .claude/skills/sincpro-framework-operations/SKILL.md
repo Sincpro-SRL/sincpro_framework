@@ -81,7 +81,7 @@ Authoring; `entrypoint/` the `Migrations` facade, command_line) needs no databas
 Memcached store behind `KeyValueRuns` (`RedisKeyValue` / `MemcachedKeyValue` from
 `sincpro_framework.data_layer.store`, extras `[redis]` / `[memcached]`).
 
-**In a consumer service** (one `UseFramework` bus per bounded context, created in
+**In a consumer service** (each bounded context is one `BoundedContext`, created in
 `infrastructure/framework.py` before `services/` is imported):
 
 ```
@@ -159,13 +159,13 @@ make migrate → python -m myapp.entrypoints.migrations upgrade
 ```python
 from datetime import timedelta
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.entrypoints.adapters.cron import Cron as _Cron, Crons, Missed, Overlap, Tick
 
 
 class CronDependencyContextType:                 # infrastructure/dependencies.py
-    cybersource: UseFramework
-    siat_soap_sdk: UseFramework
+    cybersource: BoundedContext
+    siat_soap_sdk: BoundedContext
 
 
 class Cron(_Cron, CronDependencyContextType):    # infrastructure/framework.py

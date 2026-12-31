@@ -20,7 +20,7 @@ from weakref import WeakKeyDictionary
 from sincpro_framework.plugins.auth.common.domain.identity import Identity
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
 class TenantSelection(Protocol):
@@ -33,11 +33,11 @@ class TenantSelection(Protocol):
         ...
 
 
-tenant_selections: "WeakKeyDictionary[UseFramework, TenantSelection]" = WeakKeyDictionary()
+tenant_selections: "WeakKeyDictionary[BoundedContext, TenantSelection]" = WeakKeyDictionary()
 """What selects the tenant on each bus of the process — weak: a bus that goes away takes its entry
 with it."""
 
 
-def select_tenants(bus: "UseFramework", selection: TenantSelection) -> None:
+def select_tenants(bus: "BoundedContext", selection: TenantSelection) -> None:
     """`selection` decides the tenant of every call the guard of `bus` lets in."""
     tenant_selections[bus] = selection

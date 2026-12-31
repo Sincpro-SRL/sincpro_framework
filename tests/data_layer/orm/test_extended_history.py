@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Table, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import Repository, map_aggregates, map_events
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
     entity_table,
@@ -134,7 +134,7 @@ def test_extending_tells_nothing_by_itself(store):
 
 def test_the_history_is_one_whatever_class_the_order_was_read_as(store):
     """The order is confirmed, given to the delivery module, and confirmed again."""
-    sales = UseFramework("sales", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.add_dependency("repository", store)
     sales.feature(QueryOrderEvents)(EntityReads[Order])
     sales.feature(QueryDeliveryEvents)(EntityReads[OrderDelivery])

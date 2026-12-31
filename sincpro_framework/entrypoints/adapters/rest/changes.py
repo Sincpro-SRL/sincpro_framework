@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
 
 from sincpro_framework.aio.async_threads import on_async_thread
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.data_layer.store import ChangeNotice
 from sincpro_framework.entrypoints.adapters.rest.calling import (
     acting_credentials,
@@ -25,11 +26,10 @@ from sincpro_framework.entrypoints.adapters.rest.calling import (
 )
 from sincpro_framework.entrypoints.adapters.rest.problems import BUSES_STATE, problem_response
 from sincpro_framework.entrypoints.infrastructure import changes
-from sincpro_framework.use_bus import UseFramework
 
 
 def _described(
-    noticed: Sequence[tuple[str, UseFramework, type]],
+    noticed: Sequence[tuple[str, BoundedContext, type]],
     operation_ids: Mapping[type, str],
     topics_max: int | None,
 ) -> dict[str, Any]:
@@ -63,7 +63,7 @@ def _described(
 
 def changes_route(
     path: str,
-    noticed: Sequence[tuple[str, UseFramework, type]],
+    noticed: Sequence[tuple[str, BoundedContext, type]],
     operation_ids: Mapping[type, str],
     lasting: timedelta,
     topics_max: int | None = None,
@@ -83,7 +83,7 @@ def changes_route(
         topics = changes.topics_of(request.query_params.getlist("topic"), topics_max)
         credentials = await acting_credentials(request)
         context = await request_context(request)
-        opened: list[tuple[str, UseFramework]] = []
+        opened: list[tuple[str, BoundedContext]] = []
         for topic in topics:
             bus, dto, payload = changes.read_of(noticed, topic)
             setattr(request.state, BUSES_STATE, [bus])

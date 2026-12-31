@@ -1,4 +1,4 @@
-"""`BusOutcomesMixin`: what a `UseFramework` mixes in to hear how its use cases ended — a function,
+"""`BusOutcomesMixin`: what a `BoundedContext` mixes in to hear how its use cases ended — a function,
 or a `Publisher` that hands each outcome on."""
 
 from collections.abc import Callable, Iterable
@@ -9,7 +9,7 @@ from sincpro_framework.bus_pipeline.outcomes.outcomes import Outcomes
 
 
 class BusOutcomesMixin:
-    """What a `UseFramework` adds to hear how its use cases ended."""
+    """What a `BoundedContext` adds to hear how its use cases ended."""
 
     _registrations: list[Callable[[Any], Any]]
 

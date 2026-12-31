@@ -8,7 +8,7 @@ import json
 import pytest
 from sqlalchemy import event
 
-from sincpro_framework import UseFramework, problem_of
+from sincpro_framework import BoundedContext, problem_of
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -648,7 +648,7 @@ def statements(store: Store):
 
 
 def test_a_preview_inside_a_unit_of_work_reads_what_one_outside_reads(
-    store: Store, desk: UseFramework, statements
+    store: Store, desk: BoundedContext, statements
 ):
     """Inside a block touching a relation reads it: a preview touched the customer, its orders,
     theirs, and went on."""
@@ -663,7 +663,7 @@ def test_a_preview_inside_a_unit_of_work_reads_what_one_outside_reads(
 
 
 def test_drafts_are_listed_in_as_many_statements_as_one(
-    store: Store, desk: UseFramework, statements
+    store: Store, desk: BoundedContext, statements
 ):
     numbers = [f"many{number}" for number in range(12)]
     store.save([Order(id=one, number=one, customer_id="ana") for one in numbers])

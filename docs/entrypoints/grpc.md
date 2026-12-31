@@ -133,7 +133,7 @@ sequenceDiagram
     participant T as POS terminal (Go stub)
     participant S as grpcio server
     participant W as gRPC wire
-    participant Bus as UseFramework (bus)
+    participant Bus as BoundedContext
     participant F as Feature
 
     T->>S: /payments.v1.PaymentsService/ChargeCard (Struct, metadata, deadline)
@@ -183,11 +183,11 @@ from grpc_health.v1 import health_pb2, health_pb2_grpc
 from grpc_reflection.v1alpha import reflection_pb2, reflection_pb2_grpc
 from grpc_status import rpc_status
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, entrypoints
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext, entrypoints
 from sincpro_framework.ddd import DomainError
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
 
-payments = UseFramework("payments", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
 CHARGED = {"T-1": 0}
 
 

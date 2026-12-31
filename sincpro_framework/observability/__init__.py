@@ -2,7 +2,7 @@
 
             from sincpro_framework.observability import traces
 
-``Observability`` is what a ``UseFramework`` already owns: spans per DTO, errors to
+``Observability`` is what a ``BoundedContext`` already owns: spans per DTO, errors to
 GlitchTip, trace ids on its logs. ``process`` is for a service that also has to
 instrument the transport around its buses — HTTP, httpx, the server's loggers —
 without borrowing a bus's identity. ``traces`` is for a use case: what it puts on the

@@ -21,7 +21,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.orm import TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -178,8 +178,8 @@ def store(engine_url: str) -> Repository:
 
 
 @pytest.fixture
-def bus(store: Repository) -> UseFramework:
-    framework = UseFramework("imports-sql", log_after_execution=False)
+def bus(store: Repository) -> BoundedContext:
+    framework = BoundedContext("imports-sql", log_after_execution=False)
     framework.add_dependency("repository", store)
 
     @framework.feature(
@@ -260,7 +260,7 @@ def test_a_failure_in_a_later_batch_undoes_the_batches_written_before_it(bus, st
 
 
 def test_external_keys_a_repository_does_not_store_are_refused_saying_what_to_map(store):
-    framework = UseFramework("imports-sql-unmapped", log_after_execution=False)
+    framework = BoundedContext("imports-sql-unmapped", log_after_execution=False)
     framework.add_dependency("repository", store)
 
     @framework.feature(CommandImportPartners)

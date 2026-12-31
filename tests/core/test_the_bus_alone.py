@@ -16,7 +16,7 @@ import sys
 
 sys.modules["sqlalchemy"] = None
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 
 
 class CommandGreet(DataTransferObject):
@@ -31,7 +31,7 @@ class ResponseGreeting(DataTransferObject):
     text: str
 
 
-bus = UseFramework("greetings")
+bus = BoundedContext("greetings")
 bus.add_dependency("greeting", "hello")
 
 

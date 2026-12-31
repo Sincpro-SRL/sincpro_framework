@@ -23,11 +23,11 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from tests.core.public_names import exported_names
 
 ROOT = Path(__file__).resolve().parents[2]
-A_BUS = UseFramework("examples", log_after_execution=False)
+A_BUS = BoundedContext("examples", log_after_execution=False)
 CALL = re.compile(r"(?<![\w.])(?:bus\.([a-z_]\w*)|([A-Za-z_]\w*))\(")
 MEMBER = re.compile(r"`\.([a-z_]\w*)[^`]*`")
 ONE_NAME = re.compile(r"`([A-Z]\w+)`")

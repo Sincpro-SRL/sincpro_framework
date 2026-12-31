@@ -79,7 +79,7 @@ its dependencies:
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     ActiveRecordMixin,
@@ -95,7 +95,7 @@ class DuesModel(ActiveRecordMixin):
 
 
 repository = MemoryRepository()
-dues = UseFramework("dues", log_after_execution=False)
+dues = BoundedContext("dues", log_after_execution=False)
 dues.add_dependency("repository", repository)
 dues.configure_active_record_model(DuesModel, repository)
 ```

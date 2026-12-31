@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import context_propagation, store_context_in, use_context
 from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.context.domain.level import EntrypointKind
@@ -75,8 +75,8 @@ def asked_at_once(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
-def _bus(name: str, read: list[Any]) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def _bus(name: str, read: list[Any]) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandRead)
     class Read(Feature):
@@ -186,7 +186,7 @@ def test_a_context_handed_on_while_the_store_is_down_arrives_by_its_headers():
     store = KeyValueContexts(flaky)
     sent: list[dict[str, str]] = []
     read: list[Any] = []
-    orders = UseFramework("outage-orders", log_after_execution=False)
+    orders = BoundedContext("outage-orders", log_after_execution=False)
     orders.store_context_in(store)
 
     @orders.feature(CommandWrite)
@@ -195,7 +195,7 @@ def test_a_context_handed_on_while_the_store_is_down_arrives_by_its_headers():
             use_context().set("discount", 10)
             sent.append(context_propagation.inject(use_context()))
 
-    billing = UseFramework("outage-billing", log_after_execution=False)
+    billing = BoundedContext("outage-billing", log_after_execution=False)
     billing.store_context_in(store)
 
     @billing.feature(CommandRead)
@@ -224,7 +224,7 @@ def test_a_context_handed_on_while_the_store_is_down_arrives_by_its_headers():
 
 def test_what_promises_to_persist_still_fails_while_the_store_is_down():
     flaky = FlakyKeyValue()
-    bus = UseFramework("outage-drafts", log_after_execution=False)
+    bus = BoundedContext("outage-drafts", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(flaky))
     flaky.down = True
 

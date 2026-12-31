@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
@@ -171,7 +171,7 @@ class QueryGetLedger(Get[Ledger, ResponseLedger]):
 
 
 def test_get_through_the_bus_brings_the_declared_detail_with_its_relation(ledgers):
-    bus = UseFramework("presented-reads", log_after_execution=False)
+    bus = BoundedContext("presented-reads", log_after_execution=False)
     bus.add_dependency("repository", ledgers)
 
     @bus.feature(QueryGetLedger)
@@ -196,7 +196,7 @@ class QueryGetManyLedgers(GetMany[Ledger, ResponseLedgers]):
 
 
 def test_get_many_through_the_bus_brings_each_record_with_its_relation(ledgers):
-    bus = UseFramework("presented-get-many", log_after_execution=False)
+    bus = BoundedContext("presented-get-many", log_after_execution=False)
     bus.add_dependency("repository", ledgers)
 
     @bus.feature(QueryGetManyLedgers)

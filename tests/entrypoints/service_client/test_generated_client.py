@@ -18,7 +18,13 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import Field, ValidationError
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, problem_of
+from sincpro_framework import (
+    BoundedContext,
+    DataTransferObject,
+    Feature,
+    ReadOnly,
+    problem_of,
+)
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
@@ -124,8 +130,8 @@ class QueryListCustomers(Search[Customer, ResponseCustomers]):
     pass
 
 
-def billing_service() -> UseFramework:
-    billing = UseFramework("billing", log_after_execution=False)
+def billing_service() -> BoundedContext:
+    billing = BoundedContext("billing", log_after_execution=False)
     billing.add_dependency(
         "repository", MemoryRepository().add(Customer(name="Ana"), Customer(name="Luis"))
     )

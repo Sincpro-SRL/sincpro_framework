@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import (
     Exposure,
     McpGateway,
@@ -36,8 +36,8 @@ class ResponseDone(DataTransferObject):
     done: bool = True
 
 
-def billing(name: str, tenancy: Tenancy | None) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def billing(name: str, tenancy: Tenancy | None) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
     if tenancy is not None:
         tenancy.on(bus)
     declared = tenancy or Tenancy()
@@ -70,7 +70,7 @@ EXPECTED = {
 
 
 @pytest.fixture
-def bus() -> UseFramework:
+def bus() -> BoundedContext:
     return billing("published-billing", Tenancy())
 
 

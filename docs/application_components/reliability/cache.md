@@ -67,9 +67,9 @@ flowchart TD
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 
-payments = UseFramework("payments", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
 asked: list[str] = []
 
 
@@ -136,7 +136,7 @@ class ResponseBalance(DataTransferObject):
 repository = MemoryRepository()
 repository.save(Customer(id="c1", name="Ana"))
 repository.save(Invoice(id="i1", customer_id="c1", total=100))
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 billing.add_dependency("repository", repository)
 computed: list[str] = []
 
@@ -257,7 +257,7 @@ from sincpro_framework.data_layer.caching import FailSafe
 from sincpro_framework.test_environment.unit import ManualClock
 
 clock = ManualClock(datetime(2026, 9, 29, 12, 0, tzinfo=UTC))
-desk = UseFramework("front-desk", log_after_execution=False)
+desk = BoundedContext("front-desk", log_after_execution=False)
 desk.cache.now = clock.now                                   # a test moves the clock
 is_down = [False]
 

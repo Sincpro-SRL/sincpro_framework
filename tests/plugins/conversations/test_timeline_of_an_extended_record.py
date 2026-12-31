@@ -3,7 +3,7 @@ recorded before the module took it as much as the ones it recorded since."""
 
 from dataclasses import dataclass
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import DomainEvent, Entity
 from sincpro_framework.plugins.conversations import (
@@ -60,7 +60,7 @@ class QueryTicketTimeline(Timeline[Ticket, ResponseTicketTimeline]):
 
 def test_the_timeline_tells_what_the_ticket_recorded_before_and_after_the_module_took_it():
     repository = MemoryRepository().extended(Ticket, WarrantyTicket)
-    support = UseFramework("support", log_after_execution=False)
+    support = BoundedContext("support", log_after_execution=False)
     support.add_dependency("repository", repository)
     support.feature([CommandPostTicketMessage, QueryTicketTimeline])(
         EntityConversation[Ticket]

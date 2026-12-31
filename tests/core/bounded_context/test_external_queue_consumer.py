@@ -6,7 +6,7 @@ consumer has to find who answers it, rebuild it, and run it. Every piece here is
 
 from dataclasses import dataclass
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import BoundedContext, Feature
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.event_driven import (
     Subscriber,
@@ -18,8 +18,8 @@ class OrderShipped(DomainEvent):
     order_id: str
 
 
-def _billing_bus(heard: list) -> UseFramework:
-    bus = UseFramework("billing", log_after_execution=False)
+def _billing_bus(heard: list) -> BoundedContext:
+    bus = BoundedContext("billing", log_after_execution=False)
     bus.add_dependency("heard", heard)
 
     @bus.feature(OrderShipped)
@@ -32,8 +32,8 @@ def _billing_bus(heard: list) -> UseFramework:
     return bus
 
 
-def _shipping_bus(heard: list) -> UseFramework:
-    bus = UseFramework("shipping", log_after_execution=False)
+def _shipping_bus(heard: list) -> BoundedContext:
+    bus = BoundedContext("shipping", log_after_execution=False)
     bus.add_dependency("heard", heard)
 
     @bus.feature(OrderShipped)

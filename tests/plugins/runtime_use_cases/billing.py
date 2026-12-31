@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 
 
 class CommandComputeTax(DataTransferObject):
@@ -13,7 +13,7 @@ class ResponseComputeTax(DataTransferObject):
     tax: Decimal
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 @billing.feature(CommandComputeTax)

@@ -134,7 +134,7 @@ map_aggregates(
 Its operations, written before any module exists:
 
 ```python
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.ddd import (
     Edit,
     EditAction,
@@ -169,7 +169,7 @@ class QuerySearchMoves(Search[Move, ResponseMoves]): ...
 class CommandEditMove(Edit[Move, ResponseEditMove]): ...
 
 
-accounting = UseFramework("accounting", log_after_execution=False)
+accounting = BoundedContext("accounting", log_after_execution=False)
 
 
 @accounting.feature([QueryGetMove, QuerySearchMoves, CommandEditMove])
@@ -465,7 +465,7 @@ class CommandImportDeliveries(Import[MoveDelivery, ResponseImport]):
     format: ImportFormat = ImportFormat.CSV
 
 
-stock = UseFramework("stock", log_after_execution=False)
+stock = BoundedContext("stock", log_after_execution=False)
 stock.add_dependency("repository", store)
 
 

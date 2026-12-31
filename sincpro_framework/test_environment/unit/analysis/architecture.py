@@ -212,7 +212,7 @@ def _first_binding_lines(module: _Module) -> dict[str, int]:
     """The line each name is first bound on at load time — by assignment, ``def``, ``class``
     or import; what ``is_bootstrap`` compares with the line of the import that loops back.
 
-        bus = UseFramework("sales")    # line 3
+        bus = BoundedContext("sales")    # line 3
         from . import services         # line 5
         _first_binding_lines(init)   ->  {..., "bus": 3, "services": 5}
     """

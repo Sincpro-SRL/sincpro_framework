@@ -12,10 +12,10 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     CallNext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.introspection import app_services, describe, features
@@ -41,8 +41,8 @@ class CommandCheckout(DataTransferObject):
     amount: int
 
 
-def _billing() -> tuple[UseFramework, type[Feature]]:
-    billing = UseFramework("billing", log_after_execution=False)
+def _billing() -> tuple[BoundedContext, type[Feature]]:
+    billing = BoundedContext("billing", log_after_execution=False)
 
     @billing.feature(CommandComputeTax)
     class ComputeTax(Feature):
@@ -52,7 +52,7 @@ def _billing() -> tuple[UseFramework, type[Feature]]:
     return billing, ComputeTax
 
 
-def _tax(billing: UseFramework) -> ResponseComputeTax:
+def _tax(billing: BoundedContext) -> ResponseComputeTax:
     answer = billing(CommandComputeTax(amount=100), ResponseComputeTax)
     assert answer is not None
     return answer
@@ -158,7 +158,7 @@ def test_a_second_replacement_of_the_same_handler_names_the_first():
 
 
 def test_replacing_before_the_core_registered_is_refused():
-    billing = UseFramework("billing-empty", log_after_execution=False)
+    billing = BoundedContext("billing-empty", log_after_execution=False)
 
     class ComputeTax(Feature):
         def execute(self, dto: Any) -> None:
@@ -256,7 +256,7 @@ def test_introspection_describes_the_handler_that_runs_and_what_it_replaced():
 
 
 def test_an_application_service_is_replaced_the_same_way():
-    billing = UseFramework("billing-app", log_after_execution=False)
+    billing = BoundedContext("billing-app", log_after_execution=False)
 
     @billing.app_service(CommandCheckout)
     class Checkout(ApplicationService):

@@ -117,7 +117,7 @@ module.
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.plugins.auth import AccessControl, Permission
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -168,8 +168,8 @@ class ResponsePaid(DataTransferObject):
     amount: int
 
 
-billing = UseFramework("billing", log_after_execution=False)
-payments = UseFramework("payments", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
 repository = MemoryRepository()
 billing.add_dependency("repository", repository)
 billing.add_dependency("payments", payments)
@@ -341,7 +341,7 @@ without this page.
 | `export_architecture_view(targets, directory, context=None)` / `architecture --view --out DIR [--context NAME]` | `sincpro_framework.entrypoints` | Writes `index.md`, `index.json` and `<context>.md`, `<context>.json` — every context, or `context` alone — into `directory`; answers the map's version. Every page name is checked before the first is written: a context whose name is not one path segment (`sales/retail`), is `index`, is a name Windows keeps for a device (`CON`, `NUL`, `COM1`…), or equals another but for case raises `ProgrammingError`. `architecture --view [--context NAME] [--format json\|markdown]` prints the views instead. |
 | `IRepository.hooks` | `sincpro_framework.ddd.repositories` | The hook collection a repository runs, or `None`. |
 | `IRepository.publishes_on_commit` | `sincpro_framework.ddd.repositories` | What a repository hands to a publisher on commit, or `None`. |
-| `UseFramework.active_record_mixins` | `sincpro_framework` | The Active Record mixins a bus bound with `configure_active_record_model`, in order — whose models belong to its context, even on a repository another bus shares. |
+| `BoundedContext.active_record_mixins` | `sincpro_framework` | The Active Record mixins a bounded context bound with `configure_active_record_model`, in order — their models belong to it, even on a repository another one shares. |
 | `response_of(handler, command)` | `sincpro_framework.introspection.inspector` | What a handler answers to a Command, read off its declarations without building the bus — `execute`, the DTO's type, else the method that takes the Command. |
 | `Hooks.in_force()` | `sincpro_framework.ddd.repositories.hooks` | The hooks that run, in order — replaced and switched-off ones aside —: the package walked as a first use would, the collection left open. |
 

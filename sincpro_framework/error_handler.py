@@ -84,7 +84,7 @@ def build_error_handler_chain(handlers: list[ErrorHandler]) -> ErrorHandler | No
 
 
 class BusErrorHandlersMixin:
-    """What a `UseFramework` mixes in to answer errors: three chains — global, feature and
+    """What a `BoundedContext` mixes in to answer errors: three chains — global, feature and
     application service — each in the order every extension point uses, handed to the buses
     when they are built."""
 

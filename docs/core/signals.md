@@ -140,7 +140,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.bus_pipeline.incomes import ExecutionStarted
 from sincpro_framework.bus_pipeline.outcomes import ExecutionCompleted, ExecutionFailed
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -198,7 +198,7 @@ class StockGone(DomainError):
 
 broker = Broker()
 repository = MemoryRepository(publish_on_commit=broker)
-payments = UseFramework("payments", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
 payments.add_dependency("repository", repository)
 
 
@@ -306,7 +306,7 @@ assert pages == []                                         # a domain refusal pa
 ```python
 from typing import Any
 
-shop = UseFramework("shop-signals", log_after_execution=False)
+shop = BoundedContext("shop-signals", log_after_execution=False)
 asked: list[ExecutionStarted] = []
 handled: list[str] = []
 
@@ -344,7 +344,7 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import completion_listene
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
-operations = UseFramework("operations", log_after_execution=False)
+operations = BoundedContext("operations", log_after_execution=False)
 incidents: list[ExecutionFailed] = []
 
 

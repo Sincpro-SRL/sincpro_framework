@@ -20,8 +20,8 @@ from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.databases import IsolatedDatabase
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.data_layer.object_storage import ObjectStorage, ObjectStore
-    from sincpro_framework.use_bus import UseFramework
 
 
 def _every_one(cleanups: Iterable[Callable[[], Any]]) -> None:
@@ -76,7 +76,7 @@ class CleanState:
     def __init__(
         self,
         databases: "Sequence[IsolatedDatabase]",
-        buses: "Callable[[], Iterable[UseFramework]]",
+        buses: "Callable[[], Iterable[BoundedContext]]",
         files: "Sequence[ObjectStorage | ObjectStore]" = (),
     ) -> None:
         """`buses` answers those whose stores are emptied, asked each time: a bus may be

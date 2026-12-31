@@ -62,7 +62,7 @@ flowchart LR
 import asyncio
 from dataclasses import dataclass
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import Feature, BoundedContext
 from sincpro_framework.ddd.events import DomainEvent
 
 
@@ -72,7 +72,7 @@ class InvoicePaid(DomainEvent):
     amount: int = 0
 
 
-accounting = UseFramework("accounting", log_after_execution=False)
+accounting = BoundedContext("accounting", log_after_execution=False)
 booked: list[int] = []
 
 

@@ -7,10 +7,10 @@ import pytest
 from pydantic import ValidationError
 
 from sincpro_framework import (
+    BoundedContext,
     DataTransferObject,
     NextStep,
     Problem,
-    UseFramework,
     exceptions,
     problem_of,
 )
@@ -181,7 +181,7 @@ def test_a_failure_no_error_raised_takes_its_kind_s_defaults():
 
 
 def test_the_title_is_read_in_the_language_of_the_call():
-    bus = UseFramework("problem-language", log_after_execution=False)
+    bus = BoundedContext("problem-language", log_after_execution=False)
 
     with bus.context({ContextKey.LANG: "es-BO"}):
         spanish = Problem.for_kind(exceptions.FailureKind.NOT_FOUND)

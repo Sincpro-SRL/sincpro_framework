@@ -71,7 +71,7 @@ sequenceDiagram
 ```python
 from datetime import UTC, datetime, timedelta
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext
 
 
 class QueryPending(ReadOnly):
@@ -86,8 +86,8 @@ class CommandIssueInvoice(DataTransferObject):
     payment_id: str
 
 
-payments = UseFramework("payments", log_after_execution=False)
-invoicing = UseFramework("invoicing", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
+invoicing = BoundedContext("invoicing", log_after_execution=False)
 issued: list[tuple[str, str]] = []
 
 
@@ -113,8 +113,8 @@ from sincpro_framework.entrypoints.adapters.cron import Cron, Crons, Missed, Ove
 
 
 class NightlyDependencies:
-    payments: UseFramework
-    invoicing: UseFramework
+    payments: BoundedContext
+    invoicing: BoundedContext
 
 
 nightly = Crons[NightlyDependencies]("nightly")             # its name in the logs and the traces

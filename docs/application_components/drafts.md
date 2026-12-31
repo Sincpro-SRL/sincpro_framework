@@ -62,7 +62,7 @@ sequenceDiagram
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context import DraftConflict, Owner, use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, apply_values, exceptions, refuse_stale
@@ -74,7 +74,7 @@ class Invoice(Entity):
     note: str = ""
 
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 invoices = MemoryRepository(Invoice(id="42", customer="acme"))
 subject = "invoice:42"
 
@@ -145,7 +145,7 @@ The conflict is a 409, and each user has their own:
 ```python
 from fastapi.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.plugins.auth import AccessControl, Identity
 from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.context import StoreSection
@@ -163,7 +163,7 @@ class SavedDraft(DataTransferObject):
     version: int
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 billing_store = InMemoryKeyValue()
 draft_store = InMemoryKeyValue()
 billing.store_context_in(billing_store, drafts=draft_store)

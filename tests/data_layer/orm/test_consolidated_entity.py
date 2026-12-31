@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Numeric, Table, Text, text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.orm import Consolidated, map_aggregates, map_events
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -141,7 +141,7 @@ def test_a_ref_to_a_consolidated_record_is_read_whichever_rows_it_has(engine_url
     class QueryMoveDelivery(Get[MoveDelivery, ResponseMove]):
         pass
 
-    stock = UseFramework("stock", log_after_execution=False)
+    stock = BoundedContext("stock", log_after_execution=False)
     stock.add_dependency("repository", store)
     stock.feature(QueryMove)(EntityReads[Move])
     stock.feature(QueryMoveDelivery)(EntityReads[MoveDelivery])

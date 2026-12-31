@@ -12,7 +12,7 @@ from datetime import timedelta
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -53,7 +53,7 @@ class ResponseCharge(DataTransferObject):
 
 def test_every_idempotent_run_is_counted_by_outcome(recorder):
     idempotency = Idempotency(InMemoryKeyValue(), namespace="payments")
-    bus = UseFramework("payments", log_after_execution=False)
+    bus = BoundedContext("payments", log_after_execution=False)
 
     @bus.feature(CommandCharge)
     @idempotency.once(expires_after=timedelta(minutes=1))
@@ -83,7 +83,7 @@ def test_every_queue_delivery_is_counted_by_how_it_was_settled(recorder):
     from sincpro_framework.entrypoints import QueueGateway
     from sincpro_framework.entrypoints.adapters.queue import QueueOptions
 
-    bus = UseFramework("support", log_after_execution=False)
+    bus = BoundedContext("support", log_after_execution=False)
 
     @bus.feature(TicketClosed)
     class Close(Feature):

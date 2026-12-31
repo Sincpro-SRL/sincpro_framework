@@ -15,7 +15,7 @@ from decimal import Decimal
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.remote_execution import HostedAt, Scheme
@@ -78,9 +78,9 @@ class ServedHere:
     places: list[str]
 
 
-def _billing(place: str, served: ServedHere) -> UseFramework:
+def _billing(place: str, served: ServedHere) -> BoundedContext:
     """The `billing` context, as both services build it from the same code."""
-    billing = UseFramework("across-billing", log_after_execution=False)
+    billing = BoundedContext("across-billing", log_after_execution=False)
     billing.add_dependency("served", served)
     billing.add_dependency("place", place)
 
@@ -135,7 +135,7 @@ def service_b(request: pytest.FixtureRequest) -> Iterator[tuple[str, ServedHere]
     )
 
 
-def _service_a(address: str, timeout: float = 5) -> tuple[UseFramework, ServedHere]:
+def _service_a(address: str, timeout: float = 5) -> tuple[BoundedContext, ServedHere]:
     served = ServedHere([])
     billing = _billing("A", served)
     billing.hosted_by(f"{address}?timeout={timeout}")
@@ -270,7 +270,7 @@ def test_nobody_answering_is_context_unavailable(scheme):
 
 def test_a_service_that_does_not_host_the_context_is_context_unavailable(service_b):
     address, _served = service_b
-    catalog = UseFramework("across-catalog", log_after_execution=False)
+    catalog = BoundedContext("across-catalog", log_after_execution=False)
 
     @catalog.feature(CommandSlow)
     class Slow(Feature):

@@ -9,7 +9,7 @@ from typing import Any
 import grpc
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd import ValueObject, exceptions
 from sincpro_framework.entrypoints import GrpcGateway
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
@@ -91,8 +91,8 @@ class ChargeWithVOResponse(DataTransferObject):
     amount: PositiveAmount
 
 
-def _instance(name: str, with_app_service: bool = False) -> UseFramework:
-    framework = UseFramework(name, log_after_execution=False)
+def _instance(name: str, with_app_service: bool = False) -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=False)
 
     @framework.feature(ValidateCard)
     class ValidateCardFeature(Feature):
@@ -150,7 +150,7 @@ def _instance(name: str, with_app_service: bool = False) -> UseFramework:
     return framework
 
 
-def _gateway(buses: dict[str, UseFramework] | None = None, **kwargs: Any) -> GrpcGateway:
+def _gateway(buses: dict[str, BoundedContext] | None = None, **kwargs: Any) -> GrpcGateway:
     return GrpcGateway(buses, exposure=Exposure.CATALOG, **kwargs)
 
 

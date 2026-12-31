@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -243,8 +243,8 @@ class CommandSuspend(PutTenant):
     pass
 
 
-def admin(name: str, tenancy: Tenancy) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def admin(name: str, tenancy: Tenancy) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature([QueryMe, CommandLeave, CommandSuspend])

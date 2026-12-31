@@ -323,11 +323,11 @@ def _from_deployment() -> tuple[str, str]:
 def caller_module() -> str:
     """Module of the first frame outside the framework — whoever built the bus.
 
-    Must be read while that frame is still on the stack (at ``UseFramework``
+    Must be read while that frame is still on the stack (at ``BoundedContext``
     construction). Resolved later, from a request, the stack belongs to the host
     application and this would name Odoo instead of the library.
 
-        # in sincpro_siat_soap/bus.py:  UseFramework("siat") -> Observability(...)
+        # in sincpro_siat_soap/bus.py:  BoundedContext("siat") -> Observability(...)
         caller_module()   ->  "sincpro_siat_soap.bus"
         caller_module()   ->  ""                        # only framework frames on the stack
 

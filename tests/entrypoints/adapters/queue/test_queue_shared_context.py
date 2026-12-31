@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from faststream.kafka import KafkaBroker, TestKafkaBroker
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.entrypoints import QueueGateway
@@ -37,8 +37,8 @@ def test_the_consumer_reads_the_producer_s_context_through_their_store(
     store = InMemoryContexts()
     sent: list[tuple[str, dict[str, str]]] = []
     read: list[dict[str, Any]] = []
-    billing = UseFramework("queue-shared-billing", log_after_execution=False)
-    accounting = UseFramework("queue-shared-accounting", log_after_execution=False)
+    billing = BoundedContext("queue-shared-billing", log_after_execution=False)
+    accounting = BoundedContext("queue-shared-accounting", log_after_execution=False)
     billing.store_context_in(store)
     accounting.store_context_in(store)
 

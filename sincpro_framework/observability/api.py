@@ -1,7 +1,7 @@
 """The two doors to observability.
 
-``Observability`` — one per ``UseFramework``. It knows who the bus is, brings the
-backends up, and is the only object ``bus.py`` and ``use_bus.py`` talk to, so the
+``Observability`` — one per ``BoundedContext``. It knows who the bus is, brings the
+backends up, and is the only object ``bus.py`` and ``bounded_context.py`` talk to, so the
 rest of the framework never imports opentelemetry, sentry_sdk, or anything under
 ``observability.errors`` / ``observability.tracing``.
 

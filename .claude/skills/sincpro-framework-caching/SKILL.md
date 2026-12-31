@@ -84,7 +84,7 @@ same rule the circuit breakers and leases follow. `DatabaseIdempotencyRecords` l
 `invalidate_on_commit` lives in `orm/` (`[sqlalchemy]`).
 `redis` and `pymemcache` are optional extras, never core dependencies.
 
-**Inside a consumer service** (one `UseFramework` per bounded context, created in
+**Inside a consumer service** (each bounded context is one `BoundedContext`, created in
 `infrastructure/framework.py` before `services/` is imported):
 
 ```

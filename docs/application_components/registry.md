@@ -61,12 +61,12 @@ flowchart LR
 The example uses its own `Registry()` so it does not touch the process-wide `registry`:
 
 ```python
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.registry import Registry
 
 served = Registry()
-billing = UseFramework("billing", log_after_execution=False)
-catalog = UseFramework("catalog", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
+catalog = BoundedContext("catalog", log_after_execution=False)
 
 served.add(billing)
 served.add(catalog)
@@ -75,7 +75,7 @@ assert [bus.name for bus in served.all()] == ["billing", "catalog"]
 assert served.get("catalog") is catalog
 
 try:
-    served.add(UseFramework("billing", log_after_execution=False))
+    served.add(BoundedContext("billing", log_after_execution=False))
     raise AssertionError("two buses shared a name")
 except exceptions.BusAlreadyRegistered:
     pass

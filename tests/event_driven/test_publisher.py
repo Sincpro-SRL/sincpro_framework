@@ -29,7 +29,7 @@ def test_publish_launches_and_forgets(publisher, heard):
 def test_one_event_reaches_a_feature_and_an_app_service_on_different_buses(
     publisher, feature_bus, app_service_bus, heard
 ):
-    """The real shape: two `UseFramework` instances, a Feature on one and an ApplicationService
+    """The real shape: two `BoundedContext` instances, a Feature on one and an ApplicationService
     on the other, both registered with `[Command, TicketClosed]`. One `publish` and both run;
     each command still reaches only its own bus."""
     publisher.publish(TicketClosed(reason="shared"))

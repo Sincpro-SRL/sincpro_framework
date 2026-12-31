@@ -10,10 +10,10 @@ from sincpro_framework.context import StoreSection
 from sincpro_framework.interactions.entrypoint.interaction import Interaction
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
-def registered(bus: "UseFramework") -> list[type[Interaction[Any]]]:
+def registered(bus: "BoundedContext") -> list[type[Interaction[Any]]]:
     """Every interaction class `bus` answers, in the order it registered them."""
     found: list[type[Interaction[Any]]] = []
     for handler in bus.app_service_handlers().values():
@@ -22,7 +22,7 @@ def registered(bus: "UseFramework") -> list[type[Interaction[Any]]]:
     return found
 
 
-def find_interaction_problems(bus: "UseFramework") -> list[str]:
+def find_interaction_problems(bus: "BoundedContext") -> list[str]:
     """What the interactions `bus` registered declare that will hurt, one sentence each.
 
     - `expires` past the lifetime of the store's entries (`entry_ttl`): the entry is gone

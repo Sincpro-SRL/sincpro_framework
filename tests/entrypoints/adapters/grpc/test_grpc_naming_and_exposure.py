@@ -18,9 +18,9 @@ from grpc_reflection.v1alpha import reflection_pb2
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     entrypoints,
     exceptions,
 )
@@ -50,8 +50,8 @@ class Issued(DataTransferObject):
     number: str
 
 
-def _billing(name: str = "billing") -> UseFramework:
-    billing = UseFramework(name, log_after_execution=False)
+def _billing(name: str = "billing") -> BoundedContext:
+    billing = BoundedContext(name, log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
     @entrypoints.grpc()
@@ -128,7 +128,7 @@ def test_two_methods_answering_one_name_after_stripping_fail_the_build() -> None
     class CommandInvoice(DataTransferObject):
         number: str
 
-    bus = UseFramework("clashing", log_after_execution=False)
+    bus = BoundedContext("clashing", log_after_execution=False)
 
     @bus.feature(CommandInvoice)
     @entrypoints.grpc(service="InvoiceReadService")

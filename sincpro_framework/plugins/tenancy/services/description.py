@@ -21,10 +21,10 @@ from sincpro_framework.plugins.tenancy.services.resolution import Resolution
 from sincpro_framework.plugins.tenancy.services.tenant_buses import tenant_buses
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
-def decision_of(bus: "UseFramework", command: type) -> str | None:
+def decision_of(bus: "BoundedContext", command: type) -> str | None:
     """What tenancy does with `command` on `bus`, in `describe()`'s words — what a wire publishes
     beside each operation (`x-sincpro-tenancy`); `None` when no `Tenancy` is on the bus.
 
@@ -40,7 +40,7 @@ def decision_of(bus: "UseFramework", command: type) -> str | None:
 
 
 def describe(
-    buses: Sequence[tuple["UseFramework", WhenUndeclared]],
+    buses: Sequence[tuple["BoundedContext", WhenUndeclared]],
     discriminators: Discriminators,
     resolution: Resolution,
 ) -> TenancyDescription:
@@ -90,7 +90,7 @@ def describe(
 
 
 def find_problems(
-    buses: Sequence[tuple["UseFramework", WhenUndeclared]],
+    buses: Sequence[tuple["BoundedContext", WhenUndeclared]],
     declared_classes: Iterable[type],
     discriminators: Discriminators,
     resolution: Resolution,

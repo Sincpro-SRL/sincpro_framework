@@ -62,6 +62,7 @@ from typing import Any, Literal
 from pydantic import TypeAdapter
 
 from sincpro_framework import exceptions
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.naming import qualified_name, registered_name, snake
 from sincpro_framework.common.serialization import document_text, document_version
 from sincpro_framework.ddd.entity.entity_id import key_of
@@ -80,7 +81,6 @@ from sincpro_framework.introspection.schemas import (
     pointed,
 )
 from sincpro_framework.sincpro_abstractions import DryRunnable
-from sincpro_framework.use_bus import UseFramework
 
 MODELS = "#/models/"
 
@@ -235,7 +235,7 @@ def _targets(operation: OperationDescription) -> dict[str, str]:
     return targets
 
 
-def _interactions(bus: UseFramework, operations: dict[str, Any]) -> dict[str, Any]:
+def _interactions(bus: BoundedContext, operations: dict[str, Any]) -> dict[str, Any]:
     """The interactions this bounded context publishes, keyed by class name — empty when it has
     none.
 
@@ -513,7 +513,7 @@ def _event(
 
 
 def metamodel_of(
-    bus: UseFramework,
+    bus: BoundedContext,
     operations: Collection[str] | None = None,
     events: bool | Iterable[type[DomainEvent]] = False,
 ) -> dict[str, Any]:
@@ -621,7 +621,7 @@ def metamodel_of(
 
 
 def export_metamodel(
-    bus: UseFramework, path: str | Path, events: bool | Iterable[type[DomainEvent]] = False
+    bus: BoundedContext, path: str | Path, events: bool | Iterable[type[DomainEvent]] = False
 ) -> str:
     """Write the metamodel of `bus` to `path` as JSON (`document_text`) — the same code writes the
     same bytes, so a diff shows only what changed — and answer its version.

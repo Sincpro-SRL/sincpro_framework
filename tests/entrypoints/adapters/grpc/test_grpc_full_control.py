@@ -20,9 +20,9 @@ from grpc_reflection.v1alpha import reflection_pb2
 from grpc_status import rpc_status
 
 from sincpro_framework import (
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     entrypoints,
     exceptions,
 )
@@ -58,10 +58,10 @@ class Issued(DataTransferObject):
 ran: list[int] = []
 
 
-def _parity() -> UseFramework:
+def _parity() -> BoundedContext:
     issuer = Identity.user("user:1", permissions={BillingPermission.ISSUE})
     auth = AccessControl[BillingPermission](providers=[StaticProvider({"t-issuer": issuer})])
-    bus = UseFramework("parity", log_after_execution=False)
+    bus = BoundedContext("parity", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE)
@@ -81,7 +81,7 @@ def _parity() -> UseFramework:
     return bus
 
 
-def _hand_written(bus: UseFramework) -> Any:
+def _hand_written(bus: BoundedContext) -> Any:
     """What a project writes: its own method, its own DTO construction, the bus through
     `bus_call`."""
 

@@ -94,12 +94,12 @@ class TestTypingAndLinter:
         """
         case = tmp_path / "rejected_response_type.py"
         case.write_text(
-            "from sincpro_framework import DataTransferObject, UseFramework\n"
+            "from sincpro_framework import DataTransferObject, BoundedContext\n"
             "\n"
             "class Command(DataTransferObject):\n"
             "    identifier: str\n"
             "\n"
-            "framework = UseFramework('rejected')\n"
+            "framework = BoundedContext('rejected')\n"
             "framework(Command(identifier='x'), int)\n"
             "framework(Command(identifier='x'), str)\n"
         )

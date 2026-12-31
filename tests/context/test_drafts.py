@@ -15,7 +15,7 @@ from enum import StrEnum
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.common.failures import refined_failure_kind
 from sincpro_framework.context import ContextStore, Draft, Entry, use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
@@ -1021,7 +1021,7 @@ def test_a_context_kept_by_name_and_a_draft_never_share_a_key(make):
 def test_a_feature_keeps_the_callers_draft_where_its_bus_keeps_the_context():
     """`bus.store_context_in(store)` is all a project configures: a Redis in production, the process
     in tests — the drafts of every caller are kept there, each under whose it is."""
-    billing = UseFramework("drafting-billing", log_after_execution=False)
+    billing = BoundedContext("drafting-billing", log_after_execution=False)
     billing.store_context_in(KeyValueContexts(InMemoryKeyValue()))
 
     class CommandSaveDraft(DataTransferObject):

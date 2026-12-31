@@ -1,5 +1,5 @@
 """
-FrameworkSpanContext — context manager returned by UseFramework.with_trace().
+FrameworkSpanContext — context manager returned by BoundedContext.with_trace().
 
 Responsibilities:
   1. Log correlation: binds trace_id/span_id to the shared LoggerProxy so all
@@ -31,18 +31,18 @@ from sincpro_framework.observability.domain import ObservabilityIdentity
 from sincpro_framework.observability.tracing.setup import OTEL_AVAILABLE, tracer_for
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 SPAN_ID_LENGTH = 16
 """How many hex digits a span id has, on a W3C `traceparent` and in OpenTelemetry."""
 
 
 class FrameworkSpanContext:
-    """Context manager that sets up tracing for a UseFramework execution block."""
+    """Context manager that sets up tracing for a BoundedContext execution block."""
 
     def __init__(
         self,
-        framework: "UseFramework",
+        framework: "BoundedContext",
         identity: ObservabilityIdentity,
         trace_id: str | None = None,
         span_id: str | None = None,
@@ -74,7 +74,7 @@ class FrameworkSpanContext:
     # Context manager protocol
     # ------------------------------------------------------------------
 
-    def __enter__(self) -> "UseFramework":
+    def __enter__(self) -> "BoundedContext":
         """Open the block: answer the bus, its executions now on the resolved trace.
 
         1. The trace is resolved, and the OTel context attached when there is one to attach.

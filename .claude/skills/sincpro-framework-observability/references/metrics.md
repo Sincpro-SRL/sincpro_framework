@@ -44,7 +44,7 @@ with one warning where declared (`customer_id is str`): each distinct value is o
 
 **Every series also carries** `release`, `service.name`, `service.version` and the execution's
 `tenant`, plus the context keys the bus names before the build
-(`UseFramework(..., metric_labels=["company"])` or `metric_labels:` in the settings).
+(`BoundedContext(..., metric_labels=["company"])` or `metric_labels:` in the settings).
 
 ## By hand, inside `execute`
 

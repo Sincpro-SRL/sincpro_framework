@@ -9,15 +9,15 @@ fire. A `CronRuns` the replicas share runs each tick once.
 from datetime import timedelta
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.adapters.cron.domain.cron import Cron, Tick
 from sincpro_framework.entrypoints.adapters.cron.entrypoint.registry import Crons
 from sincpro_framework.interactions.entrypoint.interaction import Interaction
 from sincpro_framework.interactions.entrypoint.problems import registered
-from sincpro_framework.use_bus import UseFramework
 
 
 def interaction_sweeps(
-    bus: UseFramework, every: timedelta = timedelta(minutes=1)
+    bus: BoundedContext, every: timedelta = timedelta(minutes=1)
 ) -> Crons[Any]:
     """A cron registry with one cron per interaction `bus` registered, each sweeping it
     `every` — named `<bus>.<Class>.sweep` in runs, logs and status."""

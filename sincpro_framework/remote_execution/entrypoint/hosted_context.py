@@ -1,4 +1,4 @@
-"""`HostedContextMixin`: what a `UseFramework` mixes in to stand for a bounded context another
+"""`HostedContextMixin`: what a `BoundedContext` mixes in to stand for a bounded context another
 service hosts — a reference that forwards every call — or to host its own for other services.
 
 Context: the context map (`hosted_by` in the settings) is read when the bus is created; a bus a
@@ -43,7 +43,7 @@ from sincpro_framework.remote_execution.services.transports import (
 
 
 class HostedContextMixin:
-    """What a `UseFramework` adds to be reached where its context is hosted, or to host it."""
+    """What a `BoundedContext` adds to be reached where its context is hosted, or to host it."""
 
     _registrations: list[Callable[[Any], Any]]
     handler_of: Callable[[type], "type | None"]
@@ -68,10 +68,10 @@ class HostedContextMixin:
             f"{self.name} is hosted at {hosted_at}: this bus forwards every call"
         )
 
-    def _init_hosting(self, bundled_context_name: str) -> None:
+    def _init_hosting(self, name: str) -> None:
         """Run here, no circuit breaker said — and pointed at its host when the context map of this
-        process's configuration (`configured_host`) names one for `bundled_context_name`, so a
-        reference needs no code to forward."""
+        process's configuration (`configured_host`) names one for the bounded context `name`, so
+        a reference needs no code to forward."""
         self._hosted_at: HostedAt | None = None
         """Where another service hosts this bounded context — the context map, or `hosted_by`."""
         self._runs_here: bool = False
@@ -85,7 +85,7 @@ class HostedContextMixin:
         """Whether this bus's observability is up — a reference is never built, so its first
         call brings it up instead."""
         self._observing_lock = threading.Lock()
-        configured = configured_host(bundled_context_name)
+        configured = configured_host(name)
         if configured is not None:
             self._reach_at(configured)
 

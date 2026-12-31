@@ -15,14 +15,14 @@ from types import ModuleType
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.remote_execution import Attach, HostTls, serve_contexts
 from sincpro_framework.remote_execution.domain import exceptions
 
 HOSTED = """
 import os
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 
 
 class CommandWhere(DataTransferObject):
@@ -34,8 +34,8 @@ class ResponseWhere(DataTransferObject):
     context: str
 
 
-billing = UseFramework("hosts-billing", log_after_execution=False)
-catalog = UseFramework("hosts-catalog", log_after_execution=False)
+billing = BoundedContext("hosts-billing", log_after_execution=False)
+catalog = BoundedContext("hosts-catalog", log_after_execution=False)
 
 
 @billing.feature(CommandWhere)
@@ -59,8 +59,8 @@ class ResponsePing(DataTransferObject):
     pid: int
 
 
-def _ping(name: str) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def _ping(name: str) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandPing)
     class Ping(Feature):
@@ -124,7 +124,7 @@ def test_a_process_host_answers_from_its_own_process_by_import_path(hosted_modul
     assert host.pid != os.getpid()
     try:
         for name in ("billing", "catalog"):
-            caller: UseFramework = getattr(hosted_module, name)
+            caller: BoundedContext = getattr(hosted_module, name)
             caller.hosted_by(f"grpc://{host.address}?timeout=10")
             where = caller(hosted_module.CommandWhere(), hosted_module.ResponseWhere)
             assert where.pid != os.getpid() and where.context == name

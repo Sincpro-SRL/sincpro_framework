@@ -15,7 +15,7 @@ from datetime import timedelta
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.common.failures import retry_after
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.exceptions import DomainError
@@ -45,8 +45,8 @@ class ResponsePing(DataTransferObject):
 
 def _caller(
     name: str, address: str, circuit_breaker: CircuitBreaker | bool | None = None
-) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandPing)
     class Ping(Feature):
@@ -63,7 +63,7 @@ def _nobody() -> str:
     return f"http://127.0.0.1:{next(FIRST_PORTS)}?timeout=2"
 
 
-def _calls(caller: UseFramework, times: int) -> list[bool]:
+def _calls(caller: BoundedContext, times: int) -> list[bool]:
     """For each call, whether it was refused by an open circuit — not made."""
     refused: list[bool] = []
     for _ in range(times):
@@ -148,7 +148,7 @@ def test_only_a_context_not_reached_counts_never_what_the_service_answered():
 @pytest.fixture(params=TRANSPORTS)
 def host_with_its_own_circuit_open(request: pytest.FixtureRequest) -> Iterator[str]:
     """A service hosting `CommandPing` whose own dependency is down: its circuit is open."""
-    host = UseFramework("remote-host-open", log_after_execution=False)
+    host = BoundedContext("remote-host-open", log_after_execution=False)
 
     @host.feature(CommandPing)
     class Ping(Feature):
@@ -193,7 +193,7 @@ def test_a_hosts_own_outage_reaches_the_caller_as_itself_and_never_opens_its_cir
 @pytest.fixture(params=TRANSPORTS)
 def host_with_a_bug(request: pytest.FixtureRequest) -> Iterator[str]:
     """A service hosting `CommandPing`, whose use case reads a key that is not there."""
-    host = UseFramework("remote-host-bug", log_after_execution=False)
+    host = BoundedContext("remote-host-bug", log_after_execution=False)
 
     @host.feature(CommandPing)
     class Ping(Feature):

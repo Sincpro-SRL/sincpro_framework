@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
@@ -42,7 +42,7 @@ from tests.plugins.auth.test_runtime_policies import (
 )
 
 
-def _run(bus: UseFramework, dto: Any, identity: Identity, context: dict) -> Answer:
+def _run(bus: BoundedContext, dto: Any, identity: Identity, context: dict) -> Answer:
     with security.as_identity(identity), bus.context(context, kind=EntrypointKind.REST):
         answered = bus(dto, Answer)
     assert answered is not None
@@ -68,7 +68,7 @@ def test_the_roles_assigned_in_a_tenant_hold_where_the_call_acts():
     grants.assign(Assignment(subject="user:ana", tenant="bo", role="billing.manager"))
     resolver = GrantResolver(catalog, grants)
     of_several = Identity.user("user:ana")
-    with UseFramework("acting", log_after_execution=False).context({"tenant_id": "bo"}):
+    with BoundedContext("acting", log_after_execution=False).context({"tenant_id": "bo"}):
         assert BillingPermission.ISSUE in resolver.resolve(of_several).permissions
     assert resolver.resolve(of_several).permissions == frozenset()
 
@@ -96,7 +96,7 @@ def test_tenancy_validates_the_verified_subject_inside_the_guard():
     tenant the caller names against that subject's memberships."""
     auth = AccessControl[PaymentPermission]()
     tenancy = Tenancy(memberships=InMemoryMemberships({"user:ana": ["bo", "pe"]}))
-    bus = UseFramework("tenancy-guarded", log_after_execution=False)
+    bus = BoundedContext("tenancy-guarded", log_after_execution=False)
 
     @bus.feature(CommandWhere)
     class Where(Feature):
@@ -119,7 +119,7 @@ def test_a_platform_role_holds_in_every_tenant_the_platform_enters():
     grants = InMemoryGrants()
     grants.assign(Assignment(subject="user:root", tenant=None, role="billing.manager"))
     resolver = GrantResolver(catalog, grants, entitlements=True)
-    with UseFramework("acting-platform", log_after_execution=False).context(
+    with BoundedContext("acting-platform", log_after_execution=False).context(
         {"tenant_id": "pe"}
     ):
         assert (
@@ -137,7 +137,7 @@ def test_a_token_of_no_tenant_never_embeds_the_tenant_its_sign_in_named():
     grants = InMemoryGrants()
     grants.assign(Assignment(subject="user:ana", tenant="bo", role="billing.manager"))
     sessions = issuer(embed_permissions=True, resolvers=[GrantResolver(catalog, grants)])
-    with UseFramework("sign-in", log_after_execution=False).context({"tenant_id": "bo"}):
+    with BoundedContext("sign-in", log_after_execution=False).context({"tenant_id": "bo"}):
         tokens = sessions.issue(Identity.user("user:ana"))
     verified = JwtProvider.for_token_issuer(sessions).authenticate(bearer(tokens))
     assert verified is not None and BillingPermission.ISSUE not in verified.permissions
@@ -163,7 +163,7 @@ def test_the_token_is_the_only_word_on_which_tenants_a_caller_reaches():
     tenancy = Tenancy(memberships=IdentityMemberships(claim="organization"))
     tenancy.discriminator(Receipt)
     store = MemoryRepository().add(Receipt(tenant_id="acme"), Receipt(tenant_id="globex"))
-    bus = UseFramework("tenancy-token", log_after_execution=False)
+    bus = BoundedContext("tenancy-token", log_after_execution=False)
     bus.add_dependency("store", store)
     AccessControl().on(bus)
     tenancy.on(bus)

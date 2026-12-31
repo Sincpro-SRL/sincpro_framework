@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import ContextKey, EntrypointKind, use_context
 from sincpro_framework.plugins.tenancy import (
     PutTenant,
@@ -63,8 +63,8 @@ class ResponseWhere(DataTransferObject):
     active: str | None = None
 
 
-def accounts(tenancy: Tenancy) -> UseFramework:
-    bus = UseFramework("tenancy-events", log_after_execution=False)
+def accounts(tenancy: Tenancy) -> BoundedContext:
+    bus = BoundedContext("tenancy-events", log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature(CommandPutTenant)
@@ -151,7 +151,7 @@ def test_the_catalog_written_through_its_port_tells_nobody():
 
 # --- support access -----------------------------------------------------------------------------
 @pytest.fixture
-def supported() -> tuple[UseFramework, Tenancy, Told]:
+def supported() -> tuple[BoundedContext, Tenancy, Told]:
     told = Told()
     tenancy = Tenancy(
         memberships=InMemoryMemberships({"user:support": ["platform"], "ana": ["acme"]}),

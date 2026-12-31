@@ -2,7 +2,7 @@
 came, goes on from where the page ended — the criteria never rebuilt — and `pages` walks them all.
 """
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd import Criteria, Query, ResponsePaginatedQuery
 
 INVOICES = [f"F-{n}" for n in range(1, 8)]
@@ -22,8 +22,8 @@ class Asked(DataTransferObject):
     calls: list[tuple[str, int, str | None]] = []
 
 
-def _billing(asked: Asked) -> UseFramework:
-    billing = UseFramework("paging-billing", log_after_execution=False)
+def _billing(asked: Asked) -> BoundedContext:
+    billing = BoundedContext("paging-billing", log_after_execution=False)
 
     @billing.feature(QueryInvoices)
     class ListInvoices(Feature):

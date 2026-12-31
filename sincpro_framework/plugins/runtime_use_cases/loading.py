@@ -16,11 +16,11 @@ import sys
 from types import ModuleType
 from typing import get_type_hints
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.plugins.runtime_use_cases import exceptions
 from sincpro_framework.plugins.runtime_use_cases.domain import RuntimeUseCase
 from sincpro_framework.sincpro_abstractions import ApplicationService, Feature
-from sincpro_framework.use_bus import UseFramework
 
 
 def module_name(context: str, use_case: RuntimeUseCase) -> str:
@@ -111,7 +111,7 @@ def _kind(handler: type) -> str:
 
 
 def _replaced(
-    bus: UseFramework, use_case: RuntimeUseCase, handler: type, command: type
+    bus: BoundedContext, use_case: RuntimeUseCase, handler: type, command: type
 ) -> type | None:
     """The handler in code `handler` answers `command` instead of — `None` when it answers a
     Command nobody else does.
@@ -149,7 +149,7 @@ def _replaced(
     return answering
 
 
-def load(bus: UseFramework, context: str, use_case: RuntimeUseCase) -> None:
+def load(bus: BoundedContext, context: str, use_case: RuntimeUseCase) -> None:
     """Compile `use_case` and register its handler on `bus`, not built yet.
 
     Context: the source is code nobody reviewed with the service, so whatever goes wrong in it —

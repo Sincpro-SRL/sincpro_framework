@@ -4,7 +4,7 @@ holds."""
 
 from datetime import timedelta
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.caching import IdempotencyPolicy
 from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
 from sincpro_framework.data_layer.caching.services.cache import Cache
@@ -39,10 +39,10 @@ class CommandRefund(DataTransferObject):
     payment_key: str
 
 
-def billing_context() -> UseFramework:
+def billing_context() -> BoundedContext:
     """A fresh billing context — its own cache, its own idempotency records."""
     access = AccessControl[BillingPermission]()
-    billing = UseFramework("billing", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
     rates = Cache(namespace="rates")
     receipts = Idempotency(InMemoryKeyValue(), namespace="receipts")
 

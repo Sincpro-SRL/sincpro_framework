@@ -102,7 +102,7 @@ gRPC extra and only uses loopback.
 ```python
 from decimal import Decimal
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.ddd import DomainError
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.test_environment.unit import HostedContextContract, QueueContract
@@ -123,8 +123,8 @@ class ResponseAuthorizePayment(DataTransferObject):
     authorized: Decimal
 
 
-def build_payments() -> UseFramework:
-    payments = UseFramework("payments", log_after_execution=False)
+def build_payments() -> BoundedContext:
+    payments = BoundedContext("payments", log_after_execution=False)
 
     @payments.feature(CommandAuthorizePayment)
     class AuthorizePayment(Feature):
@@ -141,7 +141,7 @@ Here they are called directly.
 
 ```python
 class PaymentsAnswersTheSameHostedElsewhere(HostedContextContract):
-    def make_context(self) -> UseFramework:
+    def make_context(self) -> BoundedContext:
         return build_payments()
 
     def calls(self):

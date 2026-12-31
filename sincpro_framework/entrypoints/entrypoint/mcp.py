@@ -12,24 +12,24 @@ Importing it needs no `[mcp]` extra: FastMCP is imported only when a server is b
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.adapters.mcp import mcp
 from sincpro_framework.entrypoints.adapters.mcp.wire import McpTool, McpWire
 from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppService
 from sincpro_framework.entrypoints.domain.surface import Exposure
 from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.entrypoints.services.catalog import Catalog
-from sincpro_framework.use_bus import UseFramework
 
 if TYPE_CHECKING:
     from sincpro_framework.plugins.auth import AccessControl
 
 
 class Entrypoint:
-    """MCP facade over one UseFramework instance: every JSON-safe use case a tool
+    """MCP facade over one bounded context: every JSON-safe use case a tool
     named by its DTO class, with no declaration needed. The declared surface, over one bus
     or several, is `McpGateway`."""
 
-    def __init__(self, framework_instance: UseFramework):
+    def __init__(self, framework_instance: BoundedContext):
         """A catalog over the bus — every use case, until `include` / `exclude` narrow it."""
         self.catalog: Catalog = Catalog(framework_instance)
 

@@ -27,10 +27,10 @@ from sincpro_framework.plugins.conversations.entrypoint.notifications import (
 from sincpro_framework.plugins.conversations.entrypoint.summaries import ConversationListing
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
-def _stored(bus: "UseFramework") -> list[type]:
+def _stored(bus: "BoundedContext") -> list[type]:
     """Every class the conversations of `bus` read and write in its repository: each timeline's
     message class, and what the events, the inbox, the listing and the deliveries keep — the
     deliveries once a subscriber tells through a channel."""
@@ -57,7 +57,7 @@ def _stored(bus: "UseFramework") -> list[type]:
     return found
 
 
-def find_conversation_problems(bus: "UseFramework") -> list[str]:
+def find_conversation_problems(bus: "BoundedContext") -> list[str]:
     """What the conversations `bus` registered leave that will hurt, one sentence each.
 
     - A conversation whose `may` is the framework's: whoever reads the record writes and reads

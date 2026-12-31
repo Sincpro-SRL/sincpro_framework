@@ -143,9 +143,9 @@ def test_the_actor_can_be_read_off_the_bus_the_way_the_docstring_says():
     anyone who followed the documentation. Every other test here supplies its own callable and
     so never touched the documented form.
     """
-    from sincpro_framework import UseFramework
+    from sincpro_framework import BoundedContext
 
-    bus = UseFramework("audited", log_after_execution=False)
+    bus = BoundedContext("audited", log_after_execution=False)
     database = Database("sqlite://", actor=lambda: bus.current_context().get("user.id"))
     mapper_registry.metadata.create_all(database.engine)
     clients = Repository(database)
@@ -163,18 +163,18 @@ def test_the_context_read_outside_a_block_is_empty_rather_than_raising():
     """A callable wired once at startup is asked on every write, including writes that happen
     outside any request — a background job, a migration. It answers nothing, it does not fail.
     """
-    from sincpro_framework import UseFramework
+    from sincpro_framework import BoundedContext
 
-    bus = UseFramework("outside", log_after_execution=False)
+    bus = BoundedContext("outside", log_after_execution=False)
 
     assert bus.current_context().get("user.id") is None
 
 
 def test_the_context_is_read_only_from_outside():
     """The framework owns that dict; opening a context is what writes to it."""
-    from sincpro_framework import UseFramework
+    from sincpro_framework import BoundedContext
 
-    bus = UseFramework("readonly", log_after_execution=False)
+    bus = BoundedContext("readonly", log_after_execution=False)
     with bus.context({"user.id": "ana"}):
         with pytest.raises(TypeError):
             bus.current_context()["user.id"] = "somebody else"

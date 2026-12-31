@@ -50,7 +50,7 @@ it.
 
 | Source | Where it shows in Sincpro |
 |---|---|
-| Eric Evans, [*Domain-Driven Design*](https://www.domainlanguage.com/ddd/) (2003), and the [DDD Reference](https://www.domainlanguage.com/ddd/reference/) | One `UseFramework` bus per bounded context; entities, aggregates, value objects and repositories in the [domain model](domain.md); the context map behind [remote bounded contexts](../entrypoints/remote-contexts.md). |
+| Eric Evans, [*Domain-Driven Design*](https://www.domainlanguage.com/ddd/) (2003), and the [DDD Reference](https://www.domainlanguage.com/ddd/reference/) | Each bounded context is one `BoundedContext`; entities, aggregates, value objects and repositories in the [domain model](domain.md); the context map behind [remote bounded contexts](../entrypoints/remote-contexts.md). |
 | Vaughn Vernon, [*Implementing Domain-Driven Design*](https://www.informit.com/store/implementing-domain-driven-design-9780321834577) (2013) | Aggregates as consistency boundaries saved in one [transaction](persistence/transactions.md); domain events recorded by the aggregate ([events](../application_components/events.md)). |
 | Martin Fowler, [Bounded Context](https://martinfowler.com/bliki/BoundedContext.html), [DDD Aggregate](https://martinfowler.com/bliki/DDD_Aggregate.html), [Value Object](https://martinfowler.com/bliki/ValueObject.html) | The vocabulary of the [Core](README.md) and the [application architecture](application-architecture.md). |
 | Alistair Cockburn, [Hexagonal Architecture](https://alistair.cockburn.us/hexagonal-architecture/) | Domain and use cases at the center; [entrypoints](../entrypoints/README.md) drive them and adapters behind ports are driven by them ([composition](composition.md)). |

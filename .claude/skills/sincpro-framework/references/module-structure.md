@@ -138,8 +138,8 @@ class ApplicationService(_ApplicationService, CtxDependencyContextType):
     pass
 
 
-def config_ctx_framework(name: str) -> UseFramework[CtxDependencyContextType]:
-    instance = UseFramework[CtxDependencyContextType](name)
+def config_ctx_framework(name: str) -> BoundedContext[CtxDependencyContextType]:
+    instance = BoundedContext[CtxDependencyContextType](name)
     register_dependencies(instance)
     return instance
 
@@ -184,4 +184,4 @@ A route, tool, RPC method or consumer for use cases that already exist?
 - `shared/` as the kernel name of a new Python project
 - A root `services/` in a multi-context repo
 - A second dispatcher next to `@bus.feature`
-- A use case, a `UseFramework` or an exception handler inside `entrypoints/`
+- A use case, a `BoundedContext` or an exception handler inside `entrypoints/`

@@ -36,12 +36,12 @@ The context is **the memory of what is running**. It has two halves, and one obj
 | `ContextLevel` | `GLOBAL · ROOT · BUS · ENTRYPOINT · APPLICATION · FEATURE · HOOK · SCOPE` | setting (StrEnum) | `sincpro_framework.context` |
 | `EntrypointKind` | `DIRECT · REST · RPC · GRPC · MCP · QUEUE · CRON · REMOTE` — which entrance opened the flow | setting (StrEnum) | `sincpro_framework.context` |
 | `Origin` | `(level, label, execution_id)` — who said a value | DTO | `sincpro_framework.context` |
-| `bus.context(values, global_scope, kind)` | Opens a scope of the bus for a `with` block (the first of a flow is its ENTRYPOINT); `global_scope=True` writes the bus's own node | function | method of `UseFramework` |
+| `bus.context(values, global_scope, kind)` | Opens a scope of the bus for a `with` block (the first of a flow is its ENTRYPOINT); `global_scope=True` writes the bus's own node | function | method of `BoundedContext` |
 | `self.context` | The same `Context`, in a handler | DTO | attribute of `Feature` / `ApplicationService` |
-| `bus.current_context()` | The same `Context`, read-only | function | method of `UseFramework` |
+| `bus.current_context()` | The same `Context`, read-only | function | method of `BoundedContext` |
 | `ContextExecutor` / `ContextThread` / `in_context(fn)` | A pool, a thread, a wrapped function that start in the submitter's context | adapter | `sincpro_framework.context` |
-| `bus.context_provider(needs, gives)` | A function that derives keys when an execution opens and lacks them — once per scope | decorator | method of `UseFramework` |
-| `bus.context_schema(TypedDict or DTO)` | Validates and types the keys it names when a scope opens | function | method of `UseFramework` |
+| `bus.context_provider(needs, gives)` | A function that derives keys when an execution opens and lacks them — once per scope | decorator | method of `BoundedContext` |
+| `bus.context_schema(TypedDict or DTO)` | Validates and types the keys it names when a scope opens | function | method of `BoundedContext` |
 | `requires_context(*keys)` | Declares keys a use case cannot run without; `ContextRequired` before the handler when missing | decorator | `sincpro_framework.context` |
 | `ContextRequired` | Raised for a declared key that is missing | exception | `sincpro_framework.exceptions` |
 | `Secret` | pydantic's: masked in its `repr`, travels as the value it holds, `.get_secret_value()` where it is used | DTO | `from pydantic import Secret` |
@@ -52,7 +52,7 @@ The context is **the memory of what is running**. It has two halves, and one obj
 | `PipelineRuns.of(by=...)` | The runs of a `Pipeline`: entries of the context's store under `SINCPRO_PIPELINE_CONTEXT`, by the same owner rule as a draft; `read` / `find(pipeline)` / `save`, `EntryConflict` | classmethod | `sincpro_framework.plugins.pipelines` |
 | `InMemoryContexts` / `KeyValueContexts(store, codec)` | One process / every replica over any `KeyValueStore` (Redis, Valkey, Memcached) | adapter | `sincpro_framework.context.adapters.stores` |
 | `PlainCodec` / `TypedCodec(schema)` / `PickleCodec` | How a store writes a context: any language / types back / anything picklable | adapter | `sincpro_framework.context.adapters.codecs` |
-| `bus.store_context_in(store, ttl=, every=, notice_channel=, **sections)` | The bounded context's own store (its own Redis): its level (`bus:<name>`, read by every pod), the nodes of an execution that hands its context on, its caches, idempotency, drafts, runs, leases — never the process or the global; a section named (`cache=`, `interactions=`, …) goes on its own store | function | method of `UseFramework` |
+| `bus.store_context_in(store, ttl=, every=, notice_channel=, **sections)` | The bounded context's own store (its own Redis): its level (`bus:<name>`, read by every pod), the nodes of an execution that hands its context on, its caches, idempotency, drafts, runs, leases — never the process or the global; a section named (`cache=`, `interactions=`, …) goes on its own store | function | method of `BoundedContext` |
 | `StoreSection` + `store_context_in(store, notice_channel=, cache=, idempotency=, drafts=, sessions=, interactions=, pipelines=, notices=, leases=, circuits=, rate_limits=, auth=, objects=)` | What a component saves beside the context, each a section a project puts on a store of its own (a `KeyValueStore`, or a `ContextStore` with its own `entry_ttl`); a section not named stays on the one store. Resolved nearest first: the bus's section → the bus's store → the process's section → the process's store → memory. `bus.store(section)`, `use_context().store(section=…)` | StrEnum + options | `sincpro_framework.context` |
 | `ContextLevel.GLOBAL` | Above every process: what every service that set the same process store (`store_context_in`) shares — `use_context().at(ContextLevel.GLOBAL)` | enum member | `sincpro_framework.context` |
 | `use_context().sessions(idle_for=30 d, at_most=None, namespace=)` → `Sessions` | A sign-in that lasts while used: `.open(values)` → `Session(id, values, opened_at, expires_at)`, `.get(id)` (slides the expiry with `touch`), `.save(id, values)`, `.take(id)` (a code used once), `.close(id)`; `idle_for=None` until closed; on the context's KeyValueStore under `session:<namespace>:<id>`; raises `StoreUnavailable` while the store is down | facade | `sincpro_framework.context` / `sincpro_framework.context.services.sessions` |
@@ -61,7 +61,7 @@ The context is **the memory of what is running**. It has two halves, and one obj
 | `Execution` / `use_context().execution` | `execution_id`, `causation_id`, `correlation_id`, `use_case`, `bus`, `level`, `started_at` | DTO / function | `sincpro_framework.context` |
 | `Chain.after(cause, correlation, own)` | `(causation_id, correlation_id)` of something caused — the one rule an execution and `DomainEvent.caused_by` share | DTO | `sincpro_framework.context` |
 | `Owner.of(context, by)` / `Owner.BY_TENANT` / `Owner.BY_TENANT_AND_USER` | Whose something saved is (a draft, a pipeline run, a cached answer): the keys of `by` with what the context says, encoded | DTO | `sincpro_framework.context` |
-| `bus.execution_ids(fn)` | Mint execution ids with another generator (ULID, UUID v4) | function | method of `UseFramework` |
+| `bus.execution_ids(fn)` | Mint execution ids with another generator (ULID, UUID v4) | function | method of `BoundedContext` |
 | `carrying(values, kind)` | Opens a flow for code that is not a bus call (a cron tick, a poll tick) | function | `sincpro_framework.context` |
 | `ContextKey` | The keys the framework reads: `USER_ID`, `TENANT_ID`, `TENANT_IDS`, `EXECUTION_ID`, `CAUSATION_ID`, `CORRELATION_ID`, `LANG` (the call's language), `PREFERRED_LANGS` (what `Accept-Language` prefers; the first is `LANG` when nothing set it — a provider that gives `LANG` wins) — a member is its text (`"user_id"`) | setting (StrEnum) | `sincpro_framework.context` |
 
@@ -120,7 +120,7 @@ task; nodes are immutable mappings replaced whole (copy-on-write), so threads ne
 **In a consumer service:**
 
 ```text
-domains/<ctx>/infrastructure/framework.py    bus = UseFramework(...); bus.context_schema(MyContext)
+domains/<ctx>/infrastructure/framework.py    bus = BoundedContext(...); bus.context_schema(MyContext)
 domains/<ctx>/infrastructure/context.py      @bus.context_provider(...) functions; bus.store_context_in(...)
 domains/<ctx>/services/*.py                  read self.context / use_context(); @requires_context where a key is vital
 domains/<ctx>/adapters/*.py                  read use_context() (tenant, credentials) — never write
@@ -176,10 +176,10 @@ known (an entrance, a block), read it where it is needed, and never pass it as a
 ```python
 from pydantic import Secret
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import Feature, BoundedContext
 from sincpro_framework.context import requires_context
 
-siat = UseFramework("siat")
+siat = BoundedContext("siat")
 siat.context_schema(SIATContext)                      # SIAT_ENV=2 arrives SIATEnvironment.TEST
 
 

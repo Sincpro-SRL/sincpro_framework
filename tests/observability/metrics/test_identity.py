@@ -11,7 +11,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.observability.domain import ObservabilityIdentity, installed_version
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
@@ -31,8 +31,8 @@ class CommandPing(DataTransferObject):
     pass
 
 
-def _bus(name: str, package: str = "sincpro-framework") -> UseFramework:
-    bus = UseFramework(name, package=package, log_after_execution=False)
+def _bus(name: str, package: str = "sincpro-framework") -> BoundedContext:
+    bus = BoundedContext(name, package=package, log_after_execution=False)
 
     @bus.feature(CommandPing)
     class Ping(Feature):

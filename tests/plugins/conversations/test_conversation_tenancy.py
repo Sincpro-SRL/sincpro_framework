@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import Column, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import (
     Repository,
     map_aggregates,
@@ -150,8 +150,8 @@ LUIS_AT_ACME = {"user_id": "luis", "tenant_id": "acme"}
 EVA_AT_GLOBEX = {"user_id": "eva", "tenant_id": "globex"}
 
 
-def _desk(repository: Repository) -> UseFramework:
-    bus = UseFramework("desk", log_after_execution=False)
+def _desk(repository: Repository) -> BoundedContext:
+    bus = BoundedContext("desk", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature([CommandPostTicketMessage, QueryTicketTimeline])
@@ -191,7 +191,7 @@ def _desk(repository: Repository) -> UseFramework:
     return bus
 
 
-def _delivered(bus: UseFramework, repository: Repository) -> None:
+def _delivered(bus: BoundedContext, repository: Repository) -> None:
     """Each event handed to the subscriber in the context it was written in — its tenant, its
     actor —, what `publish_on_commit` does in the process the post ran in, and a broker with
     `QueueOptions(trust_context=True)`."""

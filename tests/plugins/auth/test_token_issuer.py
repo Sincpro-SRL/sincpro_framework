@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 import fakeredis
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.data_layer.store import StoreUnavailable
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -530,7 +530,7 @@ def test_a_logout_holds_on_a_bounded_context_with_a_store_of_its_own() -> None:
         refresh_tokens=KeyValueRefreshTokens(),
         revocations=KeyValueRevocations(),
     )
-    members = UseFramework("members-own-store", log_after_execution=False)
+    members = BoundedContext("members-own-store", log_after_execution=False)
     members.store_context_in(KeyValueContexts(InMemoryKeyValue()))
     access = AccessControl(providers=[JwtProvider.for_token_issuer(sessions)])
 
@@ -562,7 +562,7 @@ def test_replicas_of_a_bounded_context_share_its_sessions_through_its_own_store(
     class Renewed(DataTransferObject):
         refresh_token: str
 
-    def replica(name: str) -> UseFramework:
+    def replica(name: str) -> BoundedContext:
         sessions = TokenIssuer(
             "https://example.com",
             audience="portal",
@@ -570,7 +570,7 @@ def test_replicas_of_a_bounded_context_share_its_sessions_through_its_own_store(
             refresh_tokens=KeyValueRefreshTokens(),
             revocations=KeyValueRevocations(),
         )
-        members = UseFramework(name, log_after_execution=False)
+        members = BoundedContext(name, log_after_execution=False)
         members.store_context_in(KeyValueContexts(shared))
 
         @members.feature(CommandSignIn)

@@ -126,7 +126,7 @@ class SincproFrameworkNotBuilt(ProgrammingError):
 
 class BusAlreadyBuilt(ProgrammingError):
     """Something was registered where it would never run, because what reads it is already
-    built — a cron on a cron registry already serving. A `UseFramework` never raises it: what is
+    built — a cron on a cron registry already serving. A `BoundedContext` never raises it: what is
     registered on one after its build answers from the next execution."""
 
 

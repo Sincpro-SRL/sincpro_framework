@@ -60,7 +60,7 @@ flowchart LR
 ### A Feature, and what puts it together with another thing
 
 ```python
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 
 
 class CommandReserve(DataTransferObject):
@@ -87,8 +87,8 @@ class Prices:
         return 10
 
 
-def new_shop() -> UseFramework:
-    shop = UseFramework("shop-handlers", log_after_execution=False)
+def new_shop() -> BoundedContext:
+    shop = BoundedContext("shop-handlers", log_after_execution=False)
     shop.add_dependency("prices", Prices())
 
     @shop.feature(CommandReserve)
@@ -292,7 +292,7 @@ A `@dataclass` is for what validation cannot do, or would undo:
 | `self.context` | The [context](context.md) of this execution, as a mapping |
 | `self.feature_bus` | In an ApplicationService only: `self.feature_bus(Command(…), Response)` |
 
-### The bus (`UseFramework`)
+### `BoundedContext`
 
 | Name | What it does |
 |---|---|
@@ -301,8 +301,8 @@ A `@dataclass` is for what validation cannot do, or would undo:
 | `bus.deps.<name>` | A dependency, from outside of a handler |
 | `bus.build_root_bus()` | Builds it now, so that a mistake in the wiring is told when the service starts |
 | `bus.handler_of(Command)`, `.handlers()`, `.replaced_for(Command)` | Which class answers it; all of them; whose place it took |
-| `bus.fresh()` | Another bus with the same registrations, not built: a test's own |
-| `bus.extend(function)` | Registers a component whole, on this bus and on each one `fresh()` makes |
+| `bus.fresh()` | The same registrations again, not built: a test's own |
+| `bus.extend(function)` | Registers a component whole, on this one and on each one `fresh()` makes |
 | `bus.get_async_bus()` | `await` it from a coroutine: [asynchronous callers](async.md) |
 
 ### What is refused
@@ -324,6 +324,6 @@ A `@dataclass` is for what validation cannot do, or would undo:
   it stopped.
 - **An ApplicationService does not call another one.** What two of them share is a Feature.
 
-[Bases](../../sincpro_framework/sincpro_abstractions.py) · [Bus](../../sincpro_framework/use_bus.py) ·
-[Tests](../../tests/core/use_bus/test_use_framework.py) · [Execution](execution.md) ·
+[Bases](../../sincpro_framework/sincpro_abstractions.py) · [Bus](../../sincpro_framework/bounded_context.py) ·
+[Tests](../../tests/core/bounded_context/test_registering_and_executing.py) · [Execution](execution.md) ·
 [Where each file goes](application-architecture.md)

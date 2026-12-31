@@ -153,7 +153,7 @@ def test_a_request_and_its_dto_are_one_service_and_the_dto_names_its_context(mon
     and each keeps its own provider. Same trace_id, because OTel propagates through
     contextvars.
     """
-    from sincpro_framework import DataTransferObject, Feature, UseFramework
+    from sincpro_framework import BoundedContext, DataTransferObject, Feature
 
     monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     monkeypatch.setattr(framework_settings, "app_release", "sincpro-odoo-mcp:0.8.0")
@@ -163,7 +163,7 @@ def test_a_request_and_its_dto_are_one_service_and_the_dto_names_its_context(mon
     class Quote(DataTransferObject):
         amount: int
 
-    framework = UseFramework("sales_mcp", log_after_execution=False)
+    framework = BoundedContext("sales_mcp", log_after_execution=False)
     framework.observability._module_name = "not_a_distribution"
 
     @framework.feature(Quote)
@@ -310,7 +310,7 @@ def test_the_whole_service_boot(monkeypatch, capsys):
     """
     from sincpro_log.logger import create_logger
 
-    from sincpro_framework import DataTransferObject, Feature, UseFramework
+    from sincpro_framework import BoundedContext, DataTransferObject, Feature
 
     monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     monkeypatch.setattr(framework_settings, "app_release", "sincpro-odoo-mcp:0.8.0")
@@ -322,7 +322,7 @@ def test_the_whole_service_boot(monkeypatch, capsys):
 
     buses = []
     for name in ("common_mcp", "sales_mcp"):
-        framework = UseFramework(name, log_after_execution=False)
+        framework = BoundedContext(name, log_after_execution=False)
         framework.observability._module_name = "not_a_distribution"
 
         @framework.feature(ListTools)

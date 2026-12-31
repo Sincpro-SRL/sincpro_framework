@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.caching import QueryCachePolicy
 from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
 from sincpro_framework.data_layer.orm import (
@@ -63,10 +63,10 @@ class CommandShip(DataTransferObject):
     shipment_id: str
 
 
-def _shop(tmp_path: Path) -> tuple[UseFramework, list[str]]:
+def _shop(tmp_path: Path) -> tuple[BoundedContext, list[str]]:
     database = Database(f"sqlite:///{tmp_path / 'shop.sqlite3'}")
     MAPPING.metadata.create_all(database.engine)
-    shop = UseFramework("shop-cache", log_after_execution=False)
+    shop = BoundedContext("shop-cache", log_after_execution=False)
     shop.add_dependency("repository", Repository(database))
     counted: list[str] = []
     shop.add_dependency("counted", counted)

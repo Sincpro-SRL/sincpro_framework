@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Table, Text, select
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework, exceptions, problem_of
+from sincpro_framework import BoundedContext, exceptions, problem_of
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -300,8 +300,8 @@ class CommandEditTicket(Edit[Ticket, ResponseEditTicket]):
     pass
 
 
-def a_help_desk(store: Repository) -> UseFramework:
-    bus = UseFramework("help-desk", log_after_execution=False)
+def a_help_desk(store: Repository) -> BoundedContext:
+    bus = BoundedContext("help-desk", log_after_execution=False)
     bus.add_dependency("repository", store)
     bus.store_context_in(InMemoryContexts())
 
@@ -312,7 +312,7 @@ def a_help_desk(store: Repository) -> UseFramework:
     return bus
 
 
-def saved(bus: UseFramework, **sent) -> ResponseEditTicket:
+def saved(bus: BoundedContext, **sent) -> ResponseEditTicket:
     answer = bus(CommandEditTicket(action=EditAction.SAVE, **sent), ResponseEditTicket)
     assert answer is not None
     return answer

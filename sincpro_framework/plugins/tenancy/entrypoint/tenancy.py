@@ -80,8 +80,8 @@ from sincpro_framework.plugins.tenancy.services.tenant_buses import tenant_buses
 from sincpro_framework.plugins.tenancy.services.views import IsolatedRepository
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.data_layer.migrations import Migrations
-    from sincpro_framework.use_bus import UseFramework
 
 TENANCY_SEQUENCE = -(10**9) + 1
 """Just inside the guard of auth: the tenant is resolved once the caller is known, and before
@@ -193,7 +193,7 @@ class Tenancy:
         )
         self._warned: set[tuple[str, type]] = set()
         """The undecided use cases already logged, with the aggregate each touched."""
-        self._buses: list[tuple[UseFramework, WhenUndeclared]] = []
+        self._buses: list[tuple[BoundedContext, WhenUndeclared]] = []
         """The buses it is on, with what their undeclared use cases get."""
         self._declared: set[type] = set()
         """The use cases declared through its decorators."""
@@ -564,7 +564,7 @@ class Tenancy:
         return door if handler is None else door(handler)
 
     # --- what the bus runs --------------------------------------------------------------
-    def _attach(self, bus: "UseFramework", when_undeclared: WhenUndeclared) -> None:
+    def _attach(self, bus: "BoundedContext", when_undeclared: WhenUndeclared) -> None:
         """What `on(bus)` wires, and every generation of the bus wires again: the interceptor
         that resolves the tenant and runs what each use case declared — asked by the guard of
         auth too, when there is one —, and `self.tenancy`."""
@@ -577,7 +577,7 @@ class Tenancy:
         tenant_buses[bus] = (self, when_undeclared)
 
     def on(
-        self, bus: "UseFramework", when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE
+        self, bus: "BoundedContext", when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE
     ) -> "Tenancy":
         """Resolves and validates the tenant context of every execution of `bus`, runs what its
         use cases declare, and injects this object in its handlers as `self.tenancy`.
@@ -593,13 +593,13 @@ class Tenancy:
 
     # --- what it says about itself ------------------------------------------------------
     @classmethod
-    def of(cls, bus: "UseFramework") -> "Tenancy | None":
+    def of(cls, bus: "BoundedContext") -> "Tenancy | None":
         """The `Tenancy` on `bus`, or `None` when none is — what a wire asks to publish what each
         use case decided, as `AccessControl.of(bus)` for auth."""
         found = tenant_buses.get(bus)
         return found[0] if found is not None and isinstance(found[0], Tenancy) else None
 
-    def decision_of(self, bus: "UseFramework", command: type) -> str | None:
+    def decision_of(self, bus: "BoundedContext", command: type) -> str | None:
         """What it does with `command` on `bus`, in `describe()`'s words — what a wire publishes
         beside the operation (`x-sincpro-tenancy`).
 

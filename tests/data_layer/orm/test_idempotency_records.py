@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.caching import AlreadyInProgress
 from sincpro_framework.data_layer.caching.domain.idempotency_records import (
     IdempotencyRecord,
@@ -69,10 +69,10 @@ def records(ledger: Repository) -> DatabaseIdempotencyRecords:
 
 def opening(
     name: str, ledger: Repository, records: DatabaseIdempotencyRecords, fails: list[str]
-) -> UseFramework:
+) -> BoundedContext:
     """A bus whose `Open` saves an owner exactly once — and fails after the save while `fails`
     holds something."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
     bus.add_dependency("repository", ledger)
 
     @bus.feature(CommandOpen)
@@ -139,7 +139,7 @@ def test_a_duplicate_in_flight_is_refused_at_once(tmp_path):
     declare()
     ledger = Repository(fresh(f"sqlite:///{tmp_path / 'ledger.sqlite3'}", bank.metadata))
     records = DatabaseIdempotencyRecords(ledger.database, records_table)
-    bus = UseFramework("exactly-once-in-flight", log_after_execution=False)
+    bus = BoundedContext("exactly-once-in-flight", log_after_execution=False)
     refused: list[str] = []
 
     @bus.feature(CommandOpen)

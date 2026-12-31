@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from google.protobuf.struct_pb2 import Struct
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, entrypoints
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, entrypoints
 from sincpro_framework.entrypoints import (
     GrpcGateway,
     RestGateway,
@@ -46,7 +46,7 @@ class CommandApprovePayment(DataTransferObject):
     amount: int
 
 
-def _billing() -> UseFramework:
+def _billing() -> BoundedContext:
     """A billing context whose one command needs `BillingPermission.ISSUE`, granted to Keycloak's
     `accountant` client role."""
     auth = AccessControl[BillingPermission](
@@ -57,7 +57,7 @@ def _billing() -> UseFramework:
             )
         ]
     )
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE)
@@ -191,7 +191,7 @@ def test_a_refusal_in_spanish_is_an_ascii_challenge_and_a_whole_sentence_in_the_
     auth = AccessControl[BillingPermission](
         providers=[JwtProvider(issuer(), resolvers=[_Disabled()])]
     )
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE)

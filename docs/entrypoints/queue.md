@@ -225,7 +225,7 @@ from faststream.kafka import KafkaBroker, TestKafkaBroker
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.data_layer.orm import (
     Database,
     DatabaseIdempotencyRecords,
@@ -264,7 +264,7 @@ class CommandIssueInvoice(DataTransferObject):
     amount: int
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 billing.add_dependency("repository", repository)
 tax_service = {"failures_left": 1}
 

@@ -13,9 +13,9 @@ from weakref import WeakKeyDictionary
 from sincpro_framework.plugins.auth.access_control.domain.access import Access
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
-guarded_buses: "WeakKeyDictionary[UseFramework, Access]" = WeakKeyDictionary()
+guarded_buses: "WeakKeyDictionary[BoundedContext, Access]" = WeakKeyDictionary()
 """The `AccessControl` guarding each bus of the process, by the bus."""
 
 

@@ -13,21 +13,21 @@ are the build order. A cycle between contexts is already refused by the architec
 
 This is the memory of this process. Another replica builds its own. A context another
 service hosts is reached through the context map, not through this registry. Creating a
-`UseFramework` does not add it: tests build many buses under one name, and `fresh()` builds
+`BoundedContext` does not add it: tests build many buses under one name, and `fresh()` builds
 a generation that is not the context's bus until the project adds it.
 """
 
 import threading
 
 from sincpro_framework import exceptions
-from sincpro_framework.use_bus import UseFramework
+from sincpro_framework.bounded_context import BoundedContext
 
 
 class Registry:
-    """One process's buses, keyed by `UseFramework.name`, in the order `add` was called."""
+    """One process's buses, keyed by `BoundedContext.name`, in the order `add` was called."""
 
     def __init__(self) -> None:
-        self._buses: dict[str, UseFramework] = {}
+        self._buses: dict[str, BoundedContext] = {}
         self._lock = threading.Lock()
 
     def _serving(self) -> None:
@@ -37,7 +37,7 @@ class Registry:
             if bus.is_reference:
                 del self._buses[name]
 
-    def add(self, bus: UseFramework) -> None:
+    def add(self, bus: BoundedContext) -> None:
         """Remember `bus`. Adding the same object again does nothing. A different bus under
         the same name is refused: two contexts in one process do not share a name.
 
@@ -61,7 +61,7 @@ class Registry:
                 raise exceptions.BusAlreadyRegistered(bus.name)
             self._buses[bus.name] = bus
 
-    def get(self, name: str) -> UseFramework:
+    def get(self, name: str) -> BoundedContext:
         """The bus registered under `name`.
 
             registry.get("billing")     ->  billing
@@ -76,7 +76,7 @@ class Registry:
             except KeyError:
                 raise exceptions.BusNotRegistered(name) from None
 
-    def all(self) -> tuple[UseFramework, ...]:
+    def all(self) -> tuple[BoundedContext, ...]:
         """Every bus this process serves, in the order they were added."""
         with self._lock:
             self._serving()

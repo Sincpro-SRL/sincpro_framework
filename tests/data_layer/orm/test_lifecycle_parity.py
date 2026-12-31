@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -32,7 +32,7 @@ def stores(request) -> Callable[[Hooks], IRepository]:
 
 
 def given(**dependencies: Any) -> Hooks:
-    bus = UseFramework("lifecycle-parity", log_after_execution=False)
+    bus = BoundedContext("lifecycle-parity", log_after_execution=False)
     for name, value in dependencies.items():
         bus.add_dependency(name, value)
     return Hooks(None).inject(bus)

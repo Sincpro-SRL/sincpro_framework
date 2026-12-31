@@ -74,10 +74,10 @@ sequenceDiagram
 ```python
 from datetime import timedelta
 
-from sincpro_framework import DataTransferObject, DryRunnable, Feature, Preview, UseFramework
+from sincpro_framework import DataTransferObject, DryRunnable, Feature, Preview, BoundedContext
 from sincpro_framework.data_layer.caching import IdempotencyOutcome, KeyReused
 
-payments = UseFramework("payments", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
 paid: list[str] = []
 
 
@@ -128,7 +128,7 @@ class ResponseIssueReceipt(DataTransferObject):
     number: int
 
 
-receipts = UseFramework("receipts", log_after_execution=False)
+receipts = BoundedContext("receipts", log_after_execution=False)
 issued: list[int] = []
 
 
@@ -183,7 +183,7 @@ class ResponseRefund(DataTransferObject):
     refunded: int
 
 
-refunds = UseFramework("refunds", log_after_execution=False)
+refunds = BoundedContext("refunds", log_after_execution=False)
 refunds.idempotency.declare_for(WriteCommand, expires_after=timedelta(minutes=2))
 refunded: list[int] = []
 
@@ -238,7 +238,7 @@ map_aggregates(tables, {Receipt: receipt_table})
 database = Database("sqlite://")
 tables.metadata.create_all(database.engine)
 
-ledger = UseFramework("ledger", log_after_execution=False)
+ledger = BoundedContext("ledger", log_after_execution=False)
 ledger.add_dependency("repository", Repository(database))
 records = DatabaseIdempotencyRecords(database, records_table)
 

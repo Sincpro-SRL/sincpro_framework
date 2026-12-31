@@ -19,7 +19,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table, Text, select, text
 from sqlalchemy.orm import aliased, registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.exceptions import ProgrammingError
 from sincpro_framework.data_layer.orm import (
@@ -303,7 +303,7 @@ def test_a_draft_that_gives_the_order_a_route_is_read_with_the_order_s_relations
             id="1", customer_id="ana", lines=[Line(id="1-pen", order_id="1", product="pen")]
         )
     )
-    desk = UseFramework("orders", log_after_execution=False)
+    desk = BoundedContext("orders", log_after_execution=False)
     desk.add_dependency("repository", store)
     desk.store_context_in(InMemoryContexts())
 

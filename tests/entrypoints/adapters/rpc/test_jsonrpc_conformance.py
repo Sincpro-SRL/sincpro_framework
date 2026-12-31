@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.entrypoints import RpcGateway, rpc
 from sincpro_framework.entrypoints.adapters.rpc.errors import (
     INVALID_PARAMS,
@@ -177,8 +177,8 @@ BY_NAME: dict[str, Callable[[list[Any]], dict[str, Any]]] = {
 }
 
 
-def _spec_bus(ran: list[tuple[str, Any]]) -> UseFramework:
-    spec = UseFramework("jsonrpc-spec", log_after_execution=False)
+def _spec_bus(ran: list[tuple[str, Any]]) -> BoundedContext:
+    spec = BoundedContext("jsonrpc-spec", log_after_execution=False)
 
     @spec.feature(Subtract)
     @rpc()

@@ -34,7 +34,7 @@ from sincpro_framework.common.naming import imported_object
 from sincpro_framework.remote_execution.domain.address import HostTls
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 READY = "sincpro-host-ready "
 """The line a hosting process writes once it listens — the rest of its stdout is its logs."""
@@ -110,7 +110,7 @@ class _ProcessHost(OpenHost):
             self._process.wait()
 
 
-def _internal_server(contexts: Sequence["UseFramework"]) -> Any:
+def _internal_server(contexts: Sequence["BoundedContext"]) -> Any:
     """A gRPC server hosting `contexts` for calling services — the open host and its health,
     and nothing a public client could discover."""
     from sincpro_framework.remote_execution.entrypoint.grpc import open_host
@@ -144,7 +144,7 @@ def _listening(server: Any, address: str, tls: "HostTls | None") -> str:
     return _bound(address, server.add_secure_port(address, credentials))
 
 
-def _import_path(context: "UseFramework") -> str:
+def _import_path(context: "BoundedContext") -> str:
     """Where `context` can be imported from — `module:attribute` of the first loaded module that
     holds it, so a fresh process can import it."""
     for name, module in sorted(sys.modules.items()):
@@ -214,7 +214,7 @@ def _started(paths: Sequence[str], address: str, tls: HostTls | None = None) -> 
 
 @overload
 def serve_contexts(
-    contexts: "Sequence[UseFramework | str]",
+    contexts: "Sequence[BoundedContext | str]",
     address: str,
     attach: Literal[Attach.FOREGROUND] = Attach.FOREGROUND,
     tls: HostTls | None = None,
@@ -223,7 +223,7 @@ def serve_contexts(
 
 @overload
 def serve_contexts(
-    contexts: "Sequence[UseFramework | str]",
+    contexts: "Sequence[BoundedContext | str]",
     address: str,
     attach: Literal[Attach.THREAD, Attach.PROCESS],
     tls: HostTls | None = None,
@@ -231,7 +231,7 @@ def serve_contexts(
 
 
 def serve_contexts(
-    contexts: "Sequence[UseFramework | str]",
+    contexts: "Sequence[BoundedContext | str]",
     address: str,
     attach: Attach = Attach.FOREGROUND,
     tls: HostTls | None = None,

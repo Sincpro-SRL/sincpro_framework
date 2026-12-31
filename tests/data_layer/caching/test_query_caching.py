@@ -16,9 +16,9 @@ import pytest
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.data_layer.caching import QueryCachePolicy
@@ -68,8 +68,8 @@ class ResponsePing(DataTransferObject):
     pong: bool
 
 
-def _billing(repository: MemoryRepository, executions: list[str]) -> UseFramework:
-    billing = UseFramework("billing-cache", log_after_execution=False)
+def _billing(repository: MemoryRepository, executions: list[str]) -> BoundedContext:
+    billing = BoundedContext("billing-cache", log_after_execution=False)
     billing.add_dependency("repository", repository)
     billing.add_dependency("executions", executions)
 
@@ -113,7 +113,7 @@ STORES: dict[str, Callable[[ManualClock], KeyValueStore]] = {
 
 @dataclass
 class World:
-    billing: UseFramework
+    billing: BoundedContext
     caching: QueryCaching
     repository: MemoryRepository
     executions: list[str]
@@ -330,7 +330,7 @@ def test_an_event_from_another_process_lets_go_of_what_depends_on_it():
 
 
 def test_a_query_without_a_declared_response_cannot_be_cached():
-    billing = UseFramework("undeclared", log_after_execution=False)
+    billing = BoundedContext("undeclared", log_after_execution=False)
 
     @billing.feature(QueryPing)
     class Ping(Feature):

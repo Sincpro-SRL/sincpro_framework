@@ -28,7 +28,7 @@ from sincpro_framework.plugins.tenancy.services.discrimination import Discrimina
 from sincpro_framework.plugins.tenancy.services.resolution import Resolution
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 UNDECLARED = {
     WhenUndeclared.ISOLATE: "undeclared: isolated by the bus",
@@ -48,7 +48,7 @@ class TenantInterceptor:
 
     def __init__(
         self,
-        bus: "UseFramework",
+        bus: "BoundedContext",
         resolution: Resolution,
         discriminators: Discriminators,
         when_undeclared: WhenUndeclared,

@@ -64,11 +64,11 @@ splits a context without changing its callers.
 
 ### Topology: one process first, a context on its own host later
 
-Every bounded context is a `UseFramework` bus. A process composes the buses it needs, and a
+Every bounded context is one `BoundedContext`. A process composes the ones it needs, and a
 gateway publishes them. By default every context runs in the process that composes it.
 
 A context runs elsewhere when the configuration says so. The calling process then holds a
-**reference**: a bus with the same registrations that forwards each execution to the host,
+**reference**: a `BoundedContext` with the same registrations that forwards each execution to the host,
 never builds its Features and never resolves its dependencies. `payments(command, Response)` is
 the same call in both topologies; the answer is the declared DTO, and a domain error arrives as
 its own class. Only failures of the network itself are new (`ContextUnavailable`,
@@ -215,7 +215,7 @@ from dataclasses import dataclass
 
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.entrypoints import RestGateway, Profile
 from sincpro_framework.entrypoints.__main__ import main
@@ -244,7 +244,7 @@ class InvoicePaid(DomainEvent):
     name = "billing.invoice.v1.paid"
 
 
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 @billing.feature(CommandIssueInvoice)
@@ -253,7 +253,7 @@ class IssueInvoice(Feature):
         return ResponseIssueInvoice(number="F-0001")
 
 
-payments = UseFramework("payments", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
 
 
 @payments.feature(CommandCapturePayment)
@@ -262,7 +262,7 @@ class CapturePayment(Feature):
         return ResponseCapturePayment(captured=True)
 
 
-audit = UseFramework("audit", log_after_execution=False)
+audit = BoundedContext("audit", log_after_execution=False)
 
 
 @audit.feature(InvoicePaid)
@@ -398,10 +398,10 @@ products share, not for a separate wire.
 | `OTEL_SERVICE_NAME` | Environment | The deployment's name when `APP_RELEASE` is absent. |
 | `context_map` | Settings | `[{context, at}]`: the bounded contexts another service hosts. |
 | `SINCPRO_CONTEXT_MAP` | Environment | `billing=grpc://host:port?timeout=5,...`, winning over `context_map` per context. |
-| `UseFramework.hosted_by(address, circuit_breaker=None)` | Method | Places the context on a host in code; `address` is a URL or a `HostedAt`. |
-| `UseFramework.run_here()` | Method | Keeps the context in this process whatever the map says. |
-| `UseFramework.serve(address, attach=Attach.FOREGROUND)` | Method | Hosts the context over gRPC; `Attach.THREAD` and `Attach.PROCESS` return an `OpenHost`. |
-| `UseFramework.is_reference`, `UseFramework.hosted_at` | Properties | Whether the bus forwards its calls, and to which address. |
+| `BoundedContext.hosted_by(address, circuit_breaker=None)` | Method | Places the context on a host in code; `address` is a URL or a `HostedAt`. |
+| `BoundedContext.run_here()` | Method | Keeps the context in this process whatever the map says. |
+| `BoundedContext.serve(address, attach=Attach.FOREGROUND)` | Method | Hosts the context over gRPC; `Attach.THREAD` and `Attach.PROCESS` return an `OpenHost`. |
+| `BoundedContext.is_reference`, `BoundedContext.hosted_at` | Properties | Whether the bus forwards its calls, and to which address. |
 | `Scheme` | StrEnum | `GRPC`, `GRPCS` (TLS), `HTTP`, `HTTPS`. |
 | `Attach` | StrEnum | `FOREGROUND`, `THREAD`, `PROCESS`. |
 | `GET /healthz`, `GET /readyz` | Routes | Liveness and readiness on every HTTP gateway; see [readiness](readiness.md). |

@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import ContextThread, EntrypointKind, use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -105,8 +105,8 @@ def billing(
     tenancy: Tenancy,
     store: MemoryRepository,
     when_undeclared: WhenUndeclared | None = None,
-) -> UseFramework:
-    bus = UseFramework("explicit-billing", log_after_execution=False)
+) -> BoundedContext:
+    bus = BoundedContext("explicit-billing", log_after_execution=False)
     bus.add_dependency("store", store)
     if when_undeclared is None:
         tenancy.on(bus)
@@ -176,7 +176,7 @@ def tenancy() -> Tenancy:
     return Tenancy(catalog=InMemoryTenantCatalog.of("acme", "globex"))
 
 
-def _count(bus: UseFramework, dto: DataTransferObject, context: dict | None = None) -> int:
+def _count(bus: BoundedContext, dto: DataTransferObject, context: dict | None = None) -> int:
     with bus.context(context or {}):
         return bus(dto, ResponseCount).value
 
@@ -322,7 +322,7 @@ class CountingContexts(InMemoryContexts):
 
 def _saves_per_execution(with_tenancy: bool) -> int:
     contexts = CountingContexts()
-    bus = UseFramework(f"explicit-saves-{with_tenancy}", log_after_execution=False)
+    bus = BoundedContext(f"explicit-saves-{with_tenancy}", log_after_execution=False)
     bus.store_context_in(contexts)
     if with_tenancy:
         tenancy = Tenancy()
@@ -408,7 +408,7 @@ def test_what_runs_after_a_crossing_use_case_never_inherits_its_crossing(tenancy
     """A completion listener runs once the report answered: the audit bus it calls isolates
     its undeclared use case in acme, as when called alone."""
     report = billing(tenancy, store)
-    audit = UseFramework("explicit-audit", log_after_execution=False)
+    audit = BoundedContext("explicit-audit", log_after_execution=False)
     audit.add_dependency("store", store)
     tenancy.on(audit, when_undeclared=WhenUndeclared.ISOLATE)
     audited: list[int] = []
@@ -580,7 +580,7 @@ def test_the_code_works_in_a_tenant_being_set_up_or_taken_down_by_naming_its_sta
 
 def test_a_caller_never_names_a_tenant_that_is_not_served():
     tenancy = Tenancy(catalog=LIFECYCLE)
-    bus = UseFramework("explicit-lifecycle", log_after_execution=False)
+    bus = BoundedContext("explicit-lifecycle", log_after_execution=False)
     tenancy.on(bus)
 
     @bus.feature(QueryCurrencies)
@@ -599,7 +599,7 @@ class CommandProvision(DataTransferObject):
 
 def test_once_per_tenant_in_a_status_a_cron_sets_up_every_new_tenant():
     tenancy = Tenancy(catalog=LIFECYCLE)
-    bus = UseFramework("explicit-provisioning", log_after_execution=False)
+    bus = BoundedContext("explicit-provisioning", log_after_execution=False)
     tenancy.on(bus)
     provisioned: list[str | None] = []
 

@@ -54,9 +54,9 @@ tree of a whole flow from its parts.
 
 ## How Sincpro does it, where it differs, and why
 
-**One bus per bounded context.** `UseFramework("sales")` is the context's bus. A call is
+**One object per bounded context.** `BoundedContext("sales")` is the bounded context, and a call is
 `sales(command)` or `sales(command, Response)`; the response type only informs the type checker.
-The bus routes by the DTO's class to the single handler registered for it. A DTO registered twice
+Its bus routes by the DTO's class to the single handler registered for it. A DTO registered twice
 is refused (`DTOAlreadyRegistered`); an unregistered DTO raises `UnknownDTOToExecute`, most often
 because the handler's module was never imported.
 
@@ -109,7 +109,7 @@ from the next execution; an execution in progress finishes on the generation it 
 
 ```mermaid
 flowchart TD
-    A["sales(dto) — UseFramework.__call__"] --> B{reference to a context<br/>hosted elsewhere?}
+    A["sales(dto) — BoundedContext.__call__"] --> B{reference to a context<br/>hosted elsewhere?}
     B -- yes --> R["forward to the hosting service"]
     B -- no --> C["build or rebuild the generation,<br/>open a scope when no entrance did"]
     C --> D["FrameworkBus: mark the outermost call;<br/>route by DTO class"]
@@ -143,7 +143,7 @@ from sincpro_framework import (
     CallNext,
     DataTransferObject,
     Feature,
-    UseFramework,
+    BoundedContext,
     exceptions,
 )
 from sincpro_framework.ddd.exceptions import DomainError
@@ -184,7 +184,7 @@ class CardDeclined(DomainError):
     pass
 
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 numbers = count(1)
 sales.execution_ids(lambda: f"E{next(numbers)}")       # readable ids for this example
 ran: list[tuple[str, str, str | None, str]] = []
@@ -343,7 +343,7 @@ assert trail == [
 
 | API | Effect |
 |---|---|
-| `UseFramework(name, log_after_execution=True, ...)` | The bus of the bounded context `name`; built on its first call |
+| `BoundedContext(name, log_after_execution=True, ...)` | The bounded context `name`; its bus is built on the first call |
 | `@bus.feature(Command, replaces=None)` | Registers the decorated class as the Feature that answers `Command` |
 | `@bus.app_service(Command, replaces=None)` | Registers the decorated class as the ApplicationService that answers `Command` |
 | `bus.add_dependency(name, value, replaces=...)` | Injects `value` as `self.<name>` on every handler |
@@ -414,7 +414,7 @@ The context keys are `ContextKey.EXECUTION_ID`, `ContextKey.CAUSATION_ID` and
   outermost call produces `ExecutionFailed`.
 
 [Bus implementation](../../sincpro_framework/bus.py) ·
-[UseFramework](../../sincpro_framework/use_bus.py) ·
+[BoundedContext](../../sincpro_framework/bounded_context.py) ·
 [Execution identity](../../sincpro_framework/context/services/executions.py) ·
 [Feature bus tests](../../tests/core/bus/test_feature_bus.py) ·
 [ApplicationService bus tests](../../tests/core/bus/test_application_bus.py) ·

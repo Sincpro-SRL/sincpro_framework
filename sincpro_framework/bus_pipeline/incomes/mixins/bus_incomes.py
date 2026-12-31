@@ -1,4 +1,4 @@
-"""`BusIncomesMixin`: what a `UseFramework` mixes in to hear its use cases begin — a function, or a
+"""`BusIncomesMixin`: what a `BoundedContext` mixes in to hear its use cases begin — a function, or a
 `Publisher` that hands each start on."""
 
 from collections.abc import Callable, Iterable
@@ -9,7 +9,7 @@ from sincpro_framework.bus_pipeline.listeners import to_publisher
 
 
 class BusIncomesMixin:
-    """What a `UseFramework` adds to hear when its use cases begin."""
+    """What a `BoundedContext` adds to hear when its use cases begin."""
 
     _registrations: list[Callable[[Any], Any]]
 

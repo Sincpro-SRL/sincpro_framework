@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import Any
 
 from sincpro_framework import exceptions
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.common.naming import qualified_name, registered_name, type_name
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.events.domain_event import DomainEvent
@@ -72,7 +73,6 @@ from sincpro_framework.plugins.conversations.entrypoint.entity_conversation impo
     ReceiveMessage,
 )
 from sincpro_framework.plugins.tenancy.entrypoint.tenancy import Tenancy
-from sincpro_framework.use_bus import UseFramework
 
 
 class UseCaseKind(StrEnum):
@@ -169,11 +169,11 @@ def _repository(repository: IRepository) -> dict[str, Any]:
     }
 
 
-def _dependencies(bus: UseFramework) -> dict[str, dict[str, Any]]:
+def _dependencies(bus: BoundedContext) -> dict[str, dict[str, Any]]:
     """Each dependency of `bus` by name, said as what it is to the design."""
     described: dict[str, dict[str, Any]] = {}
     for name, dependency in sorted(bus.dynamic_dep_registry.items()):
-        if isinstance(dependency, UseFramework):
+        if isinstance(dependency, BoundedContext):
             described[name] = {
                 "kind": DependencyKind.BOUNDED_CONTEXT,
                 "context": dependency.name,
@@ -188,7 +188,7 @@ def _dependencies(bus: UseFramework) -> dict[str, dict[str, Any]]:
     return described
 
 
-def _models_by_context(buses: Iterable[UseFramework]) -> dict[type, str]:
+def _models_by_context(buses: Iterable[BoundedContext]) -> dict[type, str]:
     """Every Active Record model, with the context whose repository it is bound to — a model
     bound to a repository no bus holds is left out."""
     buses = list(buses)
@@ -290,7 +290,7 @@ class _Composition:
     """What the whole composition knows before one context is written: every model bound,
     every event handled, and the source facts of every class read once."""
 
-    buses: tuple[UseFramework, ...]
+    buses: tuple[BoundedContext, ...]
     models: dict[type, str]
     handled: dict[str, list[dict[str, str]]]
     """By wire name — what dispatch selects a receiving bus by, whatever class each side
@@ -440,7 +440,7 @@ class _Composition:
 
 
 def _declared_access(
-    access: AccessControl[Any] | None, dto: type, bus: UseFramework
+    access: AccessControl[Any] | None, dto: type, bus: BoundedContext
 ) -> dict[str, str]:
     """What a use case declared to the guard of its bus — `open` for nothing —, and nothing at
     all of a bus no guard holds."""
@@ -453,7 +453,7 @@ def _declared_access(
 
 
 def _generated_entry(
-    bus: UseFramework,
+    bus: BoundedContext,
     dto: type,
     handler: type,
     step: Any,
@@ -475,7 +475,7 @@ def _generated_entry(
 
 
 def _calls(
-    bus: UseFramework, module: Mapping[str, Any], facts: SourceFacts
+    bus: BoundedContext, module: Mapping[str, Any], facts: SourceFacts
 ) -> list[dict[str, str]]:
     """The messages a use case sends: to another context's bus or through `self.feature_bus` —
     each with the context it reaches and the Command's identity there, when the name resolves
@@ -483,7 +483,7 @@ def _calls(
     found: list[dict[str, str]] = []
     for through, names in facts.calls.items():
         reached = bus if through == "feature_bus" else bus.dynamic_dep_registry.get(through)
-        if not isinstance(reached, UseFramework):
+        if not isinstance(reached, BoundedContext):
             continue
         for name in names:
             message = name if isinstance(name, type) else module.get(name)
@@ -624,7 +624,7 @@ class _Effects:
 
 
 def _effects(
-    bus: UseFramework,
+    bus: BoundedContext,
     dto: type,
     handler: type,
     facts: SourceFacts,
@@ -686,7 +686,7 @@ def _effects(
 
 
 def _use_cases(
-    bus: UseFramework, composition: _Composition, access: AccessControl[Any] | None
+    bus: BoundedContext, composition: _Composition, access: AccessControl[Any] | None
 ) -> dict[str, dict[str, Any]]:
     """Every use case `bus` answers, by its Command's identity.
 
@@ -815,7 +815,7 @@ def _fields_of(entity: type) -> dict[str, dict[str, str | None]]:
 
 
 def _hooked(
-    bus: UseFramework, found: dict[str, type], composition: "_Composition"
+    bus: BoundedContext, found: dict[str, type], composition: "_Composition"
 ) -> dict[str, set[str]]:
     """Each aggregate's hooks in force, by aggregate name — a hook runs on every record that is
     an instance of what it is registered on (`HookChain.fire`), so one registered on a base
@@ -928,7 +928,7 @@ def _rules(
 
 
 def _entities(
-    bus: UseFramework,
+    bus: BoundedContext,
     use_cases: Mapping[str, Mapping[str, Any]],
     composition: _Composition,
     access: AccessControl[Any] | None,
@@ -1006,7 +1006,7 @@ def _entities(
 
 
 def _events(
-    bus: UseFramework, classes: Mapping[str, type], composition: _Composition
+    bus: BoundedContext, classes: Mapping[str, type], composition: _Composition
 ) -> dict[str, dict[str, Any]]:
     """The events this context records, by wire name: deliverable or not, the aggregates whose
     own methods record it (`recorded_by`), the use cases that record it on a record they hold
@@ -1054,18 +1054,18 @@ def is_generated(use_case: Mapping[str, Any]) -> bool:
     return bool(use_case.get("operation", {}).get("generated"))
 
 
-def composition_of(targets: Any) -> tuple[list[UseFramework], list[PublishesBuses]]:
+def composition_of(targets: Any) -> tuple[list[BoundedContext], list[PublishesBuses]]:
     """The buses and gateways `targets` names — a bus, a gateway, a registry (`.all()`), or
     any collection mixing them —, every bus a gateway was given included, each once, in order.
 
         composition_of([api, billing])   ->  ([billing, payments], [api])
     """
-    buses: dict[int, UseFramework] = {}
+    buses: dict[int, BoundedContext] = {}
     gateways: dict[int, PublishesBuses] = {}
     waiting: list[Any] = [targets]
     while waiting:
         one = waiting.pop(0)
-        if isinstance(one, UseFramework):
+        if isinstance(one, BoundedContext):
             buses.setdefault(id(one), one)
         elif isinstance(one, PublishesBuses):
             gateways.setdefault(id(one), one)
@@ -1154,7 +1154,7 @@ def integrations_of(contexts: Mapping[str, Mapping[str, Any]]) -> list[dict[str,
     return edges
 
 
-def _read_composition(buses: tuple[UseFramework, ...]) -> _Composition:
+def _read_composition(buses: tuple[BoundedContext, ...]) -> _Composition:
     """What every context is written from: the models bound, the events handled and by whom, the
     identities each class answers, and the contexts whose use cases concern each entity."""
     handled: dict[str, list[dict[str, str]]] = {}
@@ -1179,7 +1179,7 @@ def _read_composition(buses: tuple[UseFramework, ...]) -> _Composition:
 
 
 def contexts_of(
-    buses: tuple[UseFramework, ...], gateways: Sequence[PublishesBuses]
+    buses: tuple[BoundedContext, ...], gateways: Sequence[PublishesBuses]
 ) -> dict[str, dict[str, Any]]:
     """What each bounded context of `buses` is made of, by its name, in the order given.
 

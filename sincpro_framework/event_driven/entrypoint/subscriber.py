@@ -17,10 +17,10 @@ from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.event_driven.services.dispatch import AsyncEventDispatch, EventDispatch
-from sincpro_framework.use_bus import UseFramework
 
 
 class AsyncSubscriber:
@@ -46,7 +46,7 @@ class Subscriber:
 
     def __init__(
         self,
-        *buses: UseFramework,
+        *buses: BoundedContext,
         receipts: KeyValueStore | None = None,
         keep_for: timedelta = timedelta(days=1),
     ) -> None:
@@ -58,11 +58,11 @@ class Subscriber:
         )
 
     @property
-    def buses(self) -> list[UseFramework]:
+    def buses(self) -> list[BoundedContext]:
         """The buses handed in, in order."""
         return self.dispatch.buses
 
-    def listeners(self, name: str) -> list[UseFramework]:
+    def listeners(self, name: str) -> list[BoundedContext]:
         """The buses that answer this event name, in the order they were given."""
         return self.dispatch.listeners(name)
 
@@ -75,7 +75,7 @@ class Subscriber:
         """
         return self.dispatch.event_type(name)
 
-    def as_known_by(self, bus: UseFramework, event: DomainEvent) -> DomainEvent:
+    def as_known_by(self, bus: BoundedContext, event: DomainEvent) -> DomainEvent:
         """This event as *that* bus declared it — its own class for the same wire name; left
         alone when the bus declared the very class that was published."""
         return self.dispatch.as_known_by(bus, event)

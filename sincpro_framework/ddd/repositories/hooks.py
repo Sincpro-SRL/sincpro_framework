@@ -37,7 +37,7 @@ from sincpro_framework.sincpro_abstractions import ContextT
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 MOMENTS = (
     "after_read",
@@ -118,7 +118,7 @@ class Hook(Generic[ContextT]):
 
     _hooks: "Hooks | None" = None
 
-    def _given_bus(self) -> "UseFramework | None":
+    def _given_bus(self) -> "BoundedContext | None":
         """The bus of the collection that built this instance, `None` before it was given one.
         Read through `object.__getattribute__` so a missing `_hooks` never falls into
         `__getattr__`, which would look it up as a dependency."""
@@ -140,7 +140,7 @@ class Hook(Generic[ContextT]):
         return cast(ContextT, bus.current_context() if bus is not None else {})
 
     @property
-    def bus(self) -> "UseFramework":
+    def bus(self) -> "BoundedContext":
         """The bus the collection was given, to execute a Command or a Query from a hook as an
         ApplicationService does.
 
@@ -247,7 +247,7 @@ class Hooks:
         self._off: tuple[type[Hook], ...] = ()
         self._loaded = False
         self._read = False
-        self._bus: "UseFramework | None" = None
+        self._bus: "BoundedContext | None" = None
         self._result: Ordered | None = None
         self._gates = _Gates()
         self._package = _calling_package() if package is INFER else package
@@ -333,14 +333,14 @@ class Hooks:
 
         return register
 
-    def inject(self, bus: "UseFramework") -> "Hooks":
+    def inject(self, bus: "BoundedContext") -> "Hooks":
         """The bus the hooks read their dependencies and context from — asked when a hook
         reads a name, so it may be given before or after the repository is built."""
         self._bus = bus
         return self
 
     @property
-    def bus(self) -> "UseFramework | None":
+    def bus(self) -> "BoundedContext | None":
         """The bus given with `inject`, `None` until then — what the hooks resolve against."""
         return self._bus
 

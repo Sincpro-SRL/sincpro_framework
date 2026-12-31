@@ -1,4 +1,4 @@
-"""The bounded contexts of the ledger, each a `UseFramework` of its own.
+"""The bounded contexts of the ledger, each a `BoundedContext` of its own.
 
     ledger        PostEntry            loads the entry with its lines, posts it, publishes
     reporting     UpdateBalances       on `EntryPosted`: moves each account, publishes
@@ -15,9 +15,9 @@ from decimal import Decimal
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -82,8 +82,8 @@ def lines_of(ledger: Repository, entry_id: str) -> Lines:
 
 def ledger_bus(
     repository: Repository, publisher: Publisher, name: str = "ledger"
-) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.add_dependency("publisher", publisher)
 
@@ -121,8 +121,8 @@ def ledger_bus(
 
 def reporting_bus(
     repository: Repository, publisher: Publisher, name: str = "reporting"
-) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.add_dependency("publisher", publisher)
 
@@ -189,8 +189,8 @@ def reporting_bus(
     return bus
 
 
-def notifications_bus(heard: list[Heard], name: str = "notifications") -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def notifications_bus(heard: list[Heard], name: str = "notifications") -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
     bus.add_dependency("heard", heard)
 
     @bus.app_service([CommandNotify, BalanceUpdated])

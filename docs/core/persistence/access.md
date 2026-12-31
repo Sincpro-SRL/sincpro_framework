@@ -115,7 +115,7 @@ own permission.
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, BoundedContext
 from sincpro_framework.plugins.auth import AccessControl, Permission
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -155,7 +155,7 @@ auth.record_rule(SalesOrder, granted_by=SalesPermission.SUPERVISE, name="every o
 auth.record_rule(SalesOrder, Condition(field="private", value=False), name="never private")
 auth.field_rule(SalesOrder, read=lambda o: {o.margin: SalesPermission.READ_MARGIN})
 
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 sales.add_dependency(
     "repository",
     MemoryRepository().add(
@@ -259,7 +259,7 @@ members_auth.record_rule(
     name="who pays, generating dues",
 )
 
-college = UseFramework("college", log_after_execution=False)
+college = BoundedContext("college", log_after_execution=False)
 college.add_dependency(
     "repository",
     MemoryRepository().add(

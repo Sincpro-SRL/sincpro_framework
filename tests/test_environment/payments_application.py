@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.orm import Database, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
@@ -118,8 +118,8 @@ class PaymentQueries:
 
 @dataclass
 class Application:
-    payments: UseFramework
-    notifications: UseFramework
+    payments: BoundedContext
+    notifications: BoundedContext
     database: Database
     repository: Repository
     gateway: PaymentGateway
@@ -137,7 +137,7 @@ def build_application(database_url: str, queue_of_notifications: Any = None) -> 
     database = Database(database_url)
     repository = Repository(database)
     gateway = PaymentGateway()
-    notifications = UseFramework("notifications", log_after_execution=False)
+    notifications = BoundedContext("notifications", log_after_execution=False)
     notifications.add_dependency("mail_sender", MailSender())
 
     @notifications.feature(CommandNotifyMember)
@@ -149,7 +149,7 @@ def build_application(database_url: str, queue_of_notifications: Any = None) -> 
             sent = self.mail_sender.send_message(dto.payment_id, "paid")
             return ResponseNotifyMember(is_sent=sent)
 
-    payments = UseFramework("payments", log_after_execution=False)
+    payments = BoundedContext("payments", log_after_execution=False)
     payments.add_dependency("repository", repository)
     payments.add_dependency("payment_gateway", gateway)
     payments.add_dependency("currency", "BOB")

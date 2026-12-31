@@ -16,6 +16,7 @@ permission. A record whose entity no bus here reads by a `Get` cannot be resolve
 from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
@@ -27,7 +28,6 @@ from sincpro_framework.ddd.reads.reads import (
     key_of,
     named_in_type,
 )
-from sincpro_framework.use_bus import UseFramework
 
 
 def _entity_read_as(name: str, entities: Collection[type]) -> type | None:
@@ -57,11 +57,11 @@ def _entity_read_as(name: str, entities: Collection[type]) -> type | None:
 class EntityRefs:
     """Resolves refs over the bounded contexts it is given."""
 
-    def __init__(self, buses: Iterable[UseFramework]) -> None:
+    def __init__(self, buses: Iterable[BoundedContext]) -> None:
         """The bounded contexts whose records it may read, by their name."""
-        self.buses: dict[str, UseFramework] = {bus.name: bus for bus in buses}
+        self.buses: dict[str, BoundedContext] = {bus.name: bus for bus in buses}
 
-    def reads(self, ref: EntityRef) -> tuple[UseFramework, type, type | None]:
+    def reads(self, ref: EntityRef) -> tuple[BoundedContext, type, type | None]:
         """The bus of `ref`'s bounded context, the `Get` it reads the entity with, and its
         `GetMany` when it registered one — read from what is registered now.
 

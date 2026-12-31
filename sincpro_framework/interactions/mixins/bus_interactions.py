@@ -1,4 +1,4 @@
-"""`BusInteractionsMixin`: what a `UseFramework` mixes in to register an `Interaction`.
+"""`BusInteractionsMixin`: what a `BoundedContext` mixes in to register an `Interaction`.
 
     @sales.interaction
     class BuyTicket(Interaction[PurchaseState]):
@@ -85,17 +85,17 @@ class InteractionRegistration:
 
 
 class BusInteractionsMixin:
-    """What a `UseFramework` adds to register interactions."""
+    """What a `BoundedContext` adds to register interactions."""
 
     if TYPE_CHECKING:
 
         @property
         def name(self) -> str:
-            """The bus's name — declared for the type checker; `UseFramework` defines it."""
+            """The bus's name — declared for the type checker; `BoundedContext` defines it."""
             ...
 
         def app_service(self, dto: Any, replaces: type | None = None) -> Callable[[Any], Any]:
-            """Register an ApplicationService — `UseFramework` defines it."""
+            """Register an ApplicationService — `BoundedContext` defines it."""
             ...
 
     @property

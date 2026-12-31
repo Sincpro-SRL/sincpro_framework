@@ -50,7 +50,7 @@ for event in draft.pull_events():
 ## The subscriber is a Feature
 
 ```python
-notifications = UseFramework("notifications")
+notifications = BoundedContext("notifications")
 
 @notifications.feature(InvoicePosted)      # a list registers several DTOs on one algorithm
 class EmailTheCustomer(Feature):
@@ -85,12 +85,12 @@ The Feature reads `self.publisher`, registered like any adapter:
 
 ```python
 # domains/common/infrastructure/events.py — no context imported here
-BUSES: dict[str, UseFramework] = {}
+BUSES: dict[str, BoundedContext] = {}
 PUBLISHER = Publisher(SyncQueue(lambda: Subscriber(*BUSES.values())))
 
 # domains/billing/infrastructure/framework.py
-def config_billing_framework(name: str) -> UseFramework[BillingDependencies]:
-    instance = UseFramework[BillingDependencies](name)
+def config_billing_framework(name: str) -> BoundedContext[BillingDependencies]:
+    instance = BoundedContext[BillingDependencies](name)
     instance.add_dependency("publisher", PUBLISHER)
     register_dependencies(instance)
     BUSES[name] = instance

@@ -1,15 +1,15 @@
 # Error handlers
 
 Source of truth: `sincpro_framework/error_handler.py` and the `add_*_error_handler` docstrings in
-`use_bus.py`. The framework repository's README has an "Error Handling" section with more examples.
+`bounded_context.py`. The framework repository's README has an "Error Handling" section with more examples.
 
 Three chains, one per scope. Register with the matching method; handlers may be added before or after
 the first execution.
 
 ```python
-framework.add_global_error_handler(global_handler)
-framework.add_feature_error_handler(feature_handler)
-framework.add_app_service_error_handler(app_service_handler)
+bounded_context.add_global_error_handler(global_handler)
+bounded_context.add_feature_error_handler(feature_handler)
+bounded_context.add_app_service_error_handler(app_service_handler)
 ```
 
 ## How the scopes nest
@@ -47,9 +47,9 @@ def base_handler(error):
     return {"ok": False, "detail": str(error)}   # last: always answers
 
 
-framework.add_global_error_handler(auth_handler)          # 1st = runs first
-framework.add_global_error_handler(observability_handler) # 2nd
-framework.add_global_error_handler(base_handler)          # 3rd = final fallback
+bounded_context.add_global_error_handler(auth_handler)          # 1st = runs first
+bounded_context.add_global_error_handler(observability_handler) # 2nd
+bounded_context.add_global_error_handler(base_handler)          # 3rd = final fallback
 ```
 
 ## The swallow trap

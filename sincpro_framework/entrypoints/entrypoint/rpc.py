@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
 from typing import Any, ClassVar
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.adapters.rpc import serving
 from sincpro_framework.entrypoints.adapters.rpc.jrpc import (
     DEFAULT_MAX_BATCH_SIZE,
@@ -31,7 +32,6 @@ from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Bus
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
 from sincpro_framework.entrypoints.infrastructure.probes import health_route, ready_route
 from sincpro_framework.plugins.auth import Credentials, security
-from sincpro_framework.use_bus import UseFramework
 
 ALIAS_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
@@ -127,7 +127,7 @@ class RpcGateway(Gateway):
             )
         return alias
 
-    def alias_for(self, framework_instance: UseFramework) -> str:
+    def alias_for(self, framework_instance: BoundedContext) -> str:
         """The bus's name with anything an alias refuses turned into `-` — the namespace then
         makes it snake_case.
 

@@ -10,7 +10,7 @@ from decimal import Decimal
 
 import pytest
 
-from sincpro_framework import UseFramework, problem_of
+from sincpro_framework import BoundedContext, problem_of
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Edit,
@@ -61,21 +61,21 @@ class CommandEditOrder(Edit[Order, ResponseEditOrder]):
 
 
 @pytest.fixture
-def sales() -> UseFramework:
-    sales = UseFramework("sales", log_after_execution=False)
+def sales() -> BoundedContext:
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.add_dependency("repository", MemoryRepository())
     sales.feature(CommandEditOrder)(EntityEdits[Order])
     return sales
 
 
-def pointers(sales: UseFramework, command: CommandEditOrder) -> list[str]:
+def pointers(sales: BoundedContext, command: CommandEditOrder) -> list[str]:
     """Where the refusal of a save points."""
     with pytest.raises(exceptions.InvalidValue) as refused:
         sales(command)
     return [one.pointer for one in problem_of(refused.value).errors]
 
 
-def test_a_line_just_typed_is_named_by_its_place_in_the_form(sales: UseFramework):
+def test_a_line_just_typed_is_named_by_its_place_in_the_form(sales: BoundedContext):
     typed = CommandEditOrder(
         values={
             "customer": "Ana",
@@ -90,7 +90,7 @@ def test_a_line_just_typed_is_named_by_its_place_in_the_form(sales: UseFramework
     assert pointers(sales, typed) == ["#/values/lines/1/quantity"]
 
 
-def test_what_is_inside_of_it_is_named_by_its_place_too(sales: UseFramework):
+def test_what_is_inside_of_it_is_named_by_its_place_too(sales: BoundedContext):
     typed = CommandEditOrder(
         values={
             "lines": [
@@ -103,7 +103,7 @@ def test_what_is_inside_of_it_is_named_by_its_place_too(sales: UseFramework):
     assert pointers(sales, typed) == ["#/values/lines/0/taxes/1/rate"]
 
 
-def test_a_line_the_form_knows_is_named_by_its_identity(sales: UseFramework):
+def test_a_line_the_form_knows_is_named_by_its_identity(sales: BoundedContext):
     stored = sales(
         CommandEditOrder(
             values={"lines": [{"product": "pen", "quantity": 2}]}, action=EditAction.SAVE
@@ -128,7 +128,7 @@ def test_a_line_the_form_knows_is_named_by_its_identity(sales: UseFramework):
     ]
 
 
-def test_a_line_of_a_draft_is_named_by_the_identity_its_answer_gave(sales: UseFramework):
+def test_a_line_of_a_draft_is_named_by_the_identity_its_answer_gave(sales: BoundedContext):
     draft = sales(
         CommandEditOrder(
             values={"lines": [{"product": "pen", "quantity": 0}]}, changed=["lines"]

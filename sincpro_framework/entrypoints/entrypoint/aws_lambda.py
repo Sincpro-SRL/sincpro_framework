@@ -17,15 +17,15 @@ choice (Mangum, AWS Lambda Web Adapter): nothing of the framework's is needed th
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.entrypoints.adapters.aws_lambda.sqs import batch_handler
 from sincpro_framework.entrypoints.adapters.queue.sqs import SqsBroker
 from sincpro_framework.entrypoints.adapters.queue.wire import QueueOptions
 from sincpro_framework.entrypoints.entrypoint.queue import QueueGateway
-from sincpro_framework.use_bus import UseFramework
 
 
 def sqs_handler(
-    buses: Sequence[UseFramework],
+    buses: Sequence[BoundedContext],
     options: QueueOptions | None = None,
     broker: SqsBroker | None = None,
 ) -> Callable[[dict[str, Any], Any], dict[str, Any]]:

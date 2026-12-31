@@ -1,4 +1,4 @@
-"""`BusContextMixin`: what a `UseFramework` mixes in to hold the context — its published node, its
+"""`BusContextMixin`: what a `BoundedContext` mixes in to hold the context — its published node, its
 schema, its providers, the store it shares, and `bus.context(...)` with the registrations that
 configure them."""
 
@@ -36,24 +36,24 @@ if TYPE_CHECKING:
 
 
 class BusContextMixin:
-    """What a `UseFramework` adds to hold the context: its published node, its schema, its
+    """What a `BoundedContext` adds to hold the context: its published node, its schema, its
     providers."""
 
     bus: "FrameworkBus | None"
     hidden_in_logs: frozenset[str]
-    """The context keys this bus hides from every signal — `UseFramework(hide_in_logs=...)`."""
+    """The context keys this bus hides from every signal — `BoundedContext(hide_in_logs=...)`."""
     _registrations: list[Callable[[Any], Any]]
 
     if TYPE_CHECKING:
 
         @property
         def name(self) -> str:
-            """The bus's name — declared for the type checker; `UseFramework` defines it."""
+            """The bus's name — declared for the type checker; `BoundedContext` defines it."""
             ...
 
     def _init_context_storage(self) -> None:
         """The context state a bus starts with: nothing published, no schema, no providers, no
-        shared store — called once when the `UseFramework` is built."""
+        shared store — called once when the `BoundedContext` is built."""
         self._published = Values()
         """What this bus publishes for every execution of its own — its `ContextLevel.BUS` node's values."""
         self._context_schema: TypeAdapter[Any] | None = None

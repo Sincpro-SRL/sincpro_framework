@@ -3,7 +3,7 @@ context hears, and who hears every execution of the process."""
 
 from dataclasses import dataclass
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.bus_pipeline.outcomes.listeners import completion_listeners
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.entrypoints import RpcGateway
@@ -21,15 +21,15 @@ class MapPaid(DomainEvent):
     name = "tests.map.v1.paid"
 
 
-def _buses() -> tuple[UseFramework, UseFramework]:
-    billing = UseFramework("map-billing", log_after_execution=False)
+def _buses() -> tuple[BoundedContext, BoundedContext]:
+    billing = BoundedContext("map-billing", log_after_execution=False)
 
     @billing.feature(CommandMapPay)
     class Pay(Feature):
         def execute(self, dto: CommandMapPay) -> None:
             return None
 
-    audit = UseFramework("map-audit", log_after_execution=False)
+    audit = BoundedContext("map-audit", log_after_execution=False)
 
     @audit.feature(MapPaid)
     class RecordPayment(Feature):
@@ -83,7 +83,7 @@ def test_two_buses_of_one_name_both_say_what_they_hear():
     class MapRefunded(DomainEvent):
         name = "tests.map.v1.refunded"
 
-    second = UseFramework("map-audit", log_after_execution=False)
+    second = BoundedContext("map-audit", log_after_execution=False)
 
     @second.feature(MapRefunded)
     class RecordRefund(Feature):

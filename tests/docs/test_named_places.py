@@ -16,7 +16,7 @@ import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context.entrypoint.facade import Context
 from tests.core.public_names import is_there
 from tests.spelled_files import is_there_as_written
@@ -123,7 +123,7 @@ def test_every_module_named_without_the_framework_is_there() -> None:
 
 def test_what_a_bus_and_the_context_are_said_to_answer_is_there() -> None:
     answered = {
-        OF_A_BUS: {*dir(UseFramework("named", log_after_execution=False)), "py"},
+        OF_A_BUS: {*dir(BoundedContext("named", log_after_execution=False)), "py"},
         OF_THE_CONTEXT: set(dir(Context)),
     }
     gone = {

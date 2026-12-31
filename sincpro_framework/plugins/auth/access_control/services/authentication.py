@@ -37,7 +37,7 @@ from sincpro_framework.plugins.auth.common.infrastructure.security_context impor
 )
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
 def find_provider(
@@ -120,8 +120,8 @@ def _ask_providers(
 def authenticate(
     providers: Sequence[AuthProvider],
     credentials: Credentials,
-    bus: "UseFramework | None" = None,
-    guarded: Iterable["UseFramework"] = (),
+    bus: "BoundedContext | None" = None,
+    guarded: Iterable["BoundedContext"] = (),
     publisher: EventPublisher | None = None,
 ) -> Identity:
     """Who the credentials say is calling — the first provider that recognizes them, or

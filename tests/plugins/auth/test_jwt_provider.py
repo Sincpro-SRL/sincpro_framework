@@ -15,7 +15,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
@@ -348,7 +348,7 @@ def test_a_project_app_answers_an_expired_token_401_saying_why() -> None:
             )
         ]
     )
-    billing = UseFramework("jwt-billing", log_after_execution=False)
+    billing = BoundedContext("jwt-billing", log_after_execution=False)
 
     @billing.feature(CommandIssue)
     @auth.requires(BillingPermission.ISSUE)

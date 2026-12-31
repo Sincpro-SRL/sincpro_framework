@@ -15,7 +15,7 @@ import grpc
 import pytest
 from grpc_reflection.v1alpha import reflection_pb2
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import GrpcGateway
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
 from sincpro_framework.entrypoints.domain.surface import Exposure
@@ -43,8 +43,8 @@ entered = threading.Semaphore(0)
 release = threading.Event()
 
 
-def _billing() -> UseFramework:
-    billing = UseFramework("behaving-billing", log_after_execution=False)
+def _billing() -> BoundedContext:
+    billing = BoundedContext("behaving-billing", log_after_execution=False)
 
     @billing.feature(CommandCharge)
     class Charge(Feature):

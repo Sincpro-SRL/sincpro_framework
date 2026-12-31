@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import MetaData, text
 from sqlalchemy.exc import DBAPIError
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import ContextExecutor
 from sincpro_framework.data_layer.orm import Database
 from sincpro_framework.sincpro_logger import logger
@@ -28,7 +28,7 @@ from sincpro_framework.test_environment.unit import granting
 from .billing import CommandPay, CommandRefund, ResponsePay, billing_context
 
 
-def environment_of(bounded_context: UseFramework, **declared: Any) -> TestEnvironment:
+def environment_of(bounded_context: BoundedContext, **declared: Any) -> TestEnvironment:
     environment = TestEnvironment(
         TestEnvironmentConfiguration(
             target=EnvironmentTarget.LOCAL,
@@ -135,9 +135,9 @@ class Gateway:
         return {"user": user, "session": {"password": password}}
 
 
-def working(work: Callable[[Any], Any]) -> tuple[UseFramework, Gateway]:
+def working(work: Callable[[Any], Any]) -> tuple[BoundedContext, Gateway]:
     """A bounded context whose one use case does `work` with its gateway."""
-    context = UseFramework("sending", log_after_execution=False)
+    context = BoundedContext("sending", log_after_execution=False)
     gateway = Gateway()
     context.add_dependency("gateway", gateway)
 

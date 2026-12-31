@@ -34,7 +34,7 @@ skill stands alone; the deep docs it names live in the framework repository, not
 | `InMemoryUseCases` | Store in the process | adapter | `from sincpro_framework.plugins.runtime_use_cases import InMemoryUseCases` |
 | `DatabaseUseCases` / `use_case_table` | Store in a table of the context's database / that table on its `MetaData` | adapter / function | `from sincpro_framework.plugins.runtime_use_cases.database_store import DatabaseUseCases, use_case_table` → `use_case_table` (extra `[sqlalchemy]`) |
 | `BusRegistry` | The code's bus plus the stored use cases, as generations: `current`, `generation`, `in_force`, `execute`, `reload`, `check`, `put`, `check_all` | registry | `from sincpro_framework.plugins.runtime_use_cases import BusRegistry` |
-| Generation | `bus.fresh()` (every code registration replayed) + stored sources, built, swapped in whole | function | `UseFramework.fresh()` |
+| Generation | `bus.fresh()` (every code registration replayed) + stored sources, built, swapped in whole | function | `BoundedContext.fresh()` |
 
 Exceptions: `ProgrammingError` (narrowing a frame that stopped at a page), `ProgrammingError`
 (`data_analysis`); `UseCaseRefused` (a stored use case that does not load — the bus stays as it
@@ -54,7 +54,7 @@ take a frame through the Arrow PyCapsule interface. `sincpro_framework.plugins.r
 RuntimeUseCase + `UseCaseStore` port, `in_memory`, `loading`, `registry` BusRegistry) is stdlib; the
 SQL store is `sincpro_framework.data_layer.orm` (`[sqlalchemy]`).
 
-**In a consumer service** (one `UseFramework` bus per bounded context, created in
+**In a consumer service** (each bounded context is one `BoundedContext`, created in
 `infrastructure/framework.py` before `services/` is imported):
 
 ```

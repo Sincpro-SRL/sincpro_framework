@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.ddd import Query
 from sincpro_framework.entrypoints import (
     Exposure,
@@ -55,8 +55,8 @@ class CommandArchive(DataTransferObject):
     pass
 
 
-def _billing(name: str = "billing") -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def _billing(name: str = "billing") -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @rest.post("/invoices", status=201, tags=("invoices",))
@@ -269,10 +269,10 @@ class CliWire(Wire[CliBinding]):
         return {one.binding.command or "": one.operation.run for one in surface}
 
 
-def _cli_billing() -> UseFramework:
+def _cli_billing() -> BoundedContext:
     from sincpro_framework.entrypoints import declare
 
-    bus = UseFramework("cli-billing", log_after_execution=False)
+    bus = BoundedContext("cli-billing", log_after_execution=False)
 
     class IssueInvoice(Feature):
         def execute(self, dto: CommandIssueInvoice) -> ResponseIssueInvoice:

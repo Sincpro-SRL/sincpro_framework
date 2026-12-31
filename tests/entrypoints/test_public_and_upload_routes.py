@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.object_storage import Access, FileType, ObjectStorage
 from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -40,7 +40,7 @@ def client(base_url: str | None = None, public_path: str | None = "/media"):
 
     from sincpro_framework.entrypoints import RestGateway
 
-    bus = UseFramework("site", log_after_execution=False)
+    bus = BoundedContext("site", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
     storage = ObjectStorage(
@@ -230,7 +230,7 @@ def test_the_store_is_read_on_a_worker_thread_never_on_the_event_loop():
     storage = ObjectStorage(Watched(), "the-service-secret", public_prefix="public/")
     storage.put("public/logo.png", PNG)
     storage.put("statutes/7.pdf", PDF)
-    bus = UseFramework("site", log_after_execution=False)
+    bus = BoundedContext("site", log_after_execution=False)
     http = TestClient(RestGateway([bus]).app(files=storage))
 
     assert http.get("/media/public/logo.png").status_code == 200

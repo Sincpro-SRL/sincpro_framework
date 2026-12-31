@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework import Preview, UseFramework, problem_of
+from sincpro_framework import BoundedContext, Preview, problem_of
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Entity,
@@ -106,8 +106,8 @@ PERU = Country(code="PE", name="Perú")
 ACME = Partner(name="ACME SRL")
 
 
-def bus_with(repository: MemoryRepository) -> UseFramework:
-    bus = UseFramework("imports", log_after_execution=False)
+def bus_with(repository: MemoryRepository) -> BoundedContext:
+    bus = BoundedContext("imports", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature([CommandImportPartners, CommandImportInvoices])
@@ -581,7 +581,7 @@ def test_each_reference_is_looked_up_once_per_import_whatever_the_number_of_batc
     repository = MemoryRepository().add(BOLIVIA)
     asked: list[str] = []
 
-    bus = UseFramework("imports-counted", log_after_execution=False)
+    bus = BoundedContext("imports-counted", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandImportPartners)
@@ -603,7 +603,7 @@ def test_each_reference_is_looked_up_once_per_import_whatever_the_number_of_batc
 def test_a_step_is_overridden_to_add_a_rule_of_the_import_alone():
     repository = MemoryRepository()
 
-    bus = UseFramework("imports-ruled", log_after_execution=False)
+    bus = BoundedContext("imports-ruled", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandImportPartners)
@@ -634,8 +634,8 @@ class CommandImportAlbums(Import[Album, ResponseImport]):
     pass
 
 
-def albums_bus(repository: MemoryRepository) -> UseFramework:
-    bus = UseFramework("imports-albums", log_after_execution=False)
+def albums_bus(repository: MemoryRepository) -> BoundedContext:
+    bus = BoundedContext("imports-albums", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandImportAlbums)
@@ -678,7 +678,7 @@ class CommandImportMembers(Import[Member, ResponseImport]):
 
 def test_a_header_names_its_field_by_its_name_or_label_case_and_accents_aside():
     repository = MemoryRepository()
-    bus = UseFramework("imports-members", log_after_execution=False)
+    bus = BoundedContext("imports-members", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandImportMembers)
@@ -736,8 +736,8 @@ class CommandImportAssociates(Import[Associate, ResponseImport]):
     pass
 
 
-def associates_bus(repository: MemoryRepository) -> UseFramework:
-    bus = UseFramework("imports-associates", log_after_execution=False)
+def associates_bus(repository: MemoryRepository) -> BoundedContext:
+    bus = BoundedContext("imports-associates", log_after_execution=False)
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandImportAssociates)
@@ -787,7 +787,7 @@ def test_an_encoding_the_import_names_is_the_only_one_tried():
 
 
 def test_a_save_hook_that_refuses_a_record_refuses_it_at_its_row():
-    bus = UseFramework("imports-hooked", log_after_execution=False)
+    bus = BoundedContext("imports-hooked", log_after_execution=False)
     hooks = Hooks(None).inject(bus)
 
     @hooks.on(Album)

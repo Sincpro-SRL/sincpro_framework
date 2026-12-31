@@ -4,7 +4,7 @@
 import pytest
 from pydantic import ValidationError
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.remote_execution import HostedAt, Scheme
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.infrastructure.configuration import (
@@ -73,7 +73,7 @@ def test_a_wrong_address_of_the_conf_file_is_refused_by_the_first_bus_naming_its
     _configured.cache_clear()
     try:
         with pytest.raises(exceptions.InvalidAddress, match=f"context_map.1.at: {said}"):
-            UseFramework("planning")
+            BoundedContext("planning")
     finally:
         _configured.cache_clear()
 

@@ -12,10 +12,10 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     CallNext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.introspection import features
@@ -48,8 +48,8 @@ class NoCredit(Exception):
     pass
 
 
-def _billing(handled: list[str] | None = None) -> UseFramework:
-    billing = UseFramework("billing", log_after_execution=False)
+def _billing(handled: list[str] | None = None) -> BoundedContext:
+    billing = BoundedContext("billing", log_after_execution=False)
 
     @billing.feature(CommandCreateInvoice)
     class CreateInvoice(Feature):
@@ -70,7 +70,7 @@ def _billing(handled: list[str] | None = None) -> UseFramework:
     return billing
 
 
-def _create(billing: UseFramework, customer_id: str = "acme") -> ResponseCreateInvoice:
+def _create(billing: BoundedContext, customer_id: str = "acme") -> ResponseCreateInvoice:
     response = billing(CommandCreateInvoice(customer_id=customer_id), ResponseCreateInvoice)
     assert response is not None
     return response

@@ -2,12 +2,12 @@
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.registry import Registry, registry
 
 
-def _bus(name: str) -> UseFramework:
-    return UseFramework(name, log_after_execution=False)
+def _bus(name: str) -> BoundedContext:
+    return BoundedContext(name, log_after_execution=False)
 
 
 def test_buses_come_back_in_the_order_they_were_added():

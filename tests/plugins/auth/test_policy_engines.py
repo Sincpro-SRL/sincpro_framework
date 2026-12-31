@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd.criteria import Condition
 from sincpro_framework.plugins.auth import (
     AccessControl,
@@ -182,7 +182,7 @@ def test_an_engine_decides_beside_the_provider_whose_identities_it_judges() -> N
         AuthZenEngine(PDP, http=http),
     )
     auth = AccessControl[BillingPermission](providers=[provider])
-    billing = UseFramework("engine-billing", log_after_execution=False)
+    billing = BoundedContext("engine-billing", log_after_execution=False)
 
     @billing.feature(CommandApprove)
     @auth.requires(BillingPermission.APPROVE)

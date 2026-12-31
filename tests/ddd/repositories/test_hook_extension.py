@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
@@ -35,7 +35,7 @@ class CreditNote(Entity):
 
 def _ran(hooks: Hooks, record: Entity) -> list[str]:
     ran: list[str] = []
-    bus = UseFramework("hook-extension", log_after_execution=False)
+    bus = BoundedContext("hook-extension", log_after_execution=False)
     bus.add_dependency("ran", ran)
     hooks.inject(bus)
     MemoryRepository(hooks=hooks).save(record)
@@ -289,7 +289,7 @@ def test_a_hook_registered_after_the_repository_is_built_but_before_it_is_used_r
     when the repository is built — so the order modules are imported in does not matter."""
     hooks, _checks, _audits = _collection()
     ran: list[str] = []
-    bus = UseFramework("hook-extension-lazy", log_after_execution=False)
+    bus = BoundedContext("hook-extension-lazy", log_after_execution=False)
     bus.add_dependency("ran", ran)
     repository = MemoryRepository(hooks=hooks.inject(bus))
 

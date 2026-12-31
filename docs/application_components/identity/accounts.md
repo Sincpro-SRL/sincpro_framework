@@ -117,7 +117,7 @@ assert not attempts.unlock("ana@example.com")                # nothing locked, n
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, Unauthenticated
 
 
@@ -134,7 +134,7 @@ class MembersPermission(Permission):
 
 accounts = {"ana": Account("ana", hasher.hash("a long passphrase"))}
 members_auth = AccessControl[MembersPermission]()
-members = UseFramework("members-login", log_after_execution=False)
+members = BoundedContext("members-login", log_after_execution=False)
 
 
 class CommandSignIn(DataTransferObject):

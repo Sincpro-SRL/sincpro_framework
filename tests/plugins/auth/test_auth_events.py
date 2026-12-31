@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
@@ -153,9 +153,9 @@ class CommandApprove(DataTransferObject):
     number: str
 
 
-def guarded(audit: Recorder, when_denied: WhenDenied = WhenDenied.RAISE) -> UseFramework:
+def guarded(audit: Recorder, when_denied: WhenDenied = WhenDenied.RAISE) -> BoundedContext:
     auth = AccessControl[BillingPermission](publisher=audit)
-    bus = UseFramework("audited-billing", log_after_execution=False)
+    bus = BoundedContext("audited-billing", log_after_execution=False)
 
     @bus.feature(CommandApprove)
     @auth.requires(BillingPermission.APPROVE, when_denied=when_denied)
@@ -203,7 +203,7 @@ def test_an_every_call_refusal_is_published_too() -> None:
     audit = Recorder()
     auth = AccessControl[BillingPermission](publisher=audit)
     auth.every_call(lambda call: False, name="ledger open")
-    bus = UseFramework("closed-ledger", log_after_execution=False)
+    bus = BoundedContext("closed-ledger", log_after_execution=False)
 
     @bus.feature(CommandApprove)
     class Approve(Feature):
@@ -295,7 +295,7 @@ class CommandGrantClerk(DataTransferObject):
 
 def test_through_the_frameworks_publisher_an_audit_context_keeps_them_in_the_flow() -> None:
     kept: list[AuthEvent] = []
-    audit = UseFramework("audit", log_after_execution=False)
+    audit = BoundedContext("audit", log_after_execution=False)
 
     @audit.feature([RoleAssigned, AccessRefused])
     class Keep(Feature):
@@ -304,7 +304,7 @@ def test_through_the_frameworks_publisher_an_audit_context_keeps_them_in_the_flo
 
     publisher = Publisher(SyncQueue(Subscriber(audit)))
     admin = GrantAdministration(catalog, InMemoryGrants(), publisher=publisher)
-    people = UseFramework("people", log_after_execution=False)
+    people = BoundedContext("people", log_after_execution=False)
 
     @people.feature(CommandGrantClerk)
     class GrantClerk(Feature):

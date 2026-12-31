@@ -12,7 +12,7 @@ import pytest
 from pydantic import Field, SecretStr
 from structlog.testing import capture_logs
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.observability import process
 
 
@@ -33,8 +33,8 @@ class SdkError(Exception):
     pass
 
 
-def _payments() -> UseFramework:
-    framework = UseFramework(
+def _payments() -> BoundedContext:
+    framework = BoundedContext(
         "payments-sdk", log_after_execution=False, hide_in_logs=["TOKEN"]
     )
 
@@ -58,7 +58,7 @@ def _errors(logs: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [line for line in logs if line["log_level"] == "error"]
 
 
-def _run(framework: UseFramework, dto: DataTransferObject, context: dict | None = None):
+def _run(framework: BoundedContext, dto: DataTransferObject, context: dict | None = None):
     with capture_logs() as logs:
         with pytest.raises(Exception) as raised:
             with framework.context(context or {}):
@@ -124,7 +124,7 @@ def test_an_error_raised_inside_a_library_names_both_places():
         library,
     )
 
-    framework = UseFramework("siat", log_after_execution=False)
+    framework = BoundedContext("siat", log_after_execution=False)
 
     @framework.feature(CommandCharge)
     class SendInvoice(Feature):
@@ -212,8 +212,8 @@ def test_a_bus_called_from_another_bus_feature_is_logged_once_by_the_outer_one()
     class CommandCreateQuotation(DataTransferObject):
         pass
 
-    common = UseFramework("common", log_after_execution=False)
-    sales = UseFramework("sales", log_after_execution=False)
+    common = BoundedContext("common", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.add_dependency("common", common)
 
     @common.feature(CommandResolveTenant)
@@ -275,7 +275,7 @@ def test_an_application_service_executing_an_unregistered_dto_is_told_so():
     class CommandNeverRegistered(DataTransferObject):
         pass
 
-    framework = UseFramework("orchestration", log_after_execution=False)
+    framework = BoundedContext("orchestration", log_after_execution=False)
 
     @framework.app_service(CommandCheckout)
     class Checkout(ApplicationService):
@@ -325,7 +325,7 @@ def test_a_secret_field_of_the_dto_never_reaches_the_error_line_nor_the_note():
     """The failure describes the DTO by its `repr`, so a field is kept out of logs, GlitchTip
     and the exception's note the way pydantic keeps it out of a repr: `SecretStr`, or
     `Field(repr=False)`."""
-    signing = UseFramework("sign-in", log_after_execution=False)
+    signing = BoundedContext("sign-in", log_after_execution=False)
 
     @signing.feature(CommandSignIn)
     class SignIn(Feature):

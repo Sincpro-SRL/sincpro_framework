@@ -3,7 +3,7 @@ every bus, and a pool of its own for a bus that asks for one — a slow context 
 own threads, never on the others'.
 
     SINCPRO_FRAMEWORK_ASYNC_THREADS=150             the process's pool (40 when unset)
-    UseFramework("sandbox", async_threads=8)        sandbox's own eight
+    BoundedContext("sandbox", async_threads=8)        sandbox's own eight
     self.context.cancelled                          inside a call: did its caller leave?
 
 Context: a bus is synchronous and an async door — a REST route, a JSON-RPC body, an MCP tool, a

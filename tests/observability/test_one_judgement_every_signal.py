@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.bus_pipeline.outcomes.events import ExecutionFailed
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.observability.metrics import metrics
@@ -77,8 +77,8 @@ CASES = [
 ]
 
 
-def _failing(error: Exception, ignored: tuple, reported: tuple) -> UseFramework:
-    bus = UseFramework(f"judged-{type(error).__name__}", log_after_execution=False)
+def _failing(error: Exception, ignored: tuple, reported: tuple) -> BoundedContext:
+    bus = BoundedContext(f"judged-{type(error).__name__}", log_after_execution=False)
     bus.ignore_sentry_exceptions(*ignored)
     bus.report_sentry_exceptions(*reported)
 
@@ -136,7 +136,7 @@ def test_a_listener_that_pages_somebody_hears_only_the_faults(otel_setup):
     from sincpro_framework.ddd.criteria import Condition
 
     paged: list[str] = []
-    bus = UseFramework("judged-pager", log_after_execution=False)
+    bus = BoundedContext("judged-pager", log_after_execution=False)
 
     class CommandGet(DataTransferObject):
         number: str

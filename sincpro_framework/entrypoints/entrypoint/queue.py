@@ -23,6 +23,7 @@ from collections.abc import Iterable
 from typing import Any, ClassVar, cast
 
 from sincpro_framework import exceptions
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.adapters.queue.channels import ChannelOfName, by_name
 from sincpro_framework.entrypoints.adapters.queue.verdicts import Verdict
@@ -49,7 +50,6 @@ from sincpro_framework.entrypoints.entrypoint.gateway import (
 )
 from sincpro_framework.entrypoints.infrastructure.registry import entrypoint_bindings
 from sincpro_framework.event_driven import Broker, Delivery, Subscriber
-from sincpro_framework.use_bus import UseFramework
 
 
 class QueueGateway(Gateway):
@@ -226,7 +226,7 @@ class _EventsGateway(QueueGateway):
 
 def events_gateway(
     broker: Broker,
-    buses: Iterable[UseFramework],
+    buses: Iterable[BoundedContext],
     channel_of_name: ChannelOfName,
     options: QueueOptions | None = None,
 ) -> QueueGateway:

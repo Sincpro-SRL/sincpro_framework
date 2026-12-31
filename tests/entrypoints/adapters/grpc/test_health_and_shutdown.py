@@ -20,7 +20,7 @@ from grpc_health.v1 import (
     health_pb2_grpc,
 )
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import GrpcGateway
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
 from sincpro_framework.entrypoints.domain.surface import Exposure
@@ -35,8 +35,8 @@ class Response(DataTransferObject):
     total: int
 
 
-def _bus(name: str) -> UseFramework:
-    framework = UseFramework(name, log_after_execution=False)
+def _bus(name: str) -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=False)
 
     @framework.feature(Ask)
     class DoIt(Feature):
@@ -47,7 +47,7 @@ def _bus(name: str) -> UseFramework:
     return framework
 
 
-def _gateway(buses: dict[str, UseFramework]) -> GrpcGateway:
+def _gateway(buses: dict[str, BoundedContext]) -> GrpcGateway:
     return GrpcGateway(buses, exposure=Exposure.CATALOG)
 
 
@@ -233,7 +233,7 @@ def test_sigterm_drains_an_in_flight_call_before_the_server_stops():
             time.sleep(0.4)
             return Response(total=dto.n)
 
-    bus = UseFramework("slow", log_after_execution=False)
+    bus = BoundedContext("slow", log_after_execution=False)
     bus.feature(Ask)(SlowFeature)
     bus.build_root_bus()
 

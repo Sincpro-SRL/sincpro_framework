@@ -37,10 +37,10 @@ from sincpro_framework.remote_execution.services.hosted_execution import execute
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 
-def open_host_handler(contexts: "Mapping[str, UseFramework]") -> Any:
+def open_host_handler(contexts: "Mapping[str, BoundedContext]") -> Any:
     """`/sincpro.Contexts/Execute` for `contexts`, keyed by their names.
 
         server.add_generic_rpc_handlers((open_host_handler({"billing": billing}),))
@@ -108,12 +108,12 @@ class OpenHostDoor:
     map says."""
 
     def __init__(
-        self, contexts: "Sequence[UseFramework] | Mapping[str, UseFramework]"
+        self, contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]"
     ) -> None:
         """The contexts by name — as given, or each under its own name — each told to run in
         this process (`run_here`), whatever the context map says — a service whose map names
         itself never calls itself."""
-        self.contexts: "dict[str, UseFramework]" = (
+        self.contexts: "dict[str, BoundedContext]" = (
             dict(contexts)
             if isinstance(contexts, Mapping)
             else {one.name: one for one in contexts}
@@ -159,7 +159,7 @@ class OpenHostDoor:
 
 
 def open_host(
-    contexts: "Sequence[UseFramework] | Mapping[str, UseFramework]",
+    contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]",
 ) -> OpenHostDoor:
     """The internal door for `contexts` — see `OpenHostDoor`."""
     return OpenHostDoor(contexts)

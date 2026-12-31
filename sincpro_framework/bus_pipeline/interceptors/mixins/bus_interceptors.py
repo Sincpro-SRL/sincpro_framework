@@ -1,4 +1,4 @@
-"""`BusInterceptorsMixin`: what a `UseFramework` mixes in to wrap its use cases — registering an
+"""`BusInterceptorsMixin`: what a `BoundedContext` mixes in to wrap its use cases — registering an
 interceptor, switching one off, and wrapping each handler when the bus is built."""
 
 from threading import RLock
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 class BusInterceptorsMixin:
-    """What a `UseFramework` adds to wrap its use cases."""
+    """What a `BoundedContext` adds to wrap its use cases."""
 
     _build_lock: RLock
 

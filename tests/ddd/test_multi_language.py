@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context import ContextKey
 from sincpro_framework.ddd import MultiLanguage
 
@@ -54,7 +54,7 @@ def test_it_is_written_by_keyword_or_by_mapping_and_equal_by_value():
 
 
 def test_str_reads_the_language_of_the_call():
-    billing = UseFramework("languages", log_after_execution=False)
+    billing = BoundedContext("languages", log_after_execution=False)
 
     assert str(INVOICE) == "Factura"
     with billing.context({ContextKey.LANG: "es-BO"}):

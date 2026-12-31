@@ -24,9 +24,9 @@ from contextlib import nullcontext
 from datetime import timedelta
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.ddd.events import DomainEvent
-from sincpro_framework.use_bus import UseFramework
 
 RECEIPT = "subscriber"
 """What a receipt's key starts with: `subscriber:<bus>:<event id>`."""
@@ -37,7 +37,7 @@ class EventDispatch:
 
     def __init__(
         self,
-        buses: list[UseFramework],
+        buses: list[BoundedContext],
         receipts: KeyValueStore | None,
         retain_for: timedelta,
     ) -> None:
@@ -48,7 +48,7 @@ class EventDispatch:
         self.receipts = receipts
         self.retain_for = retain_for
 
-    def listeners(self, name: str) -> list[UseFramework]:
+    def listeners(self, name: str) -> list[BoundedContext]:
         """The buses that answer this event name, in the order they were given."""
         return [bus for bus in self.buses if name in bus.dto_registry]
 
@@ -68,7 +68,7 @@ class EventDispatch:
                 return found
         return None
 
-    def as_known_by(self, bus: UseFramework, event: DomainEvent) -> DomainEvent:
+    def as_known_by(self, bus: BoundedContext, event: DomainEvent) -> DomainEvent:
         """This event as *that* bus declared it — its own class for the same wire name.
 
         **An event has two identities and only one of them travels.** The wire name crosses a
@@ -90,14 +90,14 @@ class EventDispatch:
             return event
         return declared.from_json(json.loads(event.as_json()))
 
-    def heard_already(self, bus: UseFramework, event: DomainEvent) -> bool:
+    def heard_already(self, bus: BoundedContext, event: DomainEvent) -> bool:
         """Whether `bus` already handled this event — a redelivery after another bus failed."""
         return (
             self.receipts is not None
             and self.receipts.get(f"{RECEIPT}:{bus.name}:{event.id}") is not None
         )
 
-    def save_receipt(self, bus: UseFramework, event: DomainEvent) -> None:
+    def save_receipt(self, bus: BoundedContext, event: DomainEvent) -> None:
         """Note that `bus` handled this event, for `retain_for` — nothing without `receipts`."""
         if self.receipts is not None:
             self.receipts.set(f"{RECEIPT}:{bus.name}:{event.id}", b"1", self.retain_for)

@@ -8,7 +8,7 @@ from typing import Any, Dict, cast
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context.entrypoint.bus import FrameworkContext
 
 
@@ -77,7 +77,7 @@ class TestFrameworkContext:
 
     def test_framework_context_creation(self):
         """Test FrameworkContext creation"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
         context_data = {"correlation_id": "test-123", "user": "testuser"}
 
         context_manager = FrameworkContext(framework, context_data)
@@ -87,7 +87,7 @@ class TestFrameworkContext:
 
     def test_framework_context_enter_exit(self):
         """Test context manager enter and exit"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
         context_data = {"correlation_id": "test-123"}
 
         context_manager = FrameworkContext(framework, context_data)
@@ -104,7 +104,7 @@ class TestFrameworkContext:
 
     def test_context_manager_cannot_be_entered_twice(self):
         """Test that context manager cannot be entered twice"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
         context_data = {"correlation_id": "test-123"}
 
         context_manager = FrameworkContext(framework, context_data)
@@ -119,7 +119,7 @@ class TestContextMixin:
 
     def test_context_mixin_methods(self):
         """Test context mixin basic methods"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
 
         # Test initial state
         assert framework._get_context() == {}
@@ -135,7 +135,7 @@ class TestContextMixin:
 
     def test_context_visible_on_features_inside_context_manager(self):
         """Test context is visible on features without mutating injected adapters"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFeature(ContextAwareFeature):
@@ -153,12 +153,12 @@ class TestContextMixin:
                 assert feature.context == test_context
 
 
-class TestUseFrameworkContext:
-    """Test UseFramework context method and integration"""
+class TestBoundedContextScope:
+    """Test BoundedContext context method and integration"""
 
     def test_framework_context_method(self):
         """Test framework.context() method"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
         context_data = {"correlation_id": "test-123", "user": "testuser"}
 
         context_manager = framework.context(context_data)
@@ -169,7 +169,7 @@ class TestUseFrameworkContext:
 
     def test_basic_context_usage(self):
         """Test basic context manager usage"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFeature(ContextAwareFeature):
@@ -197,7 +197,7 @@ class TestUseFrameworkContext:
 
     def test_nested_context_usage(self):
         """Test nested context managers"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFeature(ContextAwareFeature):
@@ -230,7 +230,7 @@ class TestUseFrameworkContext:
 
     def test_context_with_application_service(self):
         """Test context propagation through application services - simplified test"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFeature(ContextAwareFeature):
@@ -252,8 +252,8 @@ class TestUseFrameworkContext:
 
     def test_context_isolation_between_instances(self):
         """Test that different framework instances have isolated contexts"""
-        framework1 = UseFramework("service-1")
-        framework2 = UseFramework("service-2")
+        framework1 = BoundedContext("service-1")
+        framework2 = BoundedContext("service-2")
 
         @framework1.feature(ContextTestDTO)
         class ContextFeature1(ContextAwareFeature):
@@ -288,7 +288,7 @@ class TestUseFrameworkContext:
 
     def test_context_cleanup_after_exit(self):
         """Test that context is properly cleaned up after exiting context manager"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFeature(ContextAwareFeature):
@@ -316,7 +316,7 @@ class TestUseFrameworkContext:
 
     def test_context_with_error_handling(self):
         """Test context behavior when exceptions occur"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFailingFeature(FailingFeature):
@@ -334,7 +334,7 @@ class TestUseFrameworkContext:
 
     def test_multiple_executions_in_same_context(self):
         """Test multiple executions within the same context scope"""
-        framework = UseFramework("test-service")
+        framework = BoundedContext("test-service")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFeature(ContextAwareFeature):
@@ -364,9 +364,9 @@ class TestUseFrameworkContext:
 
     def test_thread_safety(self):
         """Test that context is properly isolated in multi-threaded scenarios"""
-        framework1 = UseFramework("thread-test-1")
-        framework2 = UseFramework("thread-test-2")
-        framework3 = UseFramework("thread-test-3")
+        framework1 = BoundedContext("thread-test-1")
+        framework2 = BoundedContext("thread-test-2")
+        framework3 = BoundedContext("thread-test-3")
 
         frameworks = [framework1, framework2, framework3]
         results = {}
@@ -403,7 +403,7 @@ class TestUseFrameworkContext:
 
     def test_context_restoration_after_nested_exit(self):
         """Test that parent context is restored after nested context exits"""
-        framework = UseFramework("nested-test")
+        framework = BoundedContext("nested-test")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFeature(ContextAwareFeature):
@@ -444,7 +444,7 @@ class TestUseFrameworkContext:
 
     def test_empty_context(self):
         """Test context manager with empty context"""
-        framework = UseFramework("empty-context-test")
+        framework = BoundedContext("empty-context-test")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFeature(ContextAwareFeature):
@@ -459,7 +459,7 @@ class TestUseFrameworkContext:
 
     def test_context_override_behavior(self):
         """Test context override behavior in nested contexts"""
-        framework = UseFramework("override-test")
+        framework = BoundedContext("override-test")
 
         @framework.feature(ContextTestDTO)
         class ContextTestFeature(ContextAwareFeature):
@@ -490,7 +490,7 @@ class TestContextIsolationAndGlobalScope:
     """Isolation by default, shared instance visibility with global_scope=True"""
 
     def test_same_instance_concurrent_contexts_do_not_collide(self):
-        framework = UseFramework("same-instance-concurrent")
+        framework = BoundedContext("same-instance-concurrent")
 
         @framework.feature(ContextTestDTO)
         class ConcurrentFeature(ContextAwareFeature):
@@ -520,7 +520,7 @@ class TestContextIsolationAndGlobalScope:
         assert results["B"] == "B"
 
     def test_global_scope_is_visible_to_concurrent_execution(self):
-        framework = UseFramework("global-scope-concurrent")
+        framework = BoundedContext("global-scope-concurrent")
 
         @framework.feature(ContextTestDTO)
         class GlobalFeature(ContextAwareFeature):
@@ -551,7 +551,7 @@ class TestContextIsolationAndGlobalScope:
         assert seen["tenant"] == "shared"
 
     def test_global_scope_restored_after_exit(self):
-        framework = UseFramework("global-scope-restore")
+        framework = BoundedContext("global-scope-restore")
 
         @framework.feature(ContextTestDTO)
         class GlobalFeature(ContextAwareFeature):
@@ -565,7 +565,7 @@ class TestContextIsolationAndGlobalScope:
         assert "tenant" not in result_after.context_data
 
     def test_feature_write_is_visible_to_sibling_in_same_context(self):
-        framework = UseFramework("writable-sibling")
+        framework = BoundedContext("writable-sibling")
 
         @framework.feature(WriterDTO)
         class WriterFeature(Feature):
@@ -585,7 +585,7 @@ class TestContextIsolationAndGlobalScope:
             assert read_result.context_data["note"] == "from-writer"
 
     def test_assigning_context_dict_overwrites_without_breaking_adapters(self):
-        framework = UseFramework("overwrite-absorb")
+        framework = BoundedContext("overwrite-absorb")
         adapter = object()
         framework.add_dependency("gateway", adapter)
 
@@ -605,7 +605,7 @@ class TestContextIsolationAndGlobalScope:
             assert result.result == str(id(adapter))
 
     def test_writes_outside_context_manager_do_not_leak_to_next_call(self):
-        framework = UseFramework("no-leak-between-calls")
+        framework = BoundedContext("no-leak-between-calls")
 
         @framework.feature(ContextTestDTO)
         class StampFeature(Feature):

@@ -4,7 +4,7 @@ a module added."""
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.ddd import (
     Get,
@@ -47,7 +47,7 @@ class Forms:
         class QueryPreviewMove(PreviewEntity[Move, ResponsePreviewEntity]):
             pass
 
-        bus = UseFramework("accounting", log_after_execution=False)
+        bus = BoundedContext("accounting", log_after_execution=False)
         bus.add_dependency("repository", store)
         bus.store_context_in(InMemoryContexts())
 

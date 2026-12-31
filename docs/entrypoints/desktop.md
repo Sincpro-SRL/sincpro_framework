@@ -171,7 +171,7 @@ from sqlalchemy import Column, Integer
 from sqlalchemy.orm import registry
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, entrypoints
+from sincpro_framework import DataTransferObject, Feature, BoundedContext, entrypoints
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
 from sincpro_framework.data_layer.orm import Repository, map_aggregates, template_table
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
@@ -218,7 +218,7 @@ map_aggregates(tables, {Sale: sale_table})
 database = DesktopDatabase("main.sqlite3")
 settings = build_config_obj(ShopSettings, str(desktop_folders().settings), "shop")
 
-sales = UseFramework("shop", log_after_execution=False)
+sales = BoundedContext("shop", log_after_execution=False)
 sales.add_dependency("repository", Repository(database))
 
 

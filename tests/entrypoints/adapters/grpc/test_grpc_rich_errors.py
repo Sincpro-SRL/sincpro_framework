@@ -15,7 +15,7 @@ from google.protobuf.struct_pb2 import Struct
 from google.rpc import error_details_pb2
 from grpc_status import rpc_status
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.data_layer.caching.domain.exceptions import (
     AlreadyInProgress,
     KeyReused,
@@ -65,8 +65,8 @@ class CommandFail(DataTransferObject):
     amount: int = 0
 
 
-def _billing() -> UseFramework:
-    billing = UseFramework("rich-billing", log_after_execution=False)
+def _billing() -> BoundedContext:
+    billing = BoundedContext("rich-billing", log_after_execution=False)
 
     @billing.feature(CommandFail)
     class Fail(Feature):

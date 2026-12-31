@@ -13,7 +13,7 @@ from typing import Any, Generic, Required, TypedDict, TypeVar
 import pytest
 from pydantic import Field
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import ContextKey, Owner
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.domain.exceptions import EntryConflict
@@ -37,14 +37,14 @@ LUIS = {"user_id": "luis"}
 HELD: set[str] = set()
 
 
-def _bus(name: str) -> UseFramework:
+def _bus(name: str) -> BoundedContext:
     """A bus whose interactions stay in this test, not in the process store."""
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
     return bus
 
 
-def _call(bus: UseFramework, who: dict[str, str], dto: DataTransferObject) -> Any:
+def _call(bus: BoundedContext, who: dict[str, str], dto: DataTransferObject) -> Any:
     """Run `dto` as `who`. The envelope is the generated answer model."""
     with bus.context(who):
         return bus(dto)
@@ -446,8 +446,8 @@ def test_a_long_activity_is_refused_and_a_quiet_client_is_no_longer_present():
 def test_two_contexts_with_the_same_class_name_do_not_share_the_entry():
     """One process, one store. `sales.Checkout` and `billing.Checkout` are two interactions."""
     store = InMemoryContexts()
-    sales = UseFramework("sales", log_after_execution=False)
-    billing = UseFramework("billing", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
+    billing = BoundedContext("billing", log_after_execution=False)
     sales.store_context_in(store)
     billing.store_context_in(store)
 
@@ -859,7 +859,7 @@ def test_on_a_shared_key_value_store_presence_list_and_a_sweep_of_every_owner_wo
     simple values. Presence and the owners index are nested: they live as JSON in the store's
     key-value section, so a heartbeat is seen and a cron sweeps every owner. A typed context
     with a required tenant never sees a key the start did not have, nor an empty scope."""
-    sales = UseFramework("tickets-kv", log_after_execution=False)
+    sales = BoundedContext("tickets-kv", log_after_execution=False)
     sales.store_context_in(KeyValueContexts(InMemoryKeyValue()))
     sales.context_schema(ShopContext)
     ana = {"tenant_id": "acme", "user_id": "ana"}

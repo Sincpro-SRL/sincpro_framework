@@ -6,7 +6,7 @@ import threading
 
 import httpx
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.entrypoints import RpcGateway, rpc
 
 
@@ -16,7 +16,7 @@ class CommandSlow(DataTransferObject):
 
 def test_health_answers_while_a_slow_rpc_call_is_still_running():
     release = threading.Event()
-    bus = UseFramework("slow", log_after_execution=False)
+    bus = BoundedContext("slow", log_after_execution=False)
 
     @bus.feature(CommandSlow)
     @rpc()

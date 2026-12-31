@@ -36,11 +36,11 @@ The maintained specification is `docs/application_components/observability.md`.
 | `process` (`ProcessObservability`) | the transport's door: `tracer(name)`, `bind_logger(logger)`, `record_error` | adapter | `sincpro_framework.observability` |
 | `ObservabilityStatus` / `ComponentStatus` | what came up: `bus.observability.status.sentry.state/.reason` | DTO | `sincpro_framework.observability` |
 | `ObservabilityIdentity` | who the **service** is: artifact, version, release, bus | DTO | `sincpro_framework.observability` |
-| `bus.with_trace(carrier=...)` / `bus.with_parent_trace()` | adopt an incoming `traceparent` / the host's active span | function | `UseFramework` methods |
-| `bus.context({...})` | the execution context — the source of correlation keys | function | `UseFramework` method |
-| `UseFramework(hide_in_logs=, metric_labels=)` | keys excluded from every signal / context keys on every series | setting | `sincpro_framework` |
-| `bus.ignore_sentry_exceptions(*types)` | these are answers, not faults: no GlitchTip, an `info` line, `sincpro.fault="false"` (a `ClientError` / `DomainError` already is) — the kind stays in `sincpro.outcome` | setting | `UseFramework` method |
-| `bus.report_sentry_exceptions(*types)` | these are faults even if they are a `ClientError` / `DomainError`: GlitchTip, an `error` line, `sincpro.fault="true"` | setting | `UseFramework` method |
+| `bus.with_trace(carrier=...)` / `bus.with_parent_trace()` | adopt an incoming `traceparent` / the host's active span | function | `BoundedContext` methods |
+| `bus.context({...})` | the execution context — the source of correlation keys | function | `BoundedContext` method |
+| `BoundedContext(hide_in_logs=, metric_labels=)` | keys excluded from every signal / context keys on every series | setting | `sincpro_framework` |
+| `bus.ignore_sentry_exceptions(*types)` | these are answers, not faults: no GlitchTip, an `info` line, `sincpro.fault="false"` (a `ClientError` / `DomainError` already is) — the kind stays in `sincpro.outcome` | setting | `BoundedContext` method |
+| `bus.report_sentry_exceptions(*types)` | these are faults even if they are a `ClientError` / `DomainError`: GlitchTip, an `error` line, `sincpro.fault="true"` | setting | `BoundedContext` method |
 | `traces` → `@traces.attributes(..., namespace=)` / `traces.annotate({...})` | business fields on the use case's span | decorator / function | `sincpro_framework.observability` |
 | `field_path(X).field` / `field_path(Ctx)["key"]` | a checked reference to a Command/Response field or a context key | function | `sincpro_framework.observability.metrics` |
 | `metrics` (`Metrics`) | the process's metrics: decorators, instruments, recorder choice | registry | `sincpro_framework.observability.metrics` |
@@ -82,12 +82,12 @@ direct child of the host's.
   with no endpoint rides it. GlitchTip: an isolated `sentry_sdk.Client` per release — never
   `sentry_sdk.init()`, the host's client is untouched. Metrics: one recorder per process.
 
-**Inside a consumer service** (one `UseFramework` per bounded context, created in
+**Inside a consumer service** (each bounded context is one `BoundedContext`, created in
 `infrastructure/framework.py` before `services/` is imported):
 
 ```
 billing/
-  infrastructure/framework.py   # UseFramework("billing", hide_in_logs=[...], metric_labels=[...])
+  infrastructure/framework.py   # BoundedContext("billing", hide_in_logs=[...], metric_labels=[...])
                                 #   + instance.ignore_sentry_exceptions(ExpectedError, AuthError)
   services/issue_invoice.py     # @metrics.* and @traces.attributes on the use case; traces.annotate in execute
   entrypoints/                  # gateways adopt traceparent by themselves; RestGateway.app() serves /metrics

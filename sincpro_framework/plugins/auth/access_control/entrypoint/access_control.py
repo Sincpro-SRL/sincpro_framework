@@ -82,9 +82,9 @@ from sincpro_framework.plugins.auth.common.infrastructure.security_context impor
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
+    from sincpro_framework.bounded_context import BoundedContext
     from sincpro_framework.ddd.criteria import Criteria
     from sincpro_framework.ddd.repositories.hooks import Hooks
-    from sincpro_framework.use_bus import UseFramework
 
 
 POLICY_CHECK = "access policies"
@@ -182,7 +182,7 @@ class AccessControl[P: Permission]:
             self.checks.append(self._policy_check)
 
     @classmethod
-    def of(cls, bus: "UseFramework") -> "AccessControl[Any] | None":
+    def of(cls, bus: "BoundedContext") -> "AccessControl[Any] | None":
         """The `AccessControl` guarding `bus`, or `None` when nothing does — an entrypoint then
         leaves the identity as it found it."""
         found = guarded_buses.get(bus)
@@ -460,7 +460,7 @@ class AccessControl[P: Permission]:
     # Authenticating
 
     def authenticate(
-        self, credentials: Credentials, bus: "UseFramework | None" = None
+        self, credentials: Credentials, bus: "BoundedContext | None" = None
     ) -> Identity:
         """Who the credentials say is calling — the first provider that recognizes them, or
         `Identity.anonymous()` when none does; `Unauthenticated` when one recognizes them and
@@ -543,7 +543,7 @@ class AccessControl[P: Permission]:
 
     def refusal_of(
         self,
-        bus: "UseFramework",
+        bus: "BoundedContext",
         command: type,
         identity: Identity | None = None,
         dto: Any = None,
@@ -561,7 +561,7 @@ class AccessControl[P: Permission]:
 
     def may_run(
         self,
-        bus: "UseFramework",
+        bus: "BoundedContext",
         command: type,
         identity: Identity | None = None,
         dto: Any = None,
@@ -598,7 +598,7 @@ class AccessControl[P: Permission]:
         return other
 
     def on(
-        self, target: "UseFramework | Hooks", replaces: "AccessControl[Any] | None" = None
+        self, target: "BoundedContext | Hooks", replaces: "AccessControl[Any] | None" = None
     ) -> None:
         """Guard every use case of a bus — the bus not built yet — and inject this object in its
         handlers as `auth`; or every hook of a collection, and of every copy made of it.
@@ -625,7 +625,7 @@ class AccessControl[P: Permission]:
         )
 
     def requirements_of(
-        self, cls: type, bus: "UseFramework | None" = None
+        self, cls: type, bus: "BoundedContext | None" = None
     ) -> AccessDeclaration | None:
         """What a Command's use case, a handler or a hook declared — `None` for nothing; with
         `bus`, the handler that bus answers it with.

@@ -11,7 +11,7 @@ from conftest.py. They are skipped automatically if the extra is not installed.
 import pytest
 
 from sincpro_framework import ApplicationService as _ApplicationService
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 
 # ---------------------------------------------------------------------------
 # Shared test setup — module-level framework instance
@@ -30,7 +30,7 @@ class ErrorDTO(DataTransferObject):
     trigger: str
 
 
-framework = UseFramework("test-tracing", log_after_execution=False)
+framework = BoundedContext("test-tracing", log_after_execution=False)
 
 
 @framework.feature(SimpleDTO)
@@ -81,7 +81,7 @@ def test_trace_ids_in_framework_context():
     """trace_id and span_id are accessible in Feature via self.context."""
     captured: dict = {}
 
-    fw = UseFramework("test-ctx-injection", log_after_execution=False)
+    fw = BoundedContext("test-ctx-injection", log_after_execution=False)
 
     class CaptureDTO(DataTransferObject):
         pass
@@ -180,7 +180,7 @@ def test_with_trace_different_trace_per_call():
 def test_otel_span_name_is_the_context_and_the_dto(otel_setup):
     """(OTel) Span name is ``context/DTO``: the service is the artifact, so the bounded context
     shows in the name, as an RPC span shows ``service/method``."""
-    fw = UseFramework("otel-span-name", log_after_execution=False)
+    fw = BoundedContext("otel-span-name", log_after_execution=False)
 
     class SpanNameDTO(DataTransferObject):
         x: int
@@ -202,7 +202,7 @@ def test_otel_span_name_is_the_context_and_the_dto(otel_setup):
 
 def test_otel_span_has_layer_attribute(otel_setup):
     """(OTel) sincpro.layer attribute is set on feature spans."""
-    fw = UseFramework("otel-layer-attr", log_after_execution=False)
+    fw = BoundedContext("otel-layer-attr", log_after_execution=False)
 
     class LayerDTO(DataTransferObject):
         pass
@@ -226,7 +226,7 @@ def test_otel_span_has_layer_attribute(otel_setup):
 
 def test_otel_app_service_child_spans(otel_setup):
     """(OTel) Feature spans are children of the ApplicationService span."""
-    fw = UseFramework("otel-child-spans", log_after_execution=False)
+    fw = BoundedContext("otel-child-spans", log_after_execution=False)
 
     class ChildFeatureDTO(DataTransferObject):
         pass
@@ -269,8 +269,8 @@ def test_otel_app_service_child_spans(otel_setup):
 
 
 def test_otel_root_span_is_container(otel_setup):
-    """(OTel) with_trace() with no args creates a root span named after the UseFramework instance."""
-    fw = UseFramework("my-bounded-context", log_after_execution=False)
+    """(OTel) with_trace() with no args creates a root span named after the BoundedContext instance."""
+    fw = BoundedContext("my-bounded-context", log_after_execution=False)
 
     class RootDTO(DataTransferObject):
         pass
@@ -299,7 +299,7 @@ def test_otel_adopts_outer_active_span(otel_setup):
     from opentelemetry import trace
     from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-    fw = UseFramework("otel-propagation", log_after_execution=False)
+    fw = BoundedContext("otel-propagation", log_after_execution=False)
 
     class PropagationDTO(DataTransferObject):
         pass
@@ -334,7 +334,7 @@ def test_otel_adopts_outer_active_span(otel_setup):
 def test_the_spans_of_a_block_join_the_trace_it_was_given(otel_setup, span_id):
     """The trace its log lines name is the one its spans are exported in, whether or not the
     span that called is known."""
-    billing = UseFramework("otel-explicit-trace", log_after_execution=False)
+    billing = BoundedContext("otel-explicit-trace", log_after_execution=False)
 
     class CommandIssueInvoice(DataTransferObject):
         pass
@@ -365,7 +365,7 @@ def test_otel_error_recorded_in_span(otel_setup):
     """(OTel) Exception sets span status ERROR and records the exception event."""
     from opentelemetry.trace import StatusCode
 
-    fw = UseFramework("otel-error", log_after_execution=False)
+    fw = BoundedContext("otel-error", log_after_execution=False)
 
     class OtelErrorDTO(DataTransferObject):
         pass
@@ -390,7 +390,7 @@ def test_otel_error_recorded_in_span(otel_setup):
 
 def test_otel_trace_id_matches_log_trace_id(otel_setup):
     """(OTel) trace_id in framework context matches the OTel trace_id of the root span."""
-    fw = UseFramework("otel-id-match", log_after_execution=False)
+    fw = BoundedContext("otel-id-match", log_after_execution=False)
 
     class IdMatchDTO(DataTransferObject):
         pass
@@ -424,7 +424,7 @@ def test_direct_call_inherits_outer_otel_span(otel_setup):
     """
     from opentelemetry import trace
 
-    fw = UseFramework("direct-call", log_after_execution=False)
+    fw = BoundedContext("direct-call", log_after_execution=False)
 
     class DirectDTO(DataTransferObject):
         pass
@@ -460,7 +460,7 @@ def test_direct_call_inherits_outer_otel_span(otel_setup):
 def test_direct_call_creates_own_span_when_no_outer_trace(otel_setup):
     """(OTel) Without with_trace() or outer span, the bus creates its own root span
     and logs have the matching trace_id."""
-    fw = UseFramework("auto-root", log_after_execution=False)
+    fw = BoundedContext("auto-root", log_after_execution=False)
 
     class NoOuterDTO(DataTransferObject):
         pass
@@ -488,7 +488,7 @@ def test_direct_call_creates_own_span_when_no_outer_trace(otel_setup):
 
 def test_log_fields_not_leaked_after_direct_call(otel_setup):
     """(OTel) trace_id/span_id are not present in the logger AFTER a direct call ends."""
-    fw = UseFramework("leak-check", log_after_execution=False)
+    fw = BoundedContext("leak-check", log_after_execution=False)
 
     class LeakDTO(DataTransferObject):
         pass
@@ -506,13 +506,13 @@ def test_log_fields_not_leaked_after_direct_call(otel_setup):
 
 
 # ---------------------------------------------------------------------------
-# sincpro.instance attribute — distinguishes N UseFramework instances
+# sincpro.instance attribute — distinguishes N BoundedContext instances
 # ---------------------------------------------------------------------------
 
 
 def test_otel_span_has_instance_attribute(otel_setup):
     """(OTel) sincpro.instance is set on spans and equals the bounded-context name."""
-    fw = UseFramework("my-billing-context", log_after_execution=False)
+    fw = BoundedContext("my-billing-context", log_after_execution=False)
 
     class BillingDTO(DataTransferObject):
         pass
@@ -535,9 +535,9 @@ def test_otel_span_has_instance_attribute(otel_setup):
 
 
 def test_otel_instance_attribute_differs_per_framework(otel_setup):
-    """(OTel) Two UseFramework instances produce spans with different sincpro.instance values."""
-    fw_a = UseFramework("context-alpha", log_after_execution=False)
-    fw_b = UseFramework("context-beta", log_after_execution=False)
+    """(OTel) Two BoundedContext instances produce spans with different sincpro.instance values."""
+    fw_a = BoundedContext("context-alpha", log_after_execution=False)
+    fw_b = BoundedContext("context-beta", log_after_execution=False)
 
     class AlphaDTO(DataTransferObject):
         pass
@@ -581,7 +581,7 @@ def test_otel_instance_attribute_differs_per_framework(otel_setup):
 
 def test_with_parent_trace_generates_ids_without_otel():
     """with_parent_trace() without OTel still provides UUID-based log correlation."""
-    fw = UseFramework("parent-trace-no-otel", log_after_execution=False)
+    fw = BoundedContext("parent-trace-no-otel", log_after_execution=False)
 
     class NoOtelDTO(DataTransferObject):
         pass
@@ -603,7 +603,7 @@ def test_with_parent_trace_adopts_active_span_ids(otel_setup):
     the framework context and logger — same IDs as the host span, no new span."""
     from opentelemetry import trace
 
-    fw = UseFramework("parent-trace-adopt", log_after_execution=False)
+    fw = BoundedContext("parent-trace-adopt", log_after_execution=False)
 
     tracer = trace.get_tracer("test-host")
     with tracer.start_as_current_span("odoo-controller") as host_span:
@@ -622,7 +622,7 @@ def test_with_parent_trace_dto_is_direct_child_no_root_span(otel_setup):
     span — no intermediate root span is added by the framework."""
     from opentelemetry import trace
 
-    fw = UseFramework("parent-trace-direct-child", log_after_execution=False)
+    fw = BoundedContext("parent-trace-direct-child", log_after_execution=False)
 
     class DirectChildDTO(DataTransferObject):
         pass
@@ -655,7 +655,7 @@ def test_with_parent_trace_dto_is_direct_child_no_root_span(otel_setup):
 
 def test_with_parent_trace_fallback_uuids_when_no_active_span(otel_setup):
     """(OTel) with_parent_trace() falls back to fresh UUIDs when no span is active."""
-    fw = UseFramework("parent-trace-fallback", log_after_execution=False)
+    fw = BoundedContext("parent-trace-fallback", log_after_execution=False)
 
     with fw.with_parent_trace() as traced:
         ctx = traced._get_context()
@@ -675,7 +675,7 @@ def test_carrier_without_otel_emits_warning(monkeypatch):
 
     monkeypatch.setattr(span_context, "OTEL_AVAILABLE", False)
 
-    fw = UseFramework("warn-test", log_after_execution=False)
+    fw = BoundedContext("warn-test", log_after_execution=False)
 
     class WarnDTO(DataTransferObject):
         pass
@@ -738,7 +738,7 @@ def test_execution_ids_win_over_an_ambient_source(otel_setup):
     another context source answers different ones; that source's other fields remain."""
     from opentelemetry import trace
 
-    fw = UseFramework("ambient-source-test", log_after_execution=False)
+    fw = BoundedContext("ambient-source-test", log_after_execution=False)
 
     class GS_DTO(DataTransferObject):
         pass

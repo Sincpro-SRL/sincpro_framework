@@ -82,7 +82,7 @@ flowchart LR
 from collections.abc import Mapping
 from typing import Any
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, BoundedContext
 from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
@@ -146,7 +146,7 @@ auth = AccessControl[BillingPermission](providers=[keys])
 ### Declaring what a use case requires
 
 ```python
-billing = UseFramework("billing", log_after_execution=False)
+billing = BoundedContext("billing", log_after_execution=False)
 
 
 class CommandIssueInvoice(DataTransferObject):
@@ -264,7 +264,7 @@ class Done(DataTransferObject):
     by: str
 
 
-ledger = UseFramework("ledger", log_after_execution=False)
+ledger = BoundedContext("ledger", log_after_execution=False)
 ledger_auth = AccessControl[LedgerPermission]()
 suspended_tenants = {"pe"}
 own_entry = ledger_auth.rule("its own entry", lambda call: call.dto.owner == call.identity.subject)
@@ -329,7 +329,7 @@ class CommandRegisterPayment(DataTransferObject):
 
 
 finance_auth = AccessControl[FinancePermission]()
-finance = UseFramework("finance-asking", log_after_execution=False)
+finance = BoundedContext("finance-asking", log_after_execution=False)
 
 
 @finance.feature(CommandRegisterPayment)
@@ -416,7 +416,7 @@ bot_key = api_keys.issue(
     ApiKey(subject="apikey:ops-bot", permissions=frozenset({BillingPermission.ISSUE_INVOICE}))
 )
 
-gated = UseFramework("billing-gated", log_after_execution=False)
+gated = BoundedContext("billing-gated", log_after_execution=False)
 gated_auth = AccessControl[BillingPermission](
     providers=[ApiKeyProvider(api_keys), ServiceTokenProvider("billing", {"2026-09": "shared"})]
 )
@@ -444,7 +444,7 @@ class CommandRefund(DataTransferObject):
     total: int
 
 
-payments = UseFramework("payments", log_after_execution=False)
+payments = BoundedContext("payments", log_after_execution=False)
 payments_auth = AccessControl[BillingPermission](
     policies=InMemoryAccessPolicies(),            # True: on the context's store (Redis)
 )
@@ -483,7 +483,7 @@ from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 audit_trail: list[AuthEvent] = []
-audit = UseFramework("audit", log_after_execution=False)
+audit = BoundedContext("audit", log_after_execution=False)
 
 
 @audit.feature([AccessRefused])
@@ -492,7 +492,7 @@ class StoreInTrail(Feature):
         audit_trail.append(dto)  # a project's audit context saves it in its event table
 
 
-audited = UseFramework("billing-audited", log_after_execution=False)
+audited = BoundedContext("billing-audited", log_after_execution=False)
 audited_auth = AccessControl[BillingPermission](publisher=Publisher(SyncQueue(Subscriber(audit))))
 audited.feature(CommandIssueInvoice)(
     audited_auth.requires(BillingPermission.ISSUE_INVOICE)(IssueInvoice)

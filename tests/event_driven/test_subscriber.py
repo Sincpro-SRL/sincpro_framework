@@ -4,7 +4,7 @@ event — a Feature here, an ApplicationService there, nothing on the bus that s
 import asyncio
 from dataclasses import dataclass
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import BoundedContext, Feature
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.event_driven import (
     Subscriber,
@@ -34,7 +34,7 @@ def test_an_entity_records_and_the_feature_pulls():
 def test_several_framework_instances_each_obey_the_event_their_decorator_names(
     subscriber, feature_bus, app_service_bus, heard
 ):
-    """Three `UseFramework` instances. The event reaches the Feature and the ApplicationService
+    """Three `BoundedContext` instances. The event reaches the Feature and the ApplicationService
     that named it in their decorator, in the order the buses were given, and the silent one
     hears nothing. The command reaches only the bus that registered it."""
     answers = subscriber.handle(TicketClosed(reason="fixed"))
@@ -87,8 +87,8 @@ def _declaring(wire: str, suffix: str) -> type:
     return Restated
 
 
-def _listening(name: str, declared: type, into: list[str]) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
+def _listening(name: str, declared: type, into: list[str]) -> BoundedContext:
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(declared)
     class Reacts(Feature):
@@ -147,7 +147,7 @@ def test_a_class_the_bus_itself_declared_is_passed_through_untouched():
 
 def test_a_bus_that_does_not_know_the_name_leaves_the_event_alone():
     wire = "execution.v1.run_advanced"
-    stranger = UseFramework("stranger", log_after_execution=False)
+    stranger = BoundedContext("stranger", log_after_execution=False)
     published = _declaring(wire, "execution")(reason="fitted")
 
     assert Subscriber(stranger).as_known_by(stranger, published) is published
@@ -213,9 +213,9 @@ class StockReserved(DomainEvent):
     order_id: str = ""
 
 
-def _two_buses(ran: list[str], failing: list[bool]) -> tuple[UseFramework, UseFramework]:
-    billing = UseFramework("receipts-billing", log_after_execution=False)
-    shipping = UseFramework("receipts-shipping", log_after_execution=False)
+def _two_buses(ran: list[str], failing: list[bool]) -> tuple[BoundedContext, BoundedContext]:
+    billing = BoundedContext("receipts-billing", log_after_execution=False)
+    shipping = BoundedContext("receipts-shipping", log_after_execution=False)
 
     @billing.feature(StockReserved)
     class Bill(Feature):

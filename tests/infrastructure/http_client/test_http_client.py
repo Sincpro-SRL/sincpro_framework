@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, exceptions
 from sincpro_framework.common.failures import RETRYABLE, refined_failure_kind
 from sincpro_framework.context.entrypoint.threads import call_cancelled
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -333,7 +333,7 @@ def test_a_dependency_down_is_the_use_case_s_unavailable(client: Any) -> None:
     class QueryBalance(DataTransferObject):
         account: str
 
-    accounts = UseFramework("http-client-accounts", log_after_execution=False)
+    accounts = BoundedContext("http-client-accounts", log_after_execution=False)
     accounts.add_dependency("bank", client(Bank(httpx.ConnectError("refused")), retry=None))
 
     @accounts.feature(QueryBalance)

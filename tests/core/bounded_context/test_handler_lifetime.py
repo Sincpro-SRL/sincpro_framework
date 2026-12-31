@@ -1,4 +1,4 @@
-"""A Feature / ApplicationService is built once per UseFramework and serves every execution.
+"""A Feature / ApplicationService is built once per BoundedContext and serves every execution.
 
 That is the contract consumers build on, and the one a class-based handler most easily
 breaks: anything written to ``self`` during ``execute`` is shared with every other
@@ -8,7 +8,7 @@ variables. These tests pin the lifetime so a change to it is a decision, not an 
 
 from concurrent.futures import ThreadPoolExecutor
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 
 
 class CommandRemember(DataTransferObject):
@@ -25,8 +25,8 @@ class CommandOrchestrate(DataTransferObject):
     value: int
 
 
-def _framework() -> UseFramework:
-    framework = UseFramework("handler-lifetime", log_after_execution=False)
+def _framework() -> BoundedContext:
+    framework = BoundedContext("handler-lifetime", log_after_execution=False)
 
     @framework.feature(CommandRemember)
     class Remember(Feature):

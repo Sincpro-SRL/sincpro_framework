@@ -34,7 +34,7 @@ Profiles (`Profile`): `Profile.RESOURCE`, the default (declared `@rest...`), or 
 One `POST /rpc`, discovery OpenRPC 1.4 (`GET /openrpc.json`, `rpc.discover`). Method names are
 `{namespace}.{operation}` (`billing.issue_invoice`), declared by default (`@rpc()`), catalog with
 `Exposure.CATALOG`. `params` are the DTO fields, by name. `context` is a sibling of `params` (not a
-field): `with framework.context({...})`, plus `trace_id`/`span_id`/`carrier` → `with_trace(...)`.
+field): `with bounded_context.context({...})`, plus `trace_id`/`span_id`/`carrier` → `with_trace(...)`.
 
 - **No layer in any name**: promoting a Feature to an ApplicationService renames nothing.
 - Errors carry `data.kind`, `data.reason`, `data.retryable`.

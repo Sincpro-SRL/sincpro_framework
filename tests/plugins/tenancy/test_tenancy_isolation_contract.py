@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature, ReadOnly
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     EntityReads,
@@ -99,9 +99,9 @@ class QueryInvoiceOf(ReadOnly):
 
 def billing(
     name: str, when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE
-) -> UseFramework:
+) -> BoundedContext:
     tenancy = Tenancy()
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
     bus.add_dependency("repository", MemoryRepository())
     tenancy.on(bus, when_undeclared=when_undeclared)
 
@@ -134,7 +134,7 @@ def billing(
     return bus
 
 
-def telling_it_exists(name: str) -> UseFramework:
+def telling_it_exists(name: str) -> BoundedContext:
     """Billing with a read by identity that tells a caller another tenant holds the record."""
     bus = billing(name)
 
@@ -152,7 +152,7 @@ def telling_it_exists(name: str) -> UseFramework:
     return bus
 
 
-def issued(bus: UseFramework, tenant: str) -> list[str]:
+def issued(bus: BoundedContext, tenant: str) -> list[str]:
     answer = bus(CommandIssueInvoice(number=f"F-{tenant}-1"), ResponseIssued)
     assert answer is not None
     return [answer.id, answer.number]
@@ -206,7 +206,7 @@ class TellsItExists(TenantIsolationContract):
 
 class NoTenancy(TenantIsolationContract):
     def make_bus(self):
-        return UseFramework("isolation-contract-no-tenancy", log_after_execution=False)
+        return BoundedContext("isolation-contract-no-tenancy", log_after_execution=False)
 
 
 def test_the_reads_run_are_every_read_but_the_one_declared_across_tenants():

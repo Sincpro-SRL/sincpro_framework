@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityID
@@ -63,8 +63,8 @@ class ResponseCreatePurchase(DataTransferObject):
     id: str
 
 
-def group(tenancy: Tenancy, repository: MemoryRepository) -> UseFramework:
-    bus = UseFramework("intercompany", log_after_execution=False)
+def group(tenancy: Tenancy, repository: MemoryRepository) -> BoundedContext:
+    bus = BoundedContext("intercompany", log_after_execution=False)
     bus.add_dependency("repository", repository)
     tenancy.on(bus)
 
@@ -116,7 +116,7 @@ def repository() -> MemoryRepository:
 
 
 @pytest.fixture
-def bus(repository) -> UseFramework:
+def bus(repository) -> BoundedContext:
     tenancy = Tenancy(
         memberships=InMemoryMemberships({"ana": ["acme"]}),
         catalog=InMemoryTenantCatalog.of("acme", "globex"),
@@ -126,7 +126,7 @@ def bus(repository) -> UseFramework:
     return group(tenancy, repository)
 
 
-def _confirm(bus: UseFramework, repository: MemoryRepository, fails: bool = False) -> Sale:
+def _confirm(bus: BoundedContext, repository: MemoryRepository, fails: bool = False) -> Sale:
     sale = Sale(number="V-1", buyer_company="globex", tenant_id="acme")
     repository.add(sale)
     with bus.context({"user_id": "ana"}, kind=EntrypointKind.REST):

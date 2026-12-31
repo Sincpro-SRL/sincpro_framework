@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -90,8 +90,8 @@ class ResponseHeard(DataTransferObject):
     heard: bool = True
 
 
-def build(repository: Repository, publisher) -> UseFramework:
-    bus = UseFramework("inventory", log_after_execution=False)
+def build(repository: Repository, publisher) -> BoundedContext:
+    bus = BoundedContext("inventory", log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.add_dependency("publisher", publisher)
 

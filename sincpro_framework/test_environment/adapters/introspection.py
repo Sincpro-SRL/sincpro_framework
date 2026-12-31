@@ -32,7 +32,7 @@ from sincpro_framework.test_environment.domain.monkey_patches import (
 from sincpro_framework.test_environment.infrastructure.carried import carried_as_json
 
 if TYPE_CHECKING:
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
 ERRORS_OF_ANY_DEPENDENCY: dict[str, Callable[[str], Exception]] = {
     ErrorKind.TIMEOUT.value: TimeoutError,
@@ -97,11 +97,11 @@ def is_wrappable(instance: Any) -> bool:
     """Whether its calls can be recorded and patched: not a plain value, a class, a bounded context
     — whose executions are recorded already — nor what SQLAlchemy asks for by its exact type.
     """
-    from sincpro_framework.use_bus import UseFramework
+    from sincpro_framework.bounded_context import BoundedContext
 
     found = _itself(instance)
     return not (
-        isinstance(found, (*PLAIN_VALUES, type, UseFramework))
+        isinstance(found, (*PLAIN_VALUES, type, BoundedContext))
         or type(found).__module__.partition(".")[0] == "sqlalchemy"
     )
 
@@ -429,7 +429,7 @@ class DependencyIntrospection:
             frozenset(self.configuration.sensitive_fields),
         )
 
-    def wrap(self, context: "UseFramework", recorder: Any, patches: Any) -> None:
+    def wrap(self, context: "BoundedContext", recorder: Any, patches: Any) -> None:
         """Put each dependency of `context` behind its wrapper: the same one in every context
         that shares it. `patches` answers what a method does in place of its own."""
         for name, registered in list(context.dynamic_dep_registry.items()):

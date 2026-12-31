@@ -4,7 +4,7 @@ test harness answers `Published` and Axon's fixture `expectEvents`."""
 import asyncio
 from dataclasses import dataclass
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
@@ -27,8 +27,8 @@ class CommandIssue(DataTransferObject):
     invoice_id: str
 
 
-def _billing(publisher: Publisher) -> UseFramework:
-    billing = UseFramework("billing-recorded", log_after_execution=False)
+def _billing(publisher: Publisher) -> BoundedContext:
+    billing = BoundedContext("billing-recorded", log_after_execution=False)
     billing.add_dependency("publisher", publisher)
 
     @billing.feature(CommandIssue)
@@ -53,7 +53,7 @@ def test_it_keeps_every_event_published_in_order():
 
 def test_it_hands_each_event_on_to_the_queue_it_wraps():
     heard: list[str] = []
-    accounting = UseFramework("accounting-recorded", log_after_execution=False)
+    accounting = BoundedContext("accounting-recorded", log_after_execution=False)
 
     @accounting.feature(InvoiceIssued)
     class Book(Feature):

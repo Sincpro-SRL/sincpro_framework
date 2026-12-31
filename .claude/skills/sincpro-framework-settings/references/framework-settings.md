@@ -23,7 +23,7 @@ service usually configures the framework with environment variables alone.
 | `metric_labels` | (file only) | `[]` | context keys on every metric series of the process |
 | `context_map` | (file only) | `[]` | `[{context: billing, at: grpc://…}]`: contexts hosted by another service |
 | `context_map_override` | `SINCPRO_CONTEXT_MAP` | `None` | `billing=grpc://host:port?timeout=5,…`, winning per context |
-| `async_threads` | `SINCPRO_FRAMEWORK_ASYNC_THREADS` | `40` | the threads every async door runs the buses on — `get_async_bus()`, REST, JSON-RPC, MCP, a queue, a hosted context; as many calls at once. A bus with `UseFramework(..., async_threads=N)` has its own instead |
+| `async_threads` | `SINCPRO_FRAMEWORK_ASYNC_THREADS` | `40` | the threads every async door runs the buses on — `get_async_bus()`, REST, JSON-RPC, MCP, a queue, a hosted context; as many calls at once. A bus with `BoundedContext(..., async_threads=N)` has its own instead |
 
 ## Setting them from the project's own document
 
@@ -48,7 +48,7 @@ sincpro_payments_sdk:
   it.
 - When a log field is among those copied, the log is configured again.
 - A project that does not inherit `FrameworkSettings` changes nothing of the framework's settings.
-- Order matters: the context map is read when a `UseFramework` is created, the rest when a bus is
+- Order matters: the context map is read when a `BoundedContext` is created, the rest when a bus is
   built. Build the project's singleton before any bus exists.
 - The framework's `settings` object stays assignable (`settings.sincpro_framework_log_level = ...`
   works); assign before the buses are created and built, for the reason above.

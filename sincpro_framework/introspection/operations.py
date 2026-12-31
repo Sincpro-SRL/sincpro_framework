@@ -15,12 +15,12 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.ddd.reads.reads import named_in_type
 from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.entity_tags import Role, role_of
 from sincpro_framework.introspection.inspector import app_services, features
 from sincpro_framework.introspection.schemas import schema_of
-from sincpro_framework.use_bus import UseFramework
 
 
 @dataclass(frozen=True)
@@ -100,7 +100,7 @@ class OperationDescription:
         }
 
 
-def operations_of(bus: UseFramework) -> dict[str, OperationDescription]:
+def operations_of(bus: BoundedContext) -> dict[str, OperationDescription]:
     """Every operation of the bus — built now if it was not yet; a reference is described from
     its registrations."""
     bus.build_root_bus()

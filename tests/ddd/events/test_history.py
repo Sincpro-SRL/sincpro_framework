@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
+from sincpro_framework import BoundedContext, exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Condition,
@@ -149,8 +149,8 @@ class QueryNotEvents(DomainEvents[Issue, ResponseIssues]):
     pass
 
 
-def project(*records: Entity) -> tuple[UseFramework, MemoryRepository]:
-    bus = UseFramework("project-history", log_after_execution=False)
+def project(*records: Entity) -> tuple[BoundedContext, MemoryRepository]:
+    bus = BoundedContext("project-history", log_after_execution=False)
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
     for one in records:

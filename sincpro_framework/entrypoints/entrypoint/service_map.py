@@ -21,6 +21,7 @@ bus — theirs and the ones named — what it hears.
 from collections.abc import Sequence
 from typing import Any
 
+from sincpro_framework.bounded_context import BoundedContext
 from sincpro_framework.bus_pipeline.incomes.listeners import start_listeners
 from sincpro_framework.bus_pipeline.outcomes.listeners import (
     completion_listeners,
@@ -29,7 +30,6 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
 from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.entrypoint import route_table
-from sincpro_framework.use_bus import UseFramework
 
 
 def _aligned(header: tuple[str, ...], lines: Sequence[tuple[str, ...]]) -> str:
@@ -56,8 +56,8 @@ def service_map(targets: Any) -> str:
        the process, registered where no bus shows them; `none` when nobody does.
     """
     listed = list(targets) if isinstance(targets, Sequence) else [targets]
-    gateways = [one for one in listed if not isinstance(one, UseFramework)]
-    buses = {id(one): one for one in listed if isinstance(one, UseFramework)}
+    gateways = [one for one in listed if not isinstance(one, BoundedContext)]
+    buses = {id(one): one for one in listed if isinstance(one, BoundedContext)}
     for gateway in gateways:
         for bus in gateway.buses():
             buses.setdefault(id(bus), bus)

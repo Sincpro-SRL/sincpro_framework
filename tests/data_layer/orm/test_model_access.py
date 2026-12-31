@@ -1,6 +1,6 @@
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import ActiveRecordMixin, Condition, Criteria
@@ -31,7 +31,7 @@ def ledger(request, engine_url, monkeypatch):
 
 
 def test_repository_assigned_to_a_mixin_is_the_same_on_classes_and_instances(ledger):
-    bus = UseFramework("ledger", log_after_execution=False)
+    bus = BoundedContext("ledger", log_after_execution=False)
     bus.add_dependency("ledger_repository", ledger)
     bus.configure_active_record_model(BankModel, ledger)
     bus.configure_active_record_model(BankModel, ledger)
@@ -60,7 +60,7 @@ def test_repository_assigned_to_a_mixin_is_the_same_on_classes_and_instances(led
 
 
 def test_nested_model_contexts_share_the_repository_transaction(ledger):
-    bus = UseFramework("ledger", log_after_execution=False)
+    bus = BoundedContext("ledger", log_after_execution=False)
     bus.configure_active_record_model(BankModel, ledger)
     account = Account(owner_id="ana", balance=20)
 
@@ -78,11 +78,11 @@ def test_model_binding_rejects_reassignment():
     class PaymentsModel(ActiveRecordMixin):
         pass
 
-    payments = UseFramework("payments")
+    payments = BoundedContext("payments")
     repository = MemoryRepository()
     payments.configure_active_record_model(PaymentsModel, repository)
 
-    other = UseFramework("other")
+    other = BoundedContext("other")
     with pytest.raises(ProgrammingError, match="already has a repository"):
         other.configure_active_record_model(PaymentsModel, MemoryRepository())
     assert PaymentsModel.repository is repository

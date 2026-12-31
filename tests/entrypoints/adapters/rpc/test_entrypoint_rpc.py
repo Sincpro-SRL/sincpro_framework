@@ -7,7 +7,7 @@ its own tests (test_jsonrpc_naming.py)."""
 import json
 from typing import Any
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, BoundedContext, DataTransferObject, Feature
 from sincpro_framework.common.failures import GUIDANCE_OF
 from sincpro_framework.ddd import ValueObject, exceptions
 from sincpro_framework.entrypoints import Exposure, RpcGateway
@@ -89,8 +89,8 @@ class ChargeWithVOResponse(DataTransferObject):
     amount: PositiveAmount
 
 
-def _instance(name: str, with_app_service: bool = False) -> UseFramework:
-    framework = UseFramework(name, log_after_execution=False)
+def _instance(name: str, with_app_service: bool = False) -> BoundedContext:
+    framework = BoundedContext(name, log_after_execution=False)
 
     @framework.feature(ValidateCard)
     class ValidateCardFeature(Feature):
@@ -407,8 +407,8 @@ def test_request_without_context_headers_inherits_nothing():
 # --- what a failure is allowed to tell the caller -------------------------------------------
 
 
-def _blowing_up(error: Exception) -> UseFramework:
-    framework = UseFramework(f"boom-{id(error)}", log_after_execution=False)
+def _blowing_up(error: Exception) -> BoundedContext:
+    framework = BoundedContext(f"boom-{id(error)}", log_after_execution=False)
 
     @framework.feature(ChargePayment)
     class Explodes(Feature):
@@ -418,7 +418,7 @@ def _blowing_up(error: Exception) -> UseFramework:
     return framework
 
 
-def _asked(framework: UseFramework) -> Any:
+def _asked(framework: BoundedContext) -> Any:
     return catalog_gateway({"pay": framework}).handle(
         {
             "jsonrpc": "2.0",

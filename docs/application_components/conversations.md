@@ -139,7 +139,7 @@ racing deliveries and webhooks safe.
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.plugins.conversations import (
     Channel,
@@ -215,7 +215,7 @@ hands it on and its consumers never break on a class rename.
 ### The conversation, its subscriber, the inbox and the list
 
 ```python
-sales = UseFramework("sales", log_after_execution=False)
+sales = BoundedContext("sales", log_after_execution=False)
 sales.store_context_in(InMemoryContexts())                  # where change notices are told
 repository = MemoryRepository(
     publish_on_commit=PublishOnCommit(Publisher(SyncQueue(Subscriber(sales))))

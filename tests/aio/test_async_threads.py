@@ -12,7 +12,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.aio import async_threads
 from sincpro_framework.settings import framework_settings
 from sincpro_framework.settings.domain.config import FrameworkSettings
@@ -44,7 +44,7 @@ polled_until_cancelled: list[bool] = []
 poll_started = threading.Event()
 probes_run: list[str] = []
 
-bus = UseFramework("async-threads", log_after_execution=False)
+bus = BoundedContext("async-threads", log_after_execution=False)
 
 
 @bus.feature(CommandWait)
@@ -200,7 +200,7 @@ def test_an_mcp_tool_runs_its_bus_on_its_async_threads() -> None:
     assert probed.thread.startswith("sincpro-async")
 
 
-sandbox = UseFramework("async-threads-sandbox", log_after_execution=False, async_threads=1)
+sandbox = BoundedContext("async-threads-sandbox", log_after_execution=False, async_threads=1)
 sandbox_release = threading.Event()
 
 
@@ -251,7 +251,7 @@ def test_a_bus_with_no_thread_is_refused_where_it_is_declared() -> None:
     from sincpro_framework import exceptions
 
     with pytest.raises(exceptions.ProgrammingError, match="async_threads=0"):
-        UseFramework("async-threads-none", async_threads=0)
+        BoundedContext("async-threads-none", async_threads=0)
 
 
 def test_each_call_of_a_json_rpc_batch_runs_on_the_threads_of_the_bus_that_answers_it() -> (
@@ -262,7 +262,7 @@ def test_each_call_of_a_json_rpc_batch_runs_on_the_threads_of_the_bus_that_answe
 
     from sincpro_framework.entrypoints import Exposure, RpcGateway
 
-    sandbox_probes = UseFramework(
+    sandbox_probes = BoundedContext(
         "async-threads-rpc-sandbox", log_after_execution=False, async_threads=1
     )
 
@@ -271,7 +271,7 @@ def test_each_call_of_a_json_rpc_batch_runs_on_the_threads_of_the_bus_that_answe
         def execute(self, dto: CommandProbe) -> Probed:
             return Probed(thread=threading.current_thread().name, cancelled=False)
 
-    shared_probes = UseFramework("async-threads-rpc-shared", log_after_execution=False)
+    shared_probes = BoundedContext("async-threads-rpc-shared", log_after_execution=False)
 
     @shared_probes.feature(CommandProbe)
     class _SharedProbe(Feature):

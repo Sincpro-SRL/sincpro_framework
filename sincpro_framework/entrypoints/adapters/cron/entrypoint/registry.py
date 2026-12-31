@@ -62,7 +62,7 @@ def _trigger(
 
 class Crons[TDeps]:
     """Parameterize with the bounded context's `CronDependencyContextType` so `deps` is typed,
-    the way a bus is `UseFramework[DependencyContextType]`.
+    the way a bus is `BoundedContext[DependencyContextType]`.
 
         cron_payments = Crons[CronDependencyContextType]("cron-payments")
         cron_payments.add_dependency("billing", billing_bus)

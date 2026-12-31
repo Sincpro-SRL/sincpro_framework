@@ -34,7 +34,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 @pytest.fixture(autouse=True)
 def _forget_declared_metric_labels():
-    """`UseFramework(metric_labels=...)` declares for the whole process; a test's must not reach
+    """`BoundedContext(metric_labels=...)` declares for the whole process; a test's must not reach
     the next one."""
     yield
     from sincpro_framework.observability.correlation import reset_metric_labels

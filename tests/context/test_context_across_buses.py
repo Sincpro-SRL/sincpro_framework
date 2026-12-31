@@ -8,7 +8,7 @@ the one it calls; that one adds its own on top, and nothing flows back.
 
 from typing import Any
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
@@ -26,9 +26,9 @@ class ResponseContext(DataTransferObject):
     seen: dict[str, Any]
 
 
-def _buses() -> tuple[UseFramework, UseFramework]:
-    common = UseFramework("common", log_after_execution=False)
-    sales = UseFramework("sales", log_after_execution=False)
+def _buses() -> tuple[BoundedContext, BoundedContext]:
+    common = BoundedContext("common", log_after_execution=False)
+    sales = BoundedContext("sales", log_after_execution=False)
     sales.add_dependency("common", common)
 
     @common.feature(CommandResolveTenant)
@@ -60,8 +60,8 @@ def test_the_inner_bus_adds_its_own_keys_on_top_and_nothing_flows_back():
     class CommandOverride(DataTransferObject):
         pass
 
-    common = UseFramework("common-override", log_after_execution=False)
-    sales = UseFramework("sales-override", log_after_execution=False)
+    common = BoundedContext("common-override", log_after_execution=False)
+    sales = BoundedContext("sales-override", log_after_execution=False)
 
     @common.feature(CommandResolveTenant)
     class ResolveTenant(Feature):
@@ -108,8 +108,8 @@ def test_a_subscriber_reached_through_a_sync_queue_sees_the_publishers_context()
     class CommandPost(DataTransferObject):
         pass
 
-    billing = UseFramework("billing-ctx", log_after_execution=False)
-    notifications = UseFramework("notifications-ctx", log_after_execution=False)
+    billing = BoundedContext("billing-ctx", log_after_execution=False)
+    notifications = BoundedContext("notifications-ctx", log_after_execution=False)
     heard: list[dict[str, Any]] = []
     publisher = Publisher(SyncQueue(Subscriber(notifications)))
 

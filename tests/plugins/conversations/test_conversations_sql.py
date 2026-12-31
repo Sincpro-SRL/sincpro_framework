@@ -13,7 +13,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
+from sincpro_framework import BoundedContext
 from sincpro_framework.data_layer.orm import (
     Repository,
     map_aggregates,
@@ -588,7 +588,7 @@ def test_find_problems_names_what_a_conversation_leaves_open(repository):
 
     assert find_conversation_problems(a_shop(repository)) == []
 
-    bus = UseFramework("talk", log_after_execution=False)
+    bus = BoundedContext("talk", log_after_execution=False)
     bus.add_dependency("repository", Repository(fresh("sqlite://", MetaData())))
 
     @bus.feature([QueryOrderTimeline])
@@ -638,7 +638,7 @@ def test_find_problems_names_a_message_event_nobody_hears():
     class QueryQuiet(Timeline[Order, QuietTimeline]):
         pass
 
-    bus = UseFramework("quiet", log_after_execution=False)
+    bus = BoundedContext("quiet", log_after_execution=False)
 
     @bus.feature([QueryQuiet])
     class Talk(EntityConversation[Order]):

@@ -45,7 +45,7 @@ class NumberNewInvoices(Hook):
             invoice.number = self.numbering.next()
 
 
-accounting = UseFramework("accounting")
+accounting = BoundedContext("accounting")
 accounting.add_dependency("numbering", Numbering())
 invoicing_hooks.inject(accounting)
 numbered = Repository(database, invoicing_hooks)
@@ -56,8 +56,8 @@ In a project the pieces live apart:
 ```text
 infrastructure/hooks.py           billing_hooks = Hooks("myapp.billing.services.hooks")   names the package it walks
 infrastructure/dependencies.py    from .hooks import billing_hooks
-                                  billing_hooks.inject(framework)
-                                  framework.add_dependency("repository", Repository(database, billing_hooks))
+                                  billing_hooks.inject(bounded_context)
+                                  bounded_context.add_dependency("repository", Repository(database, billing_hooks))
 infrastructure/framework.py       class BillingHook(Hook[BillingContext], DependencyContextType)
 services/hooks/__init__.py        (empty)
 services/hooks/invoices.py        from myapp.billing.infrastructure.hooks import billing_hooks

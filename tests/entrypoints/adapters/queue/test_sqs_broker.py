@@ -14,7 +14,7 @@ import pytest
 boto3 = pytest.importorskip("boto3")
 moto = pytest.importorskip("moto")
 
-from sincpro_framework import Feature, UseFramework  # noqa: E402
+from sincpro_framework import BoundedContext, Feature  # noqa: E402
 from sincpro_framework.entrypoints import QueueGateway  # noqa: E402
 from sincpro_framework.entrypoints import queue  # noqa: E402
 from sincpro_framework.entrypoints.adapters.queue import (  # noqa: E402
@@ -128,7 +128,7 @@ class DatabaseAway(RuntimeError):
 def test_sqs_holds_a_retry_for_its_wait_and_the_consumer_never_waits():
     """The retry is told to wait 30 s: a consumer that slept it would take 30 s; one that
     leaves it to SQS answers at once, however busy the runner."""
-    bus = UseFramework("billing", log_after_execution=False)
+    bus = BoundedContext("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
     @queue.consumes(ISSUE_CHANNEL, producers=(SALES,), max_attempts=3)

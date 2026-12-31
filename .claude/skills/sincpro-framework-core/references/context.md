@@ -9,7 +9,7 @@ the component itself (levels, providers, schemas, stores, propagation) is the
 ```python
 from sincpro_framework.context import use_context
 
-app = UseFramework("my-service")
+app = BoundedContext("my-service")
 
 with app.context({"correlation_id": "123", "user_id": "admin", "tenant_id": "acme"}):
     result = app(some_dto)
@@ -39,7 +39,7 @@ class MyFeature(Feature):
 - **Standard keys:** `user_id`, `tenant_id`, `tenant_ids`. Signals use their own names (`tenant`,
   `user_id`).
 - **On every signal.** Each context key goes on the bus's log lines, spans and error events.
-  `UseFramework(name, hide_in_logs=["TOKEN"])` excludes a key from all of them; `metric_labels=[...]`
+  `BoundedContext(name, hide_in_logs=["TOKEN"])` excludes a key from all of them; `metric_labels=[...]`
   puts a key on metric series.
 - **Typed.** `class MyFeature(Feature[Command, Response, MyContext])` with
   `class MyContext(TypedDict, total=False)` types `self.context` for the IDE.
@@ -70,7 +70,7 @@ existing_pool.submit(in_context(refresh), arg)
   caller's context. Get it **once** and await it from many tasks.
 
 ```python
-async_bus = framework.get_async_bus()
+async_bus = bounded_context.get_async_bus()
 async with asyncio.TaskGroup() as group:
     tasks = [group.create_task(async_bus(dto)) for dto in (dto_a, dto_b)]
 ```

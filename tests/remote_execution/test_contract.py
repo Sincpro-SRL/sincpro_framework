@@ -20,9 +20,9 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import (
     ApplicationService,
+    BoundedContext,
     DataTransferObject,
     Feature,
-    UseFramework,
     exceptions,
 )
 from sincpro_framework.common.failures import refined_failure_kind
@@ -117,9 +117,9 @@ class Heard:
         self.events: list[str] = []
 
 
-def _shop(place: str, heard: Heard, engine: Any = "an engine") -> UseFramework:
+def _shop(place: str, heard: Heard, engine: Any = "an engine") -> BoundedContext:
     """The `shop` context, as every service builds it from the same code."""
-    shop = UseFramework("contract-shop", log_after_execution=False)
+    shop = BoundedContext("contract-shop", log_after_execution=False)
     shop.add_dependency("heard", heard)
     shop.add_dependency("place", place)
     shop.add_dependency("engine", engine)
@@ -214,7 +214,7 @@ class Service:
     """Service A's `shop` — a reference to B's, or the context itself for `local` — and B's
     record of what ran there."""
 
-    def __init__(self, shop: UseFramework, on_b: Heard) -> None:
+    def __init__(self, shop: BoundedContext, on_b: Heard) -> None:
         self.shop = shop
         self.on_b = on_b
 
@@ -397,13 +397,13 @@ class CommandSell(DataTransferObject):
     sku: str
 
 
-def _sales(shop: UseFramework) -> UseFramework:
-    sales = UseFramework("contract-sales", log_after_execution=False)
+def _sales(shop: BoundedContext) -> BoundedContext:
+    sales = BoundedContext("contract-sales", log_after_execution=False)
     sales.add_dependency("shop", shop)
 
     @sales.app_service(CommandSell)
     class Sell(ApplicationService):
-        shop: UseFramework
+        shop: BoundedContext
 
         def execute(self, dto: CommandSell) -> ResponseQuote:
             quoted = self.shop(CommandQuote(sku=dto.sku, quantity=3), ResponseQuote)

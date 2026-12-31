@@ -6,11 +6,11 @@ from collections.abc import Iterator
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import BoundedContext, DataTransferObject, Feature
 from tests.remote_execution.hosting import TRANSPORTS, host_over
 
 
-def _context(name: str, place: str) -> UseFramework:
+def _context(name: str, place: str) -> BoundedContext:
     """A context as every service builds it from the same code, with its own `CommandCreate`."""
 
     class CommandCreate(DataTransferObject):
@@ -19,7 +19,7 @@ def _context(name: str, place: str) -> UseFramework:
     class ResponseCreate(DataTransferObject):
         created: str
 
-    bus = UseFramework(name, log_after_execution=False)
+    bus = BoundedContext(name, log_after_execution=False)
 
     @bus.feature(CommandCreate)
     class Create(Feature):
