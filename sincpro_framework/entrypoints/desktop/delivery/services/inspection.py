@@ -13,7 +13,7 @@ from pathlib import Path
 
 from sincpro_framework.common.naming import imported_object
 from sincpro_framework.data_layer.migrations import Migrations
-from sincpro_framework.ddd.criteria.services.written import WrittenModule
+from sincpro_framework.ddd.criteria.domain.written import WrittenModule
 from sincpro_framework.entrypoints import export_client_contract
 from sincpro_framework.entrypoints.desktop.core.entrypoint.application import (
     DesktopApplication,

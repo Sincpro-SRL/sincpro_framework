@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from sincpro_framework.ddd.criteria.services.written import WrittenModule
+from sincpro_framework.ddd.criteria.domain.written import WrittenModule
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 

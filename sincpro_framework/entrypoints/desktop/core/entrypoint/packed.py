@@ -12,7 +12,8 @@ import sys
 from multiprocessing import freeze_support
 from pathlib import Path
 
-from sincpro_framework.ddd.criteria.services.written import WRITTEN_MODULES, carry
+from sincpro_framework.ddd.criteria import Predicates
+from sincpro_framework.ddd.criteria.domain.written import WRITTEN_MODULES
 from sincpro_framework.entrypoints.desktop.core.adapters.local_server import free_port
 from sincpro_framework.entrypoints.desktop.core.domain.contract import Launch
 from sincpro_framework.entrypoints.desktop.core.domain.installation import (
@@ -103,7 +104,8 @@ def main(facts_file: Path, arguments: list[str]) -> int:
        They load the project too, so the first step is of theirs as well.
     Final: the product, under its window or in a console.
     """
-    carry(WRITTEN_MODULES.validate_json(facts_file.with_name(WRITTEN_FUNCTIONS).read_bytes()))
+    written = facts_file.with_name(WRITTEN_FUNCTIONS).read_bytes()
+    Predicates.carry(WRITTEN_MODULES.validate_json(written))
     freeze_support()
     if arguments:
         return _run_in_the_console(facts_file, arguments)

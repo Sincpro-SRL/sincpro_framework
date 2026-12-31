@@ -6,10 +6,10 @@ from types import ModuleType
 import pytest
 
 from sincpro_framework.ddd.criteria import All, Condition, Operator
+from sincpro_framework.ddd.criteria.domain.written import WrittenModule
 from sincpro_framework.ddd.criteria.services import written
 from sincpro_framework.ddd.criteria.services.formulas import formula_of
 from sincpro_framework.ddd.criteria.services.predicates import expression_of, lambda_of
-from sincpro_framework.ddd.criteria.services.written import WrittenModule
 from sincpro_framework.ddd.entity.declarations import presentation_of
 from sincpro_framework.exceptions import ProgrammingError
 

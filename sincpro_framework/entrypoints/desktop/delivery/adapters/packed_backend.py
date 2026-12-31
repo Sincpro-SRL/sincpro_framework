@@ -15,7 +15,7 @@ from collections.abc import Collection, Iterable, Iterator
 from pathlib import Path
 
 import sincpro_framework
-from sincpro_framework.ddd.criteria.services.written import WRITTEN_MODULES
+from sincpro_framework.ddd.criteria.domain.written import WRITTEN_MODULES
 from sincpro_framework.entrypoints.desktop.core.entrypoint.packed import WRITTEN_FUNCTIONS
 from sincpro_framework.entrypoints.desktop.delivery.domain import exceptions
 from sincpro_framework.entrypoints.desktop.delivery.domain.inspection import Inspection
