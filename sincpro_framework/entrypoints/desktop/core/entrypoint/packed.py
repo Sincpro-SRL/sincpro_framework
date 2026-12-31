@@ -99,13 +99,15 @@ def main(facts_file: Path, arguments: list[str]) -> int:
     """Start the packed program.
 
     1. What its conditions and formulas are read from, before anything of the project is loaded.
+       Started from the sources there is no such file: they are read there.
     2. Its work, when it is one of the processes of a project that uses them: they start this same
        program, and `freeze_support` makes them do theirs instead of opening the product again.
        They load the project too, so the first step is of theirs as well.
     Final: the product, under its window or in a console.
     """
-    written = facts_file.with_name(WRITTEN_FUNCTIONS).read_bytes()
-    Predicates.carry(WRITTEN_MODULES.validate_json(written))
+    written = facts_file.with_name(WRITTEN_FUNCTIONS)
+    if written.exists():
+        Predicates.carry(WRITTEN_MODULES.validate_json(written.read_bytes()))
     freeze_support()
     if arguments:
         return _run_in_the_console(facts_file, arguments)
