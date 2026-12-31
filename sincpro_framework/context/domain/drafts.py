@@ -38,4 +38,4 @@ class Draft(DataTransferObject):
     origin_version: int
     """The stored record's version when the draft started (`0` for a new record): what
     `refuse_stale` compares with the record read at activation."""
-    kept_at: datetime
+    saved_at: datetime

@@ -748,7 +748,7 @@ class DraftState(DataTransferObject):
 
     version: int
     origin_version: int
-    kept_at: datetime
+    saved_at: datetime
     stale: bool = False
 
 

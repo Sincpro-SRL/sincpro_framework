@@ -67,7 +67,7 @@ class Drafts:
             values=entry.values["values"],
             version=entry.version,
             origin_version=entry.values["origin_version"],
-            kept_at=entry.saved_at,
+            saved_at=entry.saved_at,
         )
 
     def save(

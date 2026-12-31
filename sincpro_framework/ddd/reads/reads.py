@@ -938,7 +938,7 @@ class EntityReads[T](UsesRepository, Feature):
         answer.draft = DraftState(
             version=draft.version,
             origin_version=draft.origin_version,
-            kept_at=draft.kept_at,
+            saved_at=draft.saved_at,
             stale=getattr(record, "version", 0) != draft.origin_version,
         )
         return answer
