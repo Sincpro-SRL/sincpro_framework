@@ -85,8 +85,9 @@ rows and the owned parts every module has of it. No module's data can be taken a
   change and save the one it answers.
 - **Giving an extension a column the core also has** — refused when it is mapped, naming both tables:
   a core release adding a field an extension already had would otherwise overwrite the core's data.
-- **Ordering the core by a field of an extension** — refused (a record may lack it). Filtering and
-  grouping work through a subquery; a report over millions of rows reads a `Consolidated` (a join).
+- **A report over millions of rows that filters, orders or groups the core by a field of an extension** —
+  it works, through a subquery per record (one without the field is ordered as NULL: first, last when
+  descending); read a `Consolidated` instead, which is a join.
 - **A consolidated class that is saved but leaves out a `NOT NULL` column** — the insert fails.
   One that is only read may omit columns.
 - **Forgetting the migration of a shared table** — an extension that stores columns in the core's
@@ -129,9 +130,8 @@ class TestDeliveryExtension(ExtensionContract):
 
 ## References
 
-- `docs/core/persistence/extensions.md` — the guide, every block run by the tests
-- `docs/core/persistence/extensions.md` — the requirements, the rule and its reasons, what a release does,
-  the measurements, what is not built and why
+- `docs/core/persistence/extensions.md` — why it is a subclass, the four places where a module may
+  store its fields, and every case with code the tests run
 
 ## Related
 

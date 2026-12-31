@@ -110,12 +110,13 @@ class CursorKeys(DataTransferObject):
     @classmethod
     def of(cls, record: Any, sorts: tuple["Sort", ...]) -> "CursorKeys":
         """Where a page ended, read off its last row — a value per tenant as the tenant in
-        play's, which the order compared.
+        play's, which the order compared; a field only an extension has, on a record that is not
+        one, as the NULL it was ordered as.
 
         >>> CursorKeys.of(Thing(thing_id="th_9", size=3), Sort.parse("size,-thing_id"))
         CursorKeys(keys=(3, 'th_9'), ordering='size,-thing_id')
         """
-        read = (getattr(record, sort.field) for sort in sorts)
+        read = (getattr(record, sort.field, None) for sort in sorts)
         return cls(
             keys=tuple(one.current if isinstance(one, ByTenant) else one for one in read),
             ordering=cls.signature(sorts),

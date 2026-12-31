@@ -11,7 +11,7 @@ operations form one unit of work.
 | Active Record | [Opt-in Active Record support](active-record.md) |
 | Read contract | [Criteria](criteria.md) and [row and field policy](access.md) |
 | Write contract | [Transactions and contention](transactions.md), [rules of an entity](rules.md), [hooks](hooks.md) |
-| Extensibility | [External entity extensions](extensions.md) and [a working extension](extension-example.md) |
+| Extensibility | [Fields that another module adds](extensions.md) |
 | Production change | [Migrations](migrations.md), [event publication](../../application_components/events.md) |
 
 ## The patterns, and why these

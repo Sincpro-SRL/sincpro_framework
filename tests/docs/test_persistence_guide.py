@@ -41,7 +41,6 @@ ASYNC_THREADS = ROOT / "docs" / "core" / "async.md"
 CRON = ROOT / "docs" / "entrypoints" / "cron.md"
 MIGRATIONS = ROOT / "docs" / "core" / "persistence" / "migrations.md"
 EXTENSIONS = ROOT / "docs" / "core" / "persistence" / "extensions.md"
-EXTENSIONS_EXAMPLE = ROOT / "docs" / "core" / "persistence" / "extension-example.md"
 DATA_ANALYSIS = ROOT / "docs" / "application_components" / "analytics.md"
 RUNTIME_USE_CASES = ROOT / "docs" / "application_components" / "runtime-use-cases.md"
 BROKERS = ROOT / "docs" / "application_components" / "brokers.md"
@@ -114,7 +113,6 @@ def _failing_line(error: Exception, path: Path) -> int:
         CRON,
         MIGRATIONS,
         EXTENSIONS,
-        EXTENSIONS_EXAMPLE,
         DATA_ANALYSIS,
         RUNTIME_USE_CASES,
         BROKERS,

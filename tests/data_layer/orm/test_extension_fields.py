@@ -157,6 +157,33 @@ def test_a_field_of_an_extension_orders_a_record_without_it_as_null(engine_url):
     assert sorted(ordered.ids) == sorted(everything.ids)
 
 
+@pytest.mark.parametrize("descending", [False, True])
+def test_the_pages_ordered_by_a_field_of_an_extension_reach_every_record_once(
+    engine_url, descending
+):
+    """The last record of a page may not have the field: its cursor says NULL, and the next page
+    goes on after it."""
+    world = World(engine_url).fill()
+    whole = Criteria(
+        order=(Sort(field="route", descending=descending),), pagination=Pagination(limit=500)
+    )
+
+    pages, cursor = [], None
+    while cursor is not None or not pages:
+        page = world.store.search(
+            world.Move,
+            whole.model_copy(update={"pagination": Pagination(limit=1)}).resuming_from(
+                cursor
+            ),
+        )
+        pages.append(page)
+        cursor = page.cursor
+
+    assert [one for page in pages for one in page.ids] == world.store.search(
+        world.Move, whole
+    ).ids
+
+
 def test_the_core_is_filtered_ordered_and_grouped_with_a_field_of_an_extension_in_play(
     engine_url,
 ):

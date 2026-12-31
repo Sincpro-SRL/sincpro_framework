@@ -230,8 +230,6 @@ implementations selected at composition time.
 | [Rules of an entity](core/persistence/rules.md) | How does an entity say what is computed from its fields, and what has to be true of them? |
 | [Migrate persistent stores](core/persistence/migrations.md) | How are schema changes declared per context and run in order? |
 | [Extend an entity across modules](core/persistence/extensions.md) | How does another module add fields to an entity it does not own? |
-| [Work through a mapped entity extension](core/persistence/extension-example.md) | What does an installed extension look like at query time? |
-| [Install a fiscal invoice extension](core/persistence/fiscal-extension.md) | How does a fiscal module attach its own entity to an invoice? |
 
 ### Application components
 
