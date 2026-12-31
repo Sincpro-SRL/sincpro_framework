@@ -1,18 +1,60 @@
 # Money and currency
 
-Represent monetary values with a currency and explicit rounding. Choose where to split, round or convert amounts according to the accounting operation. Rate providers and effective dates are inputs of the use case.
+`Money` is an amount with its currency. It adds, compares and formats as a Python number does, it loses no
+digit until it is rounded on purpose, and it refuses to add bolivianos to dollars. Around it are the
+currency, the exchange rate of a date and an amount seen in several currencies at once.
 
-## Where does a rounding difference come from?
+## The problem: the cent that nobody can find
 
-Three lines can each yield a fraction of the smallest currency unit. Rounding each line before summing can produce a different invoice total from rounding the sum once. The value type carries the currency and amount. Billing must choose the rounding boundary and use it consistently for display, posting and reversal.
+An invoice of 100 is paid by three people, 33.33 each, and one cent is owed forever. The tax is rounded on
+each line, the customer's accountant rounds the total, and the two invoices differ by two cents. A
+report adds `amount` over a table that has dollars and bolivianos, and shows a number that means nothing.
+Somewhere a price is a `float`, so `0.1 + 0.2` is `0.30000000000000004`, and a reconciliation fails on a
+Friday.
 
-A numeric amount in a response does not establish a currency or conversion policy. Preserve the currency in serialization and in the persistence mapping. Test arithmetic, split remainders and reports across currencies at their appropriate boundaries.
+## The engineering concept
 
-## Executable examples
+- [Money](https://martinfowler.com/eaaCatalog/money.html) (Fowler) is the example of a **value object**:
+  two are the same if their values are, it does not change, and the rules of the amount live in it. Its
+  *allocate* gives each part a whole number of cents and loses none.
+- A currency is a code of [ISO 4217](https://www.iso.org/iso-4217-currency-codes.html), which also says how
+  many decimals it has: two in the boliviano, none in the yen, three in the Kuwaiti dinar.
+- The digits are those of [`decimal`](https://docs.python.org/3/library/decimal.html): a tenth is a tenth.
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+## How the industry solves it, and the alternatives
 
-### Like a number
+| Approach | How | Trade-off |
+|---|---|---|
+| Two columns, `amount` and `currency` | Each query remembers both | Easy to store. One that forgets the second adds everything |
+| Whole cents ([Stripe](https://stripe.com/docs/currencies)) | `1050` is 10.50 | Exact, and no decimals to lose. Who reads it has to know the currency to know what it is |
+| `Monetary` of Odoo | A float, and a field with the currency that rounds it | The screens come for free. It rounds when it is written, and compares with a tolerance |
+| A library: `py-moneyed`, [Dinero.js](https://dinerojs.com/) | A class | Much of this. The rates, the storage and the report are apart |
+
+## How Sincpro does it, and why
+
+- **Exact until somebody rounds.** Sixty digits, and nothing is rounded by an operation. Where to round, by
+  line or at the end, is a decision of accounting, so it is a call in the code: `round(tax)`.
+- **It is written as a number.** `sum(lines)`, `price * 1.13`, `price > 0`, `max(prices)`. A plain number is
+  an amount in the same currency, so a formula reads as a formula.
+- **Two currencies never meet by accident.** Adding them raises. Comparing them for equality answers that
+  they are not the same.
+- **A rate has a date and a source**, and an amount converted keeps it. In two years an invoice can say with
+  which rate, of which day and from which bank.
+- **A currency is its code with its decimals**, so one that ISO does not know, points, a crypto, a unit of
+  account of a bank, is one line.
+
+```mermaid
+flowchart LR
+    Price["Money 10.50 BOB"] -->|"× 3, + 0.75: exact"| Total["Money 32.25 BOB"]
+    Total -->|"× 0.13: 4.1925"| Tax["exact"]
+    Tax -->|"round: 4.19"| Shown["What is billed"]
+    Shown -->|"allocate(1, 1, 1)"| Parts["1.40, 1.40, 1.39"]
+    Usd["Money 100 USD"] -->|"convert(rate of a date)"| Bob["Money 696.00 BOB"]
+```
+
+## Executable example
+
+### It behaves as a number
 
 ```python
 from datetime import date
@@ -28,10 +70,10 @@ assert total == Money("32.250", "BOB")                # equal by value
 assert {total, Money("32.25", "BOB")} == {total}      # hashable: a dict key, a set member
 assert max(lines) == price * 3 and total > price      # ordered within one currency
 
-iva = total * Decimal("0.13")                         # Money('4.1925', 'BOB'): exact
-assert round(iva) == Money("4.19", "BOB")             # to the currency's decimals
-assert round(iva, 3) == Money("4.193", "BOB")
-assert f"{iva:.2f}" == "4.19 BOB" and str(total) == "32.25 BOB"
+tax = total * Decimal("0.13")                         # Money('4.1925', 'BOB'): exact
+assert round(tax) == Money("4.19", "BOB")             # to the currency's decimals
+assert round(tax, 3) == Money("4.193", "BOB")
+assert f"{tax:.2f}" == "4.19 BOB" and str(total) == "32.25 BOB"
 
 assert total / 4 == Money("8.0625", "BOB")            # by a number: Money
 assert round(price / total, 4) == Decimal("0.3256")   # by Money: its share, a Decimal
@@ -43,7 +85,7 @@ assert not Money("0.001", "BOB")                      # zero at BOB's two decima
 assert Money(0.1, "BOB") + 0.2 == Money("0.3", "BOB")   # by the digits it prints: never 0.30000000000000004
 assert price + 100 == Money("110.50", "BOB") and 20 - price == Money("9.50", "BOB")
 assert price * 1.13 == Money("11.865", "BOB") and price == 10.5 and price > 0
-assert float(iva) == 4.1925                               # out, for a chart or a library
+assert float(tax) == 4.1925                               # out, for a chart or a library
 
 try:
     price + Money("1", "USD")
@@ -154,7 +196,7 @@ assert sum(lines)["BOB"] == Money("1392.00", "BOB")          # a document's line
 assert sum(lines).rate("BOB") == usd_to_bob                   # a rate every line shares is kept
 ```
 
-### In an Entity
+### Stored, and added up by the database
 
 ```python
 from sqlalchemy import Column, Integer, MetaData, Numeric, Table, cast, create_engine, func, insert, select
@@ -177,3 +219,54 @@ with engine.begin() as connection:
     in_bob = cast(invoices.c.total["equivalents"]["BOB"]["amount"].as_string(), Numeric(38, 18))
     assert connection.execute(select(func.sum(in_bob))).scalar() == 1392   # summed by the database
 ```
+
+## Reference
+
+### `Money` (`sincpro_framework.ddd`)
+
+| Written | What it is |
+|---|---|
+| `Money("10.50", "BOB")`, `Money.zero("BOB")`, `Money.parse("BOB 10.50")` | An amount. A float is read by the digits it prints |
+| `+`, `-`, `*`, `/`, `abs`, `sum`, `max`, `<`, `==` | As a number. Dividing by another `Money` answers the proportion, a `Decimal` |
+| `round(money)`, `money.rounded(mode, to=)` | To the decimals of its currency, half up. Another mode of `decimal`, or to the nearest `0.05` |
+| `money.allocate(70, 30)`, `money.split(3)` | The parts, which add up to the whole |
+| `money.convert(rate, rounded=True)` | With an `ExchangeRate`, in either direction |
+| `Money.total(amounts, currency)`, `.totals(amounts)`, `.average(amounts)` | One amount; one for each currency; the mean |
+| `.amount`, `.currency`, `.is_zero`, `.is_positive`, `.is_negative`, `float(money)` | |
+| `f"{money:.2f}"`, `str(money)` | With its code |
+
+### Around it
+
+| Name | What it is |
+|---|---|
+| `Currency("BTC", 8)` | A code with its decimals. It is a `str` |
+| `ExchangeRate("USD", "BOB", "6.96", on=, source=)` | One of the first is so many of the second, that day. `.inverse()` is the other way |
+| `ExchangeRates` | Where the rates are found: `on(base, quote, day)`. A project implements it over its table, and proves it with `ExchangeRatesContract`. `InMemoryExchangeRates` is for tests |
+| `MultiCurrency(money).at(rate or Money, …)` | The amount as it was agreed, beside the same one in other currencies with the rate of each |
+
+### Changing the rules
+
+A subclass of `Money` says other `currencies`, another `rounding` or another precision (`context`).
+
+### In a DTO, and in a table
+
+It travels as `{"amount": "10.50", "currency": "BOB"}`: a text, so that no client turns it into a float.
+In a table it is one column, `TypedJson(Money)`.
+
+| Raised | When |
+|---|---|
+| `CurrencyMismatch` | Two currencies are added, or put in order. A 422 over any wire |
+
+## What it does not do
+
+- **It fetches no rate.** Bringing them from a bank is an adapter's work, once a day in a
+  [cron](../entrypoints/cron.md).
+- **It does not choose where to round.** By line or by total gives two answers that are both right. Decide
+  it once, in the aggregate, and use it to issue, to show and to reverse.
+- **It writes no format of a country.** `1.234,50 Bs` is for the screen, which knows the
+  [language](language.md).
+- **It adds no currencies in a report.** `Money.totals` answers one for each. The database adds an equivalent
+  that was stored, as above.
+
+[Money](../../sincpro_framework/ddd/money.py) · [Several currencies](../../sincpro_framework/ddd/multi_currency.py) ·
+[Tests](../../tests/ddd/) · [Domain model](domain.md)

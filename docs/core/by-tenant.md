@@ -1,29 +1,53 @@
 # Tenant-dependent domain values
 
-A tenant-dependent value holds data whose resolution depends on the selected tenant. This serves attributes that vary with tenant, rather than changing who is authorized to access the entity.
+`ByTenant[T]` is one field with a value for each company. The product is one, with its code and its name,
+and its cost is what each company paid. A use case reads and writes the value of the company it works for,
+and never sees another's.
 
-## Model one record with several effective values
+## The problem: the same product, twice
 
-Two companies can use the same product and assign it different accounting values. Duplicating the entire product would give its shared attributes two owners. A tenant-dependent attribute preserves the shared identity while making the selected company part of value resolution. The caller still needs permission to access that product.
+A group has three companies that sell the same products, and each buys them at its price. Copying the
+product three times gives its name three owners, and soon three spellings. A table of costs joined to
+each read works until a report forgets the join, or until a form of one company overwrites the cost of
+another because the row was the wrong one.
 
-Compose the context that resolves the selection. Use explicit tenant access policy for authorization and row isolation. See [tenancy](../application_components/identity/tenancy.md).
+## The engineering concept
 
-## The concept, and why a value type
+- What a thing *is* and what it is *for each one* are two facts. ERPs call the second *company-dependent*
+  data: SAP keeps the general data of a material apart from its data for each plant, and
+  [Odoo](https://www.odoo.com/documentation/18.0/developer/reference/backend/orm.html) has
+  `company_dependent=True`.
+- Here it is a **value object** with the choice inside it, so nothing outside has to remember to choose.
 
-The industry usually models this as **company-dependent fields**: Odoo's `company_dependent=True`
-stores one value per company for a single product, and ERP systems commonly keep per-company
-accounting properties beside a shared master record. The alternatives are duplicating the record
-per tenant (two owners of its shared attributes) or a side table joined on every read.
+## How the industry solves it, and the alternatives
 
-`ByTenant[T]` is a value type: every tenant's value of one field in one column, plus the default a
-tenant without its own reads. `of(tenant)` answers the value for a tenant, and reads and writes in
-a use case resolve against the tenant in play. It changes **what a value means** for a tenant; it
-never decides **who may read** the record, which stays with [tenancy](../application_components/identity/tenancy.md)
-and [record rules](persistence/access.md).
+| Approach | How | Trade-off |
+|---|---|---|
+| A record per company | `product.company_id` | Each one is free. What is common has no owner |
+| A table beside it | `product_cost(product_id, company_id, cost)` | Clean, and has foreign keys. A join in every read, and a rule for the one that is missing |
+| `company_dependent` of Odoo | One column of JSON per field, since version 18 | Transparent. The company is a global of the environment |
+| Settings per company | A key for each company and product | Quick for three values. Nothing validates them |
 
-## Executable examples
+## How Sincpro does it, and why
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+- **All the values in one column, and a default.** A company with none of its own reads the default. There
+  is no join, and the record is read whole.
+- **What is read is one value.** An answer has `"11"` and not a map of companies, and its schema is a
+  decimal's. What a form sends changes the company's own.
+- **Nobody sends another's.** The map is only read and written by the store. A caller that sends one is
+  refused.
+- **It is searched as any other field.** `cost > 10` filters and orders by the value of the company, in
+  memory and in SQL.
+
+```mermaid
+flowchart LR
+    Column["cost: {acme: 11, globex: 12, @default: 9}"] --> Product["product.cost"]
+    Product -->|"tenant acme"| Eleven["11"]
+    Product -->|"tenant initech"| Nine["9, the default"]
+    Form["form of acme sends 13"] -->|sets acme's only| Product
+```
+
+## Executable example
 
 ### Declared on the entity, kept in one column
 
@@ -36,9 +60,9 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework import DataTransferObject
 from sincpro_framework.context import ContextKey, use_context
-from sincpro_framework.data_layer.orm import TypedJson, map_aggregates
+from sincpro_framework.data_layer.orm import Database, Repository, TypedJson, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
-from sincpro_framework.ddd import ByTenant, Entity
+from sincpro_framework.ddd import ByTenant, Condition, Criteria, Entity, Operator
 
 
 @dataclass
@@ -52,12 +76,12 @@ product_table = entity_table(
     "product",
     inventory.metadata,
     Column("code", String(20), nullable=False),
-    Column("cost", TypedJson(ByTenant[Decimal]), nullable=False),   # every tenant's, one column
+    Column("cost", TypedJson(ByTenant[Decimal]), nullable=False),   # every company's, one column
 )
 map_aggregates(inventory, {Product: product_table})
 ```
 
-### Read and written in the tenant in play
+### Read and written for the company in play
 
 ```python
 pen = Product(code="PEN", cost=ByTenant({"acme": Decimal("10.50")}, default=Decimal("9")))
@@ -72,7 +96,7 @@ with use_context().scoped({ContextKey.TENANT_ID: "globex"}):
 assert pen.cost.of("acme") == Decimal("11")
 ```
 
-### What a use case answers, what a form sends
+### What a use case answers
 
 ```python
 class ResponseProduct(DataTransferObject):
@@ -83,5 +107,43 @@ class ResponseProduct(DataTransferObject):
 with use_context().scoped({ContextKey.TENANT_ID: "acme"}):
     answered = ResponseProduct(code=pen.code, cost=pen.cost).model_dump_json()
 
-assert answered == '{"code":"PEN","cost":"11"}'               # acme's value, as one value
+assert answered == '{"code":"PEN","cost":"11"}'
 ```
+
+### Stored whole, and searched by its own value
+
+```python
+database = Database("sqlite://")
+inventory.metadata.create_all(database.engine)
+repository = Repository(database)
+repository.save(pen)
+
+expensive = Criteria(selection=Condition(field="cost", operator=Operator.GT, value="10"))
+with use_context().scoped({ContextKey.TENANT_ID: "acme"}):
+    assert [one.code for one in repository.fetch_all(Product, expensive)] == ["PEN"]      # 11
+with use_context().scoped({ContextKey.TENANT_ID: "globex"}):
+    assert list(repository.fetch_all(Product, expensive)) == []                           # 9
+```
+
+## Reference
+
+| Written | What it does |
+|---|---|
+| `ByTenant[Decimal]` on a field, with `default_factory=ByTenant[Decimal]` | A value for each company |
+| `ByTenant({"acme": …}, default=…)` | The values that are known, and what the others read |
+| `.current` | The value of the company in play: `tenant_id` of the [context](context.md). With none, the default |
+| `.of("globex")` | Another company's, for a report of the whole group |
+| `.set(value, tenant=None)` | Its own. `None` takes it away, and the company reads the default again |
+| `TypedJson(ByTenant[Decimal])` | Its column |
+
+## What it does not do
+
+- **It is not who may see the record.** That is [tenancy](../application_components/identity/tenancy.md) and
+  the [rules of access](persistence/access.md). This is what the record says, once it can be read.
+- **It keeps no history.** The cost of last year is another fact, with a date.
+- **It is not for a whole record that differs.** With ten fields for each company, that is an entity of its
+  own, with the product as a reference.
+- **It adds nothing across companies.** A measure adds the value of the one in play.
+
+[Implementation](../../sincpro_framework/ddd/by_tenant.py) · [Tests](../../tests/ddd/test_by_tenant.py) ·
+[Domain model](domain.md) · [Tenancy](../application_components/identity/tenancy.md)
