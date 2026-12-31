@@ -46,18 +46,19 @@ The day it runs on two machines, the draft that was typed on one is not on the o
 It has two halves, and one object reaches both.
 
 ```mermaid
-flowchart LR
-    Code["A use case, a hook,<br/>a repository, an adapter"] -- "use_context()" --> Known
-    Components["The cache, the drafts,<br/>the sessions, the leases…"] -- "where is it saved,<br/>and whose is it?" --> Saved
-    subgraph Context["The context"]
+flowchart TB
+    Code["A use case, a hook,<br/>a repository, an adapter"] -- "who is calling?" --> Known
+    Components["The cache, the drafts,<br/>the sessions, the leases…"] -- "where, and whose?" --> Saved
+    subgraph Context["use_context()"]
         Known["What is known:<br/>a tree of values"]
         Saved["What is saved:<br/>twelve sections"]
-        Known -. "the company and the user" .-> Saved
     end
+    Known -. "the company and the user" .-> Saved
     Saved -- "store_context_in(…)" --> Shared[("The store that<br/>every replica shares")]
 ```
 
-**What is known** is about whoever is calling, and lasts as long as the call.
+**What is known** is about whoever is calling, and lasts as long as the call. A value of the process is known to
+every call, and one of a bounded context, to every call of it.
 
 - **It is a tree, and nothing is overwritten.** The process, the bounded context, the entrance, each
   execution and each block has its node. A value is looked for from the nearest one up, so a use case can
