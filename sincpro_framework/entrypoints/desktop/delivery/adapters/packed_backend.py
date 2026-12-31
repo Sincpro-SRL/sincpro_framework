@@ -4,16 +4,20 @@ Context: PyInstaller reads the code to know what it imports. What it does not se
 is imported by a name made up at runtime, and a file that is read. The first ones come from the
 inspection, which imported the project for real; the files are the migrations, the ones of the
 manifest and the two the framework reads. It also packs whatever it finds installed, so it is told
-what the project does not need.
+what the project does not need. And it packs what the code was compiled to, never the code: the
+conditions and the formulas, which are read from their text, travel in a file of their own.
 """
 
 import re
 import shutil
 import sys
 from collections.abc import Collection, Iterable, Iterator
+from importlib.util import decode_source
 from pathlib import Path
 
 import sincpro_framework
+from sincpro_framework.ddd.criteria.domain.written import WRITTEN_MODULES, WrittenModule
+from sincpro_framework.entrypoints.desktop.core.entrypoint.packed import WRITTEN_FUNCTIONS
 from sincpro_framework.entrypoints.desktop.delivery.domain import exceptions
 from sincpro_framework.entrypoints.desktop.delivery.domain.inspection import Inspection
 from sincpro_framework.entrypoints.desktop.delivery.domain.project import Project
@@ -127,6 +131,38 @@ def packed_modules(program: Path) -> list[str]:
     return list(CArchiveReader(str(program)).open_embedded_archive("PYZ.pyz").toc)
 
 
+def _source_of(module: str, roots: Iterable[Path]) -> bytes | None:
+    """The source of a module, in the first folder that has it and, with both, of the package, as Python
+    imports it; `None` for one that has none, as those written in C."""
+    for root in roots:
+        place = root.joinpath(*module.split("."))
+        for file in (place / "__init__.py", place.with_name(f"{place.name}.py")):
+            if file.is_file():
+                return file.read_bytes()
+    return None
+
+
+def written_functions(packed: Iterable[str], backend: Path) -> dict[str, WrittenModule]:
+    """The conditions and the formulas of what was `packed`, by the name of each module: of every one of
+    the project, in `backend`, and of the others, the ones that name the framework.
+
+    readonly_when=lambda sale: When(sale.paid > 0, sale.lines)  ->  {"shop.sales": its text and its place}
+    """
+    installed = [Path(root) for root in sys.path if root]
+    found: dict[str, WrittenModule] = {}
+    for module in packed:
+        if module.partition(".")[0] in sys.stdlib_module_names:
+            continue
+        source = _source_of(module, [backend, *installed])
+        is_theirs = _is_of_the_project(module, backend)
+        if source is None or not (is_theirs or b"sincpro_framework" in source):
+            continue
+        written = WrittenModule.of(decode_source(source))
+        if written != WrittenModule():
+            found[module] = written
+    return found
+
+
 def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     """Pack the backend in `program/backend`; answers its executable.
 
@@ -138,6 +174,8 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
        out.
     4. What this machine had compiled, left out: it says the folders of who built it.
     5. The names of what was packed, read back: one that tests is refused.
+    6. The text of the conditions and the formulas of what was packed, beside the facts: the start
+       reads them, for a pack has only what they were compiled to.
     Final: the folder of before is replaced whole.
     """
     modules = project.path(project.manifest.backend_folder)
@@ -197,4 +235,6 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
             f"the program would carry what tests it: {', '.join(sorted(tests)[:10])}. Something of "
             f"{project.manifest.backend_folder} imports it"
         )
+    carried = WRITTEN_MODULES.dump_json(written_functions(packed, modules))
+    (backend / "_internal" / WRITTEN_FUNCTIONS).write_bytes(carried)
     return executable

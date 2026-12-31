@@ -13,6 +13,7 @@ from sincpro_framework.entrypoints.desktop.delivery.adapters.packed_backend impo
     LEFT_OUT,
     is_left_out,
     used_and_not_declared,
+    written_functions,
 )
 from sincpro_framework.entrypoints.desktop.delivery.adapters.packed_files import (
     files_for_a_newer_system,
@@ -103,6 +104,30 @@ missing module named winreg - imported by shop.sales (delayed)
         "shop.backups imports pandas",
     ]
     assert used_and_not_declared(report, ["numpy"], shop / "backend") == []
+
+
+def test_the_conditions_of_what_is_packed_travel_and_nothing_else_of_its_code(shop):
+    """Also of a module that was not loaded: one imported inside a function is packed too. Of a package
+    beside a module of the same name, what Python imports."""
+    prices = shop / "backend/shop/prices"
+    prices.mkdir()
+    (prices / "__init__.py").write_text(
+        "from __future__ import annotations\n\nDEAR = lambda sale: sale.total > 900  # «caro»\n",
+        encoding="utf-8",
+    )
+    (shop / "backend/shop/prices.py").write_text(
+        "CHEAP = lambda sale: sale.total < 1\n", "utf-8"
+    )
+
+    carried = written_functions(
+        ["shop", "shop.sales", "shop.prices", "sqlalchemy.orm", "json", "_speedups"],
+        shop / "backend",
+    )
+
+    assert {name: [one.text for one in found.lambdas] for name, found in carried.items()} == {
+        "shop.sales": ["lambda sale: When(sale.total > 0, sale.number)"],
+        "shop.prices": ["lambda sale: sale.total > 900"],
+    }
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="only macOS says it in each file")

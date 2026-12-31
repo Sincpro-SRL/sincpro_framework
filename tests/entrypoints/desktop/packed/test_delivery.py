@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from sincpro_framework.entrypoints.desktop.core.adapters.local_server import free_port
+from sincpro_framework.entrypoints.desktop.core.entrypoint.packed import WRITTEN_FUNCTIONS
 from sincpro_framework.entrypoints.desktop.delivery.adapters.installed_copy import (
     installed_copy,
 )
@@ -128,6 +129,19 @@ def test_a_customer_gets_nothing_that_tests_or_builds(project_folder, built):
         r"|/_internal/((shop|sincpro_framework)/(.*/)?)?tests?$"
     )
     assert [file for file in files if ours.search(file)] == []
+
+
+def test_the_code_of_the_project_does_not_travel(project_folder, built):
+    """What it was compiled to does, and of its text only the conditions and the formulas, which are
+    read from it: the shop has one, and every test of this directory opens it."""
+    inside = read_project(project_folder).program / "backend" / "_internal"
+
+    code = [file.relative_to(inside).as_posix() for file in (inside / "shop").rglob("*.py")]
+    assert code and all(file.startswith("shop/migrations/") for file in code)
+    carried = json.loads((inside / WRITTEN_FUNCTIONS).read_text("utf-8"))
+    assert [one["text"] for one in carried["shop.sales"]["lambdas"]] == [
+        "lambda sale: When(sale.total > 0, sale.number)"
+    ]
 
 
 def test_no_program_of_the_machine_can_drive_the_window_of_a_customer(

@@ -126,6 +126,14 @@ def test_two_lambdas_on_one_line_are_told_apart():
     assert expression_of(Sale, second) == eq("state", State.VOID)
 
 
+def test_two_on_one_line_that_differ_in_a_number_are_told_apart():
+    """Their instructions are the same: the second one was read as the first, and filtered as it."""
+    cheap, dear = (lambda s: s.total < 100), (lambda s: s.total < 900)
+
+    assert expression_of(Sale, cheap) == op("total", Operator.LT, 100)
+    assert expression_of(Sale, dear) == op("total", Operator.LT, 900)
+
+
 def test_a_name_the_lambda_closes_over_is_read_once():
     limit = Decimal("250")
 

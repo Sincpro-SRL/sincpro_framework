@@ -360,6 +360,11 @@ http://127.0.0.1:5173` shows the screens of their development server, which send
 **Build** once on each system: an installer is made where it is used. `build --draft` makes one to try on
 this same machine, with no key; it is never released.
 
+What a customer installs has no file of the project's code: the backend is what it was compiled to. Of its
+text only what the framework reads from it travels — each condition (`readonly_when=lambda sale: …`) and what
+each `@compute` returns —, and the steps of the migrations. So it does for the packages that import
+`sincpro_framework`; one of another package is written in the project instead.
+
 **Release** once every system is built and tested. It writes `<version>/release.json` and the file of the
 channel, `channels/stable.json` or `channels/beta.json`, beside the packages, and prints what to upload, in
 order. Passing a version from `beta` to `stable` builds nothing, and offering an older one again withdraws
