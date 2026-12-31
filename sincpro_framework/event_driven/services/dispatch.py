@@ -19,6 +19,8 @@ redelivery: only the bus that failed runs again.
 """
 
 import json
+from collections.abc import Mapping
+from contextlib import nullcontext
 from datetime import timedelta
 from typing import Any
 
@@ -100,10 +102,17 @@ class EventDispatch:
         if self.receipts is not None:
             self.receipts.set(f"{RECEIPT}:{bus.name}:{event.id}", b"1", self.retain_for)
 
-    def handle(self, event: DomainEvent) -> list[Any]:
+    def handle(
+        self, event: DomainEvent, carried: Mapping[str, Any] | None = None
+    ) -> list[Any]:
         """The event to every bus that answers it, now — but the ones a receipt says already
         did; what each one returned, in order — or, once every bus ran, what failed: the error
         when one did, an `ExceptionGroup` when several did.
+
+        Context: heard in the call that published it, each bus runs in the context in play. An event
+        that came from another process brings its own, `carried`: each bus opens its entrance with
+        it, so it works for the tenant and the user of whoever published — and, sharing its context
+        through the same store, under the very nodes of that execution, read live.
 
             EventDispatch([planning, assurance], None, timedelta(days=1)).handle(InvoicePaid(…))
                 ->  [<planning's answer>, <assurance's answer>]
@@ -114,8 +123,8 @@ class EventDispatch:
         1. The buses that answer the event's name, in the order they were given.
         2. For each:
            2.1 one whose receipt says it handled this event already is passed by;
-           2.2 it is handed the event as it declared it (`as_known_by`) — a failure is noted
-               and the next bus still runs;
+           2.2 it is handed the event as it declared it (`as_known_by`), inside `carried` when
+               the message brought it — a failure is noted and the next bus still runs;
            2.3 a bus that answered gets its receipt, its answer collected.
         3. One failure: raised as it is.
         4. Several: raised together, as an `ExceptionGroup`.
@@ -126,8 +135,10 @@ class EventDispatch:
         for bus in self.listeners(event.name):
             if self.heard_already(bus, event):
                 continue
+            entrance = nullcontext() if carried is None else bus.context(carried)
             try:
-                answers.append(bus(self.as_known_by(bus, event)))
+                with entrance:
+                    answers.append(bus(self.as_known_by(bus, event)))
             except Exception as error:  # noqa: BLE001 - the other buses still hear it
                 failures.append(error)
                 continue

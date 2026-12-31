@@ -79,7 +79,7 @@ from sincpro_framework.ddd import (
     ResponseRecord,
     Search,
 )
-from sincpro_framework.entrypoints import FastApiGateway, rest
+from sincpro_framework.entrypoints import RestGateway, rest
 from sincpro_framework.entrypoints.entrypoint.route_table import routes, table
 from sincpro_framework.interactions import Interaction, InteractionCommand, InteractionQuery
 
@@ -124,11 +124,11 @@ class CustomerForms(EntityEdits[Customer]):
     pass
 
 
-def served(gateway: FastApiGateway) -> list[tuple[str, ...]]:
+def served(gateway: RestGateway) -> list[tuple[str, ...]]:
     return [(method, path) for method, path, *_ in routes(gateway)]
 
 
-api = FastApiGateway([sales])
+api = RestGateway([sales])
 assert served(api) == [
     ("GET", "/sales/customers"),                      # the search
     ("GET", "/sales/customers/{id}"),                 # one record
@@ -169,7 +169,7 @@ class BuyTicket(Interaction[CartState]):
         return 10 * len(self.state.seats)
 
 
-api = FastApiGateway([tickets])
+api = RestGateway([tickets])
 assert served(api) == [
     ("GET", "/tickets/purchases"),                    # list
     ("POST", "/tickets/purchases"),                   # start
@@ -222,7 +222,7 @@ class PurchaseFigures(Feature):
         return ResponseTotals(sold=2)
 
 
-api = FastApiGateway([tickets]).route(QuoteSeats, "GET /purchases/{id}/price")
+api = RestGateway([tickets]).route(QuoteSeats, "GET /purchases/{id}/price")
 assert ("GET", "/tickets/purchases/totals/{day}") in served(api)
 assert ("GET", "/tickets/purchases/{id}/price") in served(api)
 ```
@@ -245,7 +245,7 @@ class HiddenForms(EntityEdits[Customer]):
 
 
 assert api.find_problems() == []
-[advice] = FastApiGateway([hidden]).find_problems()
+[advice] = RestGateway([hidden]).find_problems()
 assert "serve it at one base" in advice
 
 printed = table(routes(api))
@@ -318,8 +318,8 @@ See [conversations](../application_components/conversations.md).
   read the printed table after adding it. `exclude=` of the gateway takes one off.
 - **It nests no resource under another.** `/customers/{id}/orders` is a route the project writes; the
   orders of a customer are otherwise `GET /orders` with a filter.
-- **It is served by `FastApiGateway`.** JSON-RPC, gRPC and MCP call each operation by its name.
+- **It is served by `RestGateway`.** JSON-RPC, gRPC and MCP call each operation by its name.
 
 [Table of routes](../../sincpro_framework/entrypoints/domain/resources.py) ·
 [Tests](../../tests/entrypoints/test_rest_resources.py) ·
-[FastAPI](fastapi.md) · [Record operations](../application_components/records.md)
+[REST](rest.md) · [Record operations](../application_components/records.md)

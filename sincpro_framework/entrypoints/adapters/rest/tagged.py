@@ -16,7 +16,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from sincpro_framework.entrypoints.adapters.fastapi.problems import Asgi, Receive, Send
+from sincpro_framework.entrypoints.adapters.rest.problems import Asgi, Receive, Send
 from sincpro_framework.entrypoints.infrastructure.http import document_tag
 
 

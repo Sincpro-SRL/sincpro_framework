@@ -30,7 +30,7 @@ The auth modules are documented under `docs/application_components/identity/`:
                                       HTTP Basic, one-time links, TOTP, the token issuer
 
 Context: this package never imports one of the four, and none of them needs an extra to be imported:
-what needs `[jwt]` is an adapter. JSON-RPC, REST, FastAPI, gRPC, MCP, queues and `remote_execution`
+what needs `[jwt]` is an adapter. REST, JSON-RPC, gRPC, MCP, queues and `remote_execution`
 authenticate by themselves when the bus is guarded.
 """
 

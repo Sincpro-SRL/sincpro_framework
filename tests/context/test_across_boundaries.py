@@ -67,7 +67,7 @@ def test_rest_reads_the_identity_headers():
     pytest.importorskip("fastapi")
     from starlette.requests import Request
 
-    from sincpro_framework.entrypoints.adapters.fastapi.calling import request_context
+    from sincpro_framework.entrypoints.adapters.rest.calling import request_context
 
     request = Request(
         {
@@ -175,16 +175,13 @@ def test_a_command_sent_to_a_broker_carries_the_senders_chain():
 
 
 def test_a_consumer_restores_what_the_message_carried():
-    pytest.importorskip("faststream")
-    from sincpro_framework.entrypoints.adapters.queue.wire import queue_context
     from sincpro_framework.event_driven import Envelope
 
     header = written(
         {ContextKey.TENANT_ID: "acme", ContextKey.TENANT_IDS: ["acme", "beta"], "plan": "pro"}
     )
-    carried = queue_context(
-        Envelope(correlationid="flow", causationid="sender"), {CONTEXT_HEADER: header}
-    )
+    envelope = Envelope(correlationid="flow", causationid="sender")
+    carried = envelope.carried_context({CONTEXT_HEADER: header})
 
     assert carried == {
         ContextKey.TENANT_ID: "acme",

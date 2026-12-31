@@ -115,7 +115,7 @@ an entrypoint when the service needs one.
 | **Events** | Domain events recorded with the change, published on commit, delivered in order over Kafka, RabbitMQ, Redis or NATS | [Domain events](docs/application_components/events.md) · [Brokers](docs/application_components/brokers.md) |
 | **Long-running work** | Pipelines of steps with retries and approvals, interactions with versioned state, record conversations, live changes | [Pipelines](docs/application_components/pipelines.md) · [Interactions](docs/application_components/interactions.md) · [Conversations](docs/application_components/conversations.md) |
 | **Reliability** | An HTTP client that retries only what may be repeated, query caching with invalidation on commit, idempotency, rate limits, circuit breakers, leases — on memory, Redis/Valkey, Memcached or DynamoDB | [Cache](docs/application_components/reliability/cache.md) · [Idempotency](docs/application_components/reliability/idempotency.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) · [HTTP client](docs/application_components/reliability/http-client.md) |
-| **Entrypoints** | FastAPI/Starlette REST, JSON-RPC, gRPC, MCP, queues, crons, workers; published contracts and generated clients | [Entrypoints](docs/entrypoints/README.md) · [Contracts](docs/entrypoints/contracts.md) |
+| **Entrypoints** | REST, JSON-RPC, gRPC, MCP, queues, crons, workers; published contracts and generated clients | [Entrypoints](docs/entrypoints/README.md) · [Contracts](docs/entrypoints/contracts.md) |
 | **Distribution** | Bounded contexts hosted by other services and called as if local, over gRPC or HTTP | [Remote bounded contexts](docs/entrypoints/remote-contexts.md) |
 | **Operations** | Migrations across contexts and stores, readiness, deployment, verification of a composed service | [Migrations](docs/core/persistence/migrations.md) · [Deploy a service](docs/entrypoints/deployment.md) · [Verify a service](docs/application_components/operate.md) |
 | **Data and files** | Analysis with pandas, polars or DuckDB over Arrow; object storage; AWS adapters | [Analyse and export](docs/application_components/analytics.md) · [Object storage](docs/application_components/object-storage.md) |
@@ -243,7 +243,7 @@ reference for the matching release to review changes to persistence, event histo
 10. [Runtime use cases](#runtime-use-cases-1) — use cases stored as source, loaded onto the bus without a deploy
 11. [Documentation: living specifications](#-documentation-living-specifications)
 12. [Entrypoints](#entrypoints)
-    - [FastAPI](docs/entrypoints/fastapi.md) and [Starlette REST](docs/entrypoints/rest.md)
+    - [REST](docs/entrypoints/rest.md) and [REST resources](docs/entrypoints/resources.md)
     - [Public contracts and generated clients](docs/entrypoints/contracts.md)
     - [Queue entrypoint](docs/entrypoints/queue.md)
     - [MCP tools](docs/entrypoints/mcp.md)
@@ -1457,7 +1457,7 @@ and `@internal` keeps an operation private to the application.
 
 | Caller | What the framework publishes | Specification |
 |---|---|---|
-| HTTP client | REST resources and an OpenAPI contract through FastAPI, or a minimal Starlette integration | [FastAPI](docs/entrypoints/fastapi.md) · [REST resources](docs/entrypoints/resources.md) · [Starlette REST](docs/entrypoints/rest.md) |
+| HTTP client | REST resources and an OpenAPI contract, on FastAPI | [REST](docs/entrypoints/rest.md) · [REST resources](docs/entrypoints/resources.md) |
 | JSON-RPC client | Named operations such as `payments.charge_card`, with OpenRPC discovery | [JSON-RPC](docs/entrypoints/rpc.md) |
 | gRPC client | Unary methods such as `/payments.v1.PaymentsService/ChargeCard`, with reflection and health | [gRPC](docs/entrypoints/grpc.md) |
 | AI agent | Typed tools, such as `charge_card`, whose descriptions come from the operation's documentation | [MCP](docs/entrypoints/mcp.md) |

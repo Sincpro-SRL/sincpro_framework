@@ -56,7 +56,7 @@ message and every client that used the old name.
   `Session` of a day's class. The first one published is `Session`, the other one
   `courses.Session`, and whatever speaks of either points at its own. Two classes of one name in one
   answer, the lines of a sale and the lines of its delivery, are told apart by their modules:
-  `sales__domain__Line`, `stock__domain__Line`. So are, in a [FastAPI](fastapi.md) application, the
+  `sales__domain__Line`, `stock__domain__Line`. So are, in a [REST](rest.md) application, the
   ones its routes receive or answer.
 - **The same contract before and after the first request.** What the database keeps of each
   entity and the fields the installed modules add ([extensions](../core/persistence/extensions.md))
@@ -76,7 +76,7 @@ message and every client that used the old name.
 
 ```mermaid
 flowchart LR
-    Bus["UseFramework billing"] --> Rest["FastApiGateway"]
+    Bus["UseFramework billing"] --> Rest["RestGateway"]
     Bus --> Rpc["RpcGateway"]
     Rest --> Export["client_contracts([rest, rpc])"]
     Rpc --> Export
@@ -105,7 +105,7 @@ One Feature published over REST and JSON-RPC; the contract names it once and lis
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.entrypoints import (
-    FastApiGateway,
+    RestGateway,
     RpcGateway,
     client_contracts,
     rest,
@@ -133,7 +133,7 @@ class IssueInvoice(Feature):
         return ResponseInvoice(number="F-1")
 
 
-contract = client_contracts([FastApiGateway([billing]), RpcGateway([billing])])["billing"]
+contract = client_contracts([RestGateway([billing]), RpcGateway([billing])])["billing"]
 assert list(contract["operations"]) == ["billing.CommandIssueInvoice"]
 assert contract["bindings"]["rest"]["billing.CommandIssueInvoice"]["path"] == "/billing/invoices"
 assert contract["bindings"]["rpc"]["billing.CommandIssueInvoice"]["method"] == "billing.issue_invoice"

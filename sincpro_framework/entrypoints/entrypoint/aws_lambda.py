@@ -10,7 +10,7 @@ same path, the same exposure, the same settling as a process polling the queue â
 Context: Lambda receives a batch and deletes it when the function returns. Turn on
 `ReportBatchItemFailures` in the event source mapping: a message the wire did not ack is answered
 in `batchItemFailures`, so only it comes back (`adapters.aws_lambda.sqs`). A function behind API
-Gateway serves the FastAPI or REST gateway's ASGI app through an ASGI adapter of the project's
+Gateway serves the REST gateway's ASGI app through an ASGI adapter of the project's
 choice (Mangum, AWS Lambda Web Adapter): nothing of the framework's is needed there.
 """
 

@@ -76,10 +76,11 @@ crons = CronProcess(build_crons).start()   # at startup
 crons.stop()                               # at shutdown: finishes runs in progress, terminates after 30 s
 ```
 
-The child is spawned, or begins as `start_method=StartMethod.FORKSERVER` says
-(`infrastructure.child_process`); never forked, which would hand it the open connections of its
-service. It builds its own gateway, buses and pools: a bus cannot cross a process. The service's
-requests and its crons share no thread, pool or crash.
+The child is spawned and never forked, which would hand it the open connections of its service. It
+builds its own gateway, buses and pools: a bus cannot cross a process. The service's requests and
+its crons share no thread, pool or crash; they share what both are composed with — the database, the
+context store when it is on Redis (`store_context_in`), never one in memory. A cron inherits no
+context: the clock calls it, so its own says which cron and for when.
 
 The crons end with their service, however it ends — stopped, killed, or interrupted with Ctrl+C,
 which only the service obeys — and finish the runs in progress first. Write no signal handler and

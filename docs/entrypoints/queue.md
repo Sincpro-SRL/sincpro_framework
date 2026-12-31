@@ -176,7 +176,9 @@ A producer retrying a Command publishes the same headers again for the same reas
 
 The context the message carries (`sincpro-context`, `baggage`) is a caller's word by default: auth
 drops the user and tenant of a message nobody signed. `QueueOptions(trust_context=True)` declares
-a queue only this system's services write to, and then that context is the producer's word. The
+a queue only this system's services write to, and then that context is the producer's word. A
+consumer that shares its context store with the producer (`store_context_in`) works in the producer's
+own context, read live, on either ([what crosses](../core/context.md#propagation)). The
 bus runs inside the producer's trace, as its child, and its execution is caused by the message
 (`causation_id`) in the producer's flow (`correlation_id`).
 

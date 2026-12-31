@@ -1,8 +1,8 @@
-"""Shared catalog for driving adapters (MCP, JSON-RPC, later REST/CLI).
+"""Shared catalog for driving adapters (REST, MCP, JSON-RPC, a CLI).
 
 Packs what `sincpro_framework.introspection` already described — Features,
 ApplicationServices, DTOs — for a JSON-speaking host. Hosts only add a wire:
-FastMCP tools, JSON-RPC methods, FastAPI routes, CLI commands. Do not put
+FastMCP tools, JSON-RPC methods, REST routes, CLI commands. Do not put
 FastMCP, Starlette, or argparse types here.
 
     catalog = Catalog(billing).exclude(CommandReconcile).wrap("CommandIssue", audited)

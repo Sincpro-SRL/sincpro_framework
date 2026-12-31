@@ -1,8 +1,8 @@
 """What the HTTP entrypoints read off a request's headers — the context the caller carried —,
 how a discovery document is tagged for a client to revalidate it, and the route that serves the
-client contract — what every HTTP gateway shares, FastAPI's and JSON-RPC's, each refusal the
-`Problem` every wire answers. The files of
-`ObjectStorage` are FastAPI's (`adapters/fastapi/files.py`)."""
+client contract — what the REST and the JSON-RPC gateways share, each refusal the `Problem` every
+wire answers. The files of `ObjectStorage` are served by REST alone (`adapters/rest/files.py`).
+"""
 
 from collections.abc import Callable, Mapping
 from typing import Any

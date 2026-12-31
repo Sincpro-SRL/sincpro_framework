@@ -26,7 +26,7 @@ from sincpro_framework.entrypoints.domain.surface import Operation, Resolved, Wi
 
 
 class RestSurface(Gateway):
-    """What `RestGateway` becomes once it opts in: a gateway that names its wire."""
+    """A gateway that names its wire: it publishes what a use case declares on it."""
 
     wire = "rest"
 

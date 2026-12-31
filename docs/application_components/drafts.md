@@ -150,7 +150,7 @@ from sincpro_framework.plugins.auth import AccessControl, Identity
 from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.context import StoreSection
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
-from sincpro_framework.entrypoints import FastApiGateway, rest
+from sincpro_framework.entrypoints import RestGateway, rest
 
 
 class SaveInvoiceDraft(DataTransferObject):
@@ -192,7 +192,7 @@ class StoreInvoiceDraft(Feature):
 
 
 access.on(billing)
-client = TestClient(FastApiGateway([billing]).app())
+client = TestClient(RestGateway([billing]).app())
 path = "/billing/invoices/42/draft"
 ana_headers = {"authorization": "Bearer ana-token"}
 bob_headers = {"authorization": "Bearer bob-token"}

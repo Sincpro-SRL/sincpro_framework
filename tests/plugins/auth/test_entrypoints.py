@@ -357,8 +357,8 @@ def test_a_project_app_acts_as_the_request_and_answers_refusals_by_status() -> N
 
 
 def test_a_call_handed_no_credentials_keeps_what_arrived_at_an_outer_layer() -> None:
-    """A gateway called in process inside a project's app (`RpcGateway.handle`,
-    `RestGateway.call`) hands no credentials: what `IdentityMiddleware` holds stays."""
+    """A gateway called in process inside a project's app (`RpcGateway.handle`) hands no
+    credentials: what `IdentityMiddleware` holds stays."""
     billing, _ = _guarded("arrived-outer")
     arrived = Credentials(transport="http", headers={"x-tenant-id": "acme"})
     with security.as_authenticated(Identity.anonymous(), arrived):

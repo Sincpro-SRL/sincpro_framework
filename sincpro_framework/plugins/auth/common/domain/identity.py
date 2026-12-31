@@ -38,7 +38,7 @@ class CredentialTransport(StrEnum):
     """Where a call's credentials came from — what `Credentials.transport` says."""
 
     HTTP = "http"
-    """REST, FastAPI, JSON-RPC over HTTP, an ASGI app of the project's."""
+    """REST, JSON-RPC over HTTP, an ASGI app of the project's."""
     GRPC = "grpc"
     MCP = "mcp"
     QUEUE = "queue"

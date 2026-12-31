@@ -10,7 +10,11 @@ does not cross.
 import multiprocessing
 from dataclasses import dataclass
 
+from sqlalchemy import MetaData
+
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework.data_layer.orm import Database, template_table
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.key_value import DatabaseKeyValue
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.event_driven import (
@@ -52,6 +56,14 @@ class Ticket(Entity):
     def close(self, reason: str) -> None:
         self.closed = True
         self.record(TicketClosed(reason=reason))
+
+
+def context_table(url: str) -> DatabaseKeyValue:
+    """The store two processes share: a table of the database at `url`, made when it is not there."""
+    database, tables = Database(url), MetaData()
+    entries = template_table.key_value_table("shared_context", tables)
+    tables.create_all(database.engine)
+    return DatabaseKeyValue(database, entries)
 
 
 def notifying_bus(heard: list, name: str = "support") -> UseFramework:
@@ -118,6 +130,58 @@ class FragileSubscriber:
                 answers.put(dto.reason)
 
         return Subscriber(reporting, failing_bus("worker-failing"))
+
+
+class ContextSubscriber:
+    """A worker that answers whose work each event is: what its execution knows of who published."""
+
+    def __init__(self, answers: "multiprocessing.Queue") -> None:
+        self.answers = answers
+
+    def __call__(self) -> Subscriber:
+        answers = self.answers
+        listening = UseFramework("worker-context", log_after_execution=False)
+
+        @listening.feature(TicketClosed)
+        class SayWhose(Feature):
+            def execute(self, dto: TicketClosed) -> None:
+                execution = self.context.execution
+                assert execution is not None
+                answers.put(
+                    {
+                        "tenant_id": self.context.get("tenant_id"),
+                        "user_id": self.context.get("user_id"),
+                        "correlation_id": execution.correlation_id,
+                        "causation_id": execution.causation_id,
+                    }
+                )
+
+        return Subscriber(listening)
+
+
+class SharedContextSubscriber:
+    """A worker that shares its context with the publisher through one store, a table: it reads what
+    was written on the publisher's context once it is told to."""
+
+    def __init__(
+        self, url: str, told: "multiprocessing.Queue", answers: "multiprocessing.Queue"
+    ) -> None:
+        self.url = url
+        self.told = told
+        self.answers = answers
+
+    def __call__(self) -> Subscriber:
+        told, answers = self.told, self.answers
+        listening = UseFramework("worker-shared-context", log_after_execution=False)
+        listening.store_context_in(context_table(self.url))
+
+        @listening.feature(TicketClosed)
+        class ReadLate(Feature):
+            def execute(self, dto: TicketClosed) -> None:
+                told.get(timeout=30)
+                answers.put((self.context.get("tenant_id"), self.context.get("approved_by")))
+
+        return Subscriber(listening)
 
 
 class ReportingSubscriber:

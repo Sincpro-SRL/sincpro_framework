@@ -10,7 +10,13 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.entrypoints import Exposure, McpGateway, RestGateway, RpcGateway
+from sincpro_framework.entrypoints import (
+    Exposure,
+    McpGateway,
+    Profile,
+    RestGateway,
+    RpcGateway,
+)
 from sincpro_framework.plugins.tenancy import Tenancy
 
 
@@ -69,7 +75,7 @@ def bus() -> UseFramework:
 
 
 def test_the_openapi_operation_says_what_tenancy_does_with_it(bus):
-    document = RestGateway([bus]).openapi()
+    document = RestGateway([bus], profile=Profile.RPC).app().openapi()
 
     published = {
         operation["x-sincpro-dto"]: operation.get("x-sincpro-tenancy")
@@ -111,7 +117,7 @@ def test_the_mcp_tool_carries_it_in_its_meta(bus):
 def test_a_bus_with_no_tenancy_publishes_nothing_of_it():
     bus = billing("published-no-tenancy", None)
 
-    document = RestGateway([bus]).openapi()
+    document = RestGateway([bus], profile=Profile.RPC).app().openapi()
     operations = [one for path in document["paths"].values() for one in path.values()]
 
     assert operations and all("x-sincpro-tenancy" not in one for one in operations)

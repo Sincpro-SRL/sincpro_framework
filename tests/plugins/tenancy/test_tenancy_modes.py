@@ -27,7 +27,7 @@ from sincpro_framework.ddd import (
     Search,
 )
 from sincpro_framework.ddd.criteria import Criteria
-from sincpro_framework.entrypoints import RestGateway
+from sincpro_framework.entrypoints import Profile, RestGateway
 from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.plugins.tenancy import (
     Tenancy,
@@ -272,9 +272,9 @@ def test_the_deployment_names_the_tenant_of_a_deployment_per_customer():
 
 def test_identifiers_reach_every_wire_through_what_arrived_with_the_call():
     bus = _where_bus(Tenancy(identifiers=[ByHeader(), BySubdomain("app.sincpro.com")]))
-    rest = RestGateway([bus])
-    path = next(iter(rest.openapi()["paths"]))
-    client = TestClient(rest.app(), base_url="https://globex.app.sincpro.com")
+    app = RestGateway([bus], profile=Profile.RPC).app()
+    path = next(iter(app.openapi()["paths"]))
+    client = TestClient(app, base_url="https://globex.app.sincpro.com")
     assert client.post(path, json={}).json()["active"] == "globex"
     assert (
         client.post(path, json={}, headers={"X-Tenant-Id": "acme"}).json()["active"] == "acme"

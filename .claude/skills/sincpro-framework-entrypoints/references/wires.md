@@ -1,34 +1,33 @@
 # The wires
 
-Each gateway publishes the same catalog with its own names. Full depth: `docs/entrypoints/{rest,rpc,grpc,mcp,fastapi}.md`.
+Each gateway publishes the same catalog with its own names. Full depth: `docs/entrypoints/{rest,rpc,grpc,mcp,queue}.md`.
 
-## REST — `RestGateway` (Starlette, frozen) and `FastApiGateway` (the host now)
+## REST — `RestGateway`, on FastAPI (`[rest]`)
 
-| DTO | Route |
+| What is declared | Route |
 |---|---|
-| a Command | `POST /{alias}/{kebab-name}`, body is the DTO |
-| a `Query` | `GET /{alias}/{kebab-name}?field=…&criteria=<json>` (or `POST` when the criteria is too long) |
-| a project's path | `@rest.get("/billing/invoices/{invoice_id}")` on the handler, or `api.bind(QueryInvoice, RestBinding(method="GET", path="/billing/invoices/{invoice_id}"))` |
+| `@rest.get("/invoices/{invoice_id}")` on the handler, or `api.route(QueryInvoice, "GET /invoices/{invoice_id}")` | That one, under the prefix of its context |
+| `@rest.resource("/orders")` on a component | Each operation's verb and path, from its role |
+| nothing, with `profile=Profile.RPC` | a Command `POST /{alias}/{kebab-name}`, body is the DTO; a `ReadOnly` `GET …?field=…&criteria=<json>` (or `POST` when the criteria is too long) |
 
-The path never carries the layer. `openapi()` gives OpenAPI 3.1 (`operationId` is the DTO's name).
-`RestGateway` is frozen; **`FastApiGateway` is the host for new REST** — declared resources, RFC 9457
-problem details, `Idempotency-Key`, one OpenAPI document for generated and hand-written routes:
+The path never carries the layer. Declared resources, RFC 9457 problem details, `Idempotency-Key`,
+one OpenAPI 3.1 document for generated and hand-written routes (`operationId` is the DTO's name):
 
 ```python
-from sincpro_framework.entrypoints import FastApiGateway
-api = FastApiGateway([billing], title="Billing API")
+from sincpro_framework.entrypoints import RestGateway
+api = RestGateway([billing], title="Billing API")
 api.group(billing, version="v1")        # /v1/billing/...
 app = api.app()                         # install_problem_handlers for free
 ```
 
-`FastApiGateway` profiles (`Profile`): `Profile.RESOURCE` (declared `@rest...`) or `profile=Profile.RPC` (catalog, RPC over
-HTTP). It also serves `/metrics` when the process records to Prometheus.
+Profiles (`Profile`): `Profile.RESOURCE`, the default (declared `@rest...`), or `profile=Profile.RPC`
+(catalog, RPC over HTTP). It also serves `/metrics` when the process records to Prometheus.
 
 - The `@rest...` decorator goes on the existing handler in `services/`; `entrypoints/http/app.py`
   only builds the gateway. Never register a Feature or a bus in `entrypoints/` to get a route.
 - A body that is not the Command (a file as base64) → a hand-written route that translates and
   calls `Depends(bus_call(bus))`, included in `api.app()`, checked with `api.verify(app)`.
-  `docs/entrypoints/fastapi.md` ("Where each piece lives", "A DTO that cannot travel as JSON").
+  `docs/entrypoints/rest.md` ("Where each piece lives", "A DTO that cannot travel as JSON").
 
 ## JSON-RPC 2.0 — `RpcGateway`
 
@@ -81,7 +80,7 @@ affinity: `.server(auth=access).http_app(stateless_http=True)` — `stateless_ht
 ## Binary DTOs: what each wire carries
 
 Whether a `bytes` field can travel is the wire's, declared on its port (`Wire.carries_bytes`).
-The built-in gateways carry JSON today — REST (`FastApiGateway`), JSON-RPC, MCP, the queue body,
+The built-in gateways carry JSON today — REST (`RestGateway`), JSON-RPC, MCP, the queue body,
 and the gRPC gateway, whose payload is `google.protobuf.Struct` (unary, no protobuf `bytes`).
 That is the gateways' current design, not a limit of HTTP or gRPC. On those wires a DTO with a
 `bytes` field bound with `@rest.post`, `@mcp()`, `bind`… is refused (`verify()` names it, the
@@ -98,7 +97,7 @@ that carries `bytes`, `Decimal`, `datetime`… as they are: one `stream_stream` 
 
 | Need | Wire |
 |---|---|
-| Browser/third parties, generated clients | REST (`FastApiGateway`) |
+| Browser/third parties, generated clients | REST (`RestGateway`) |
 | A compact method call from another service, OpenRPC discovery | JSON-RPC |
 | Typed cross-language clients, reflection, streaming-free RPC | gRPC |
 | An agent / LLM tool catalog | MCP |

@@ -56,7 +56,6 @@ AUTH_GRANTS = ROOT / "docs" / "application_components" / "identity" / "grants.md
 AUTH_CLIENT = ROOT / "docs" / "application_components" / "identity" / "oauth-client.md"
 AUTH_ACCOUNTS = ROOT / "docs" / "application_components" / "identity" / "accounts.md"
 REST = ROOT / "docs" / "entrypoints" / "rest.md"
-FASTAPI = ROOT / "docs" / "entrypoints" / "fastapi.md"
 FIRST_SERVICE = ROOT / "docs" / "entrypoints" / "first-service.md"
 CHANGES = ROOT / "docs" / "entrypoints" / "changes.md"
 RESOURCES = ROOT / "docs" / "entrypoints" / "resources.md"
@@ -128,7 +127,6 @@ def _failing_line(error: Exception, path: Path) -> int:
         AUTH_ACCOUNTS,
         ROOT / "docs" / "application_components" / "identity" / "tenancy.md",
         REST,
-        FASTAPI,
         FIRST_SERVICE,
         ROOT / "docs" / "entrypoints" / "mcp.md",
         ROOT / "docs" / "entrypoints" / "grpc.md",

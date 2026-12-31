@@ -238,11 +238,11 @@ def test_a_run_read_over_rest_answers_the_run():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway, Profile
+    from sincpro_framework.entrypoints import Profile, RestGateway
 
     bus, _ = forge()
     bus(CommandRunIssue(run_id="i-9"))
-    client = TestClient(FastApiGateway([bus], profile=Profile.RPC).app())
+    client = TestClient(RestGateway([bus], profile=Profile.RPC).app())
 
     read = client.post("/forge-pipelines/query-issue-run", json={"run_id": "i-9"})
 
@@ -266,7 +266,7 @@ def test_a_run_read_bound_as_get_answers_the_run_read_from_the_url():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway, rest
+    from sincpro_framework.entrypoints import RestGateway, rest
 
     bus = UseFramework("notes-pipelines", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
@@ -286,7 +286,7 @@ def test_a_run_read_bound_as_get_answers_the_run_read_from_the_url():
     class NoteRuns(PipelineReads): ...
 
     bus(CommandRunNote(run_id="n-1"))
-    client = TestClient(FastApiGateway([bus]).app())
+    client = TestClient(RestGateway([bus]).app())
 
     read = client.get("/notes-pipelines/note-runs/n-1")
 

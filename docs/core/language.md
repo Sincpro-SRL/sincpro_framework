@@ -87,7 +87,7 @@ from fastapi.testclient import TestClient
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd.exceptions import DomainError
-from sincpro_framework.entrypoints import FastApiGateway, rest
+from sincpro_framework.entrypoints import RestGateway, rest
 
 
 class CommandGreet(DataTransferObject):
@@ -123,7 +123,7 @@ class Close(Feature):
         raise DomainError(f"{dto.month} is already closed")
 
 
-client = TestClient(FastApiGateway([desk]).app())
+client = TestClient(RestGateway([desk]).app())
 greeted = client.post(
     "/desk/greetings", json={"name": "Ana"}, headers={"Accept-Language": "es-BO, es;q=0.9"}
 ).json()

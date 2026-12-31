@@ -382,6 +382,9 @@ The headers are `x-correlation-id`, `x-causation-id`, `x-execution-id`, `tracepa
 written on it after it was sent. When they do not, it has a copy of what travelled. With only the ids, it
 has the thread to follow and none of the values.
 
+It is the same over HTTP, over a broker and in the process of a `BackgroundQueue`. A cron inherits nothing:
+the clock calls it, and its context says which cron it is and for when.
+
 <a id="outage"></a>
 
 ### When the store does not answer

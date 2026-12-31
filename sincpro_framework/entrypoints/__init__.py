@@ -1,20 +1,20 @@
 """Entrypoints: everything that starts the application layer from outside — a wire (REST,
-JSON-RPC, gRPC, MCP, FastAPI, a FastStream broker, a Lambda fed by SQS), the clock (`cron`) or
-workers that run long-lived loops — and the exposure a project declares on its use cases.
+JSON-RPC, gRPC, MCP, a FastStream broker, a Lambda fed by SQS), the clock (`cron`) or workers that
+run long-lived loops — and the exposure a project declares on its use cases.
 
 Importing this package loads no extra: each gateway imports its library only once it builds or
-serves (`FastApiGateway`, which is FastAPI itself, is loaded when it is asked for). So is the map of an
+serves (`RestGateway`, which stands on FastAPI, is loaded when it is asked for). So is the map of an
 architecture, which reads every component of the framework: a service that never draws it starts
 without it.
 
-    from sincpro_framework.entrypoints import FastApiGateway, RpcGateway, rest, rpc
+    from sincpro_framework.entrypoints import RestGateway, RpcGateway, rest, rpc
 
     @billing.feature(CommandIssueInvoice)
     @rest.post("/invoices", status=201)
     @rpc()
     class IssueInvoice(Feature): ...
 
-    app = FastApiGateway([billing]).app()    # an ASGI app, returned, never started
+    app = RestGateway([billing]).app()    # an ASGI app, returned, never started
 """
 
 import importlib
@@ -62,7 +62,6 @@ from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 from sincpro_framework.entrypoints.entrypoint.grpc import GrpcGateway, bus_call
 from sincpro_framework.entrypoints.entrypoint.mcp import Entrypoint, McpGateway
 from sincpro_framework.entrypoints.entrypoint.queue import QueueGateway, subscribe
-from sincpro_framework.entrypoints.entrypoint.rest import RestGateway
 from sincpro_framework.entrypoints.entrypoint.rpc import RpcGateway
 from sincpro_framework.entrypoints.entrypoint.workers import Loop, Poll, Process
 
@@ -79,7 +78,7 @@ if TYPE_CHECKING:
         architecture_markdown,
         architecture_view,
     )
-    from sincpro_framework.entrypoints.entrypoint.fastapi import FastApiGateway
+    from sincpro_framework.entrypoints.entrypoint.rest import RestGateway
 
 __all__ = [
     "Binding",
@@ -87,7 +86,6 @@ __all__ = [
     "Deprecation",
     "Entrypoint",
     "Exposure",
-    "FastApiGateway",
     "Gateway",
     "Group",
     "GrpcBinding",
@@ -138,7 +136,7 @@ __all__ = [
 
 
 _LAZY = {
-    "FastApiGateway": "fastapi",
+    "RestGateway": "rest",
     "architecture_markdown": "architecture_view",
     "architecture_of": "architecture",
     "architecture_review": "architecture",

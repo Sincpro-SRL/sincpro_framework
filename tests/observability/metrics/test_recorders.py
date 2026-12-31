@@ -170,10 +170,10 @@ def test_one_name_declared_twice_with_other_labels_is_dropped_not_raised(prometh
 def test_the_fastapi_gateway_serves_the_scrape_when_prometheus_records(prometheus):
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import Exposure, FastApiGateway
+    from sincpro_framework.entrypoints import Exposure, RestGateway
 
     bus = _billing()
-    client = TestClient(FastApiGateway([bus], exposure=Exposure.CATALOG).app())
+    client = TestClient(RestGateway([bus], exposure=Exposure.CATALOG).app())
     client.post(
         "/billing/issue-invoice", json={"customer_id": "c", "currency": "USD", "total": "1"}
     )
@@ -190,10 +190,10 @@ def test_the_fastapi_gateway_serves_the_scrape_when_prometheus_records(prometheu
 def test_no_scrape_route_when_nothing_is_scraped():
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import Exposure, FastApiGateway
+    from sincpro_framework.entrypoints import Exposure, RestGateway
 
     with metrics.using(InMemoryRecorder()):
-        app = FastApiGateway([_billing()], exposure=Exposure.CATALOG).app()
+        app = RestGateway([_billing()], exposure=Exposure.CATALOG).app()
 
     assert TestClient(app).get("/metrics").status_code == 404
 

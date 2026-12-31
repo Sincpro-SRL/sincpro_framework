@@ -476,10 +476,9 @@ def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told
     both are told; the screen reads `after` what it shows and finds the answer. The stream is
     served on other threads, so the database is a file — an in-memory SQLite is one per
     connection."""
-    pytest.importorskip("fastapi")
     import httpx
 
-    from sincpro_framework.entrypoints import RestGateway
+    from sincpro_framework.entrypoints import Profile, RestGateway
 
     repository = Repository(fresh(f"sqlite:///{tmp_path / 'shop.db'}", metadata))
     bus = a_shop(repository)
@@ -492,7 +491,8 @@ def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told
     assert shown.topic == f"conversation:shop.Order:{order.id}"
     assert inbox.topic == "inbox:shop:luis"
     http = httpx.Client(
-        base_url=serve(RestGateway({"shop": bus}).app()), headers={"baggage": "user_id=luis"}
+        base_url=serve(RestGateway({"shop": bus}, profile=Profile.RPC).app()),
+        headers={"baggage": "user_id=luis"},
     )
 
     with http.stream(

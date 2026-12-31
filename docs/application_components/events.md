@@ -183,7 +183,7 @@ sequenceDiagram
 |---|---|
 | Execution [start, completion or failure](../core/signals.md) | Observation of one call, in process. No delivery. |
 | `SyncQueue` | The listening buses run in the publishing call. A listener's error reaches the publisher. |
-| `BackgroundQueue` | Another OS process handles the event. The queue is in memory: at most once across a restart. |
+| `BackgroundQueue` | Another OS process handles the event, for the tenant and the user who published it. The queue is in memory: at most once across a restart. |
 | `Publisher(queue, forwarding=True)` | In order, retried with backoff while the broker is down. Lost if the process stops with messages in line. |
 | Event table, `publish_on_commit` and `redeliver` | At least once from the commit to the broker. The row is the durable record. |
 | Broker and [`QueueGateway`](../entrypoints/queue.md) | At least once from the broker to the handler, deduplicated by the inbox, settled by verdict. |
@@ -404,7 +404,7 @@ commit; an event saved as a record of its own goes out when it was never tried.
 | `ForwardingHook` | `sincpro_framework.event_driven` | `after_delivery(message, forwarded)`, `after_failure(message, forwarded)` |
 | `SyncQueue(subscriber)` or `SyncQueue(build_subscriber)` | `sincpro_framework.event_driven.adapters.sync_queue` | Runs the subscriber in the call |
 | `BackgroundQueue(build_subscriber)` | `sincpro_framework.event_driven.adapters.background_queue` | `start()` spawns a worker process; `stop()` ends it, and so does the end of its service, killed or not; in memory |
-| `Subscriber(*buses, receipts=None, keep_for=timedelta(days=1))` | `sincpro_framework.event_driven` | Runs every bus that registered the event's name; with `receipts`, a redelivery runs only the buses that have not handled that event id |
+| `Subscriber(*buses, receipts=None, keep_for=timedelta(days=1))` | `sincpro_framework.event_driven` | Runs every bus that registered the event's name; with `receipts`, a redelivery runs only the buses that have not handled that event id. `handle(event, carried)` opens each one with the context a message brought |
 
 A `DomainEvent` published inside an execution goes out as a copy caused by it and in its flow
 (`causation_id`, `correlation_id`), as described in [execution context](../core/context.md).

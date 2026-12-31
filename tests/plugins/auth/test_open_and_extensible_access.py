@@ -399,7 +399,7 @@ def test_requires_never_reads_as_open_or_authenticated() -> None:
 
 
 def test_the_openapi_of_an_open_operation_an_every_call_check_may_refuse() -> None:
-    from sincpro_framework.entrypoints.adapters.rest.openapi import operation_security
+    from sincpro_framework.entrypoints.adapters.rest.security import operation_security
 
     bus, auth = billing()
     assert operation_security(bus, QueryHealth) == {

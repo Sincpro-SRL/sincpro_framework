@@ -1,18 +1,18 @@
 ---
 name: sincpro-framework-entrypoints
-description: Expose a sincpro_framework bus over a transport — REST/FastAPI, JSON-RPC 2.0, gRPC, MCP, a queue, or one bounded context hosted by another service. Use whenever a task publishes, serves or mounts the bus (HTTP routes, RPC methods, gRPC services, MCP tools, a Kafka/RabbitMQ consumer, a context map), or adds declared exposure (@rest/@rpc/@grpc/@mcp/@queue/@internal). Read it before adding a route or endpoint to Features/ApplicationServices that already exist, before writing a FastAPI route by hand, and before uploading a file over HTTP.
+description: Expose a sincpro_framework bus over a transport — REST, JSON-RPC 2.0, gRPC, MCP, a queue, or one bounded context hosted by another service. Use whenever a task publishes, serves or mounts the bus (HTTP routes, RPC methods, gRPC services, MCP tools, a Kafka/RabbitMQ consumer, a context map), or adds declared exposure (@rest/@rpc/@grpc/@mcp/@queue/@internal). Read it before adding a route or endpoint to Features/ApplicationServices that already exist, before writing a FastAPI route by hand, and before uploading a file over HTTP.
 ---
 
 # sincpro-framework-entrypoints
 
 A `UseFramework` already knows every DTO it answers and what each means. An entrypoint publishes
 that catalog over a transport **without the domain learning about the transport**. They are extras:
-`[rest]`, `[rpc]`, `[grpc]`, `[mcp]`, `[fastapi]`, `[faststream]`. A service that only runs a bus
+`[rest]` (FastAPI), `[rpc]`, `[grpc]`, `[mcp]`, `[faststream]`. A service that only runs a bus
 installs none.
 
 Deep docs, in the framework repo (not shipped with the package; this skill stands without them):
-`docs/entrypoints/` — `fastapi.md`, `integration.md`, `rpc.md`, `grpc.md`, `mcp.md`, `queue.md`,
-`bounded-contexts-across-services.md`.
+`docs/entrypoints/` — `rest.md`, `resources.md`, `rpc.md`, `grpc.md`, `mcp.md`, `queue.md`,
+`remote-contexts.md`.
 
 ## Context
 
@@ -35,9 +35,9 @@ The same gateway installed on a customer's own machine, with its window: `sincpr
 | `@rest.post(...)`, `@mcp()`, `@rpc()`, `@grpc()`, `@queue.consumes(...)` | Record a binding for the handler they decorate. They import no web library | decorator | `sincpro_framework.entrypoints` |
 | `@rest.resource("/orders")` | A component (`EntityReads`/`EntityEdits`, `EntityConversation`, an `Interaction`) served at one base: each operation's verb and path from its role — `GET /orders/{id}`, `POST /orders/{id}/messages`, `POST /purchases/{id}/pick` (`docs/entrypoints/resources.md`). A route on the DTO (`@rest.get(...)` on the DTO class, or `api.route(Dto, "GET /x/{id}")`) wins | decorator | `sincpro_framework.entrypoints` |
 | `@internal` | Never on any wire, whatever else is declared | decorator | `sincpro_framework.entrypoints` |
-| **gateway** | Reads N buses, resolves what is published on its wire, builds what is served | class (`FastApiGateway`, `RpcGateway`, `GrpcGateway`, `McpGateway`, `QueueGateway`) | `sincpro_framework.entrypoints.<wire>` |
+| **gateway** | Reads N buses, resolves what is published on its wire, builds what is served | class (`RestGateway`, `RpcGateway`, `GrpcGateway`, `McpGateway`, `QueueGateway`) | `sincpro_framework.entrypoints.<wire>` |
 | **mode** (`Exposure`) | What a gateway publishes: `DECLARED` = only use cases with a binding for its wire; `CATALOG` = every use case | enum | `sincpro_framework.entrypoints` |
-| **profile** (`Profile`) | How `FastApiGateway` derives its routes: `RESOURCE` = declared REST paths; `RPC` = every use case, RPC over HTTP | enum | `sincpro_framework.entrypoints` |
+| **profile** (`Profile`) | How `RestGateway` derives its routes: `RESOURCE` = declared REST paths; `RPC` = every use case, RPC over HTTP | enum | `sincpro_framework.entrypoints` |
 | **catalog** | Every use case of one bus, narrowed by `include` / `exclude` / `layers` / `@internal`. The raw material | class `Catalog` | `sincpro_framework.entrypoints.services.catalog` |
 | **group** | One bounded context's conventions on a wire: prefix, version, tags, namespace, package | DTO `Group`, set with `gateway.group(bus, ...)` | `sincpro_framework.entrypoints` |
 | **operation** | One published use case as facts: alias, Command, handler, schemas, Query or not, access | DTO `Operation` | `sincpro_framework.entrypoints` |
@@ -45,7 +45,7 @@ The same gateway installed on a customer's own machine, with its window: `sincpr
 | **surface** | The list of resolved operations: what the gateway actually publishes. Validated, or `ProgrammingError` | `gateway.surface()` | — |
 | **manifest** | The surface as frozen, JSON-safe rows, for a snapshot test | `gateway.manifest()` → `ManifestEntry` | — |
 | **port** (`Wire`) | The interface a project implements for a transport of its own | abstract class | `sincpro_framework.entrypoints` |
-| `bus_call(bus)` | FastAPI dependency: run a DTO on the bus from a hand-written route, the generated routes' way | function | `sincpro_framework.entrypoints.adapters.fastapi` |
+| `bus_call(bus)` | FastAPI dependency: run a DTO on the bus from a hand-written route, the generated routes' way | function | `sincpro_framework.entrypoints.adapters.rest` |
 | `failure_kind` | The class attribute that classifies an error for every wire | attribute + `FailureKind` enum | `from sincpro_framework.exceptions import FailureKind` |
 
 "Exposure" is what a use case declares, and the mode enum (`Exposure`). When this skill says *mode*, it
@@ -57,7 +57,7 @@ means the enum.
 `entrypoints/domain/bindings.py` what they declare, importing only the application layer.
 `entrypoints/entrypoint/gateway.py` is the one base every wire extends.
 It reads catalogs, applies precedence, validates (fails closed) and hands the surface to the
-wire's port. Each wire (`entrypoints/adapters/{fastapi,rpc,grpc,mcp,queue}/`) is an optional extra
+wire's port. Each wire (`entrypoints/adapters/{rest,rpc,grpc,mcp,queue}/`) is an optional extra
 that translates the surface into its library's objects. The core never imports a web library.
 The queue wire runs on any `Broker`: a FastStream one (`[faststream]`) or `SqsBroker` (`[aws]`);
 `sincpro_framework.entrypoints.sqs_handler([bus])` is a Lambda fed by SQS on
@@ -72,7 +72,7 @@ my_service/
     services/<use_case>.py        @bus.feature(Command…) + @rest.post(...) / @mcp() ← bindings here
     domain/exceptions.py          class …(DomainError): failure_kind = …
   entrypoints/
-    http/app.py                   FastApiGateway({...}).app()   ← gateway, built last
+    http/app.py                   RestGateway({...}).app()   ← gateway, built last
     http/routes.py                only hand-written routes that call bus_call (bytes, other bodies)
     mcp/server.py                 McpGateway({...}).server()
 ```
@@ -116,9 +116,9 @@ class IssueInvoice(Feature): ...
 class GetInvoice(Feature): ...
 
 # 2. entrypoints/http/app.py — the only new file
-from sincpro_framework.entrypoints import FastApiGateway
+from sincpro_framework.entrypoints import RestGateway
 
-api = FastApiGateway({"billing": billing}, title="Billing API")
+api = RestGateway({"billing": billing}, title="Billing API")
 api.group(billing, version="v1")         # /v1/billing/invoices
 api.readiness.add("valkey", valkey.ping)  # readiness: a binary, a key, a store — bounded in time
 app = api.app()                          # routes, OpenAPI (each entity's contract, ETag), RFC 9457 problems, /healthz, /readyz
@@ -147,8 +147,9 @@ its path is sent with no body.
 
 `uvicorn my_service.entrypoints.http.app:app`. Who may call each route is the bus's
 `AccessControl` (see `sincpro-framework-auth`) — open unless a use case restricts it.
-`FastApiGateway` is the REST host; `RestGateway`
-(Starlette) is frozen and remains only for older services.
+FastAPI is underneath `RestGateway`: the project
+gets its `APIRouter`s and its application. `prefix="/api"` goes before every path a client calls;
+`run()` is only to try it.
 
 ## Mistakes an agent makes
 
@@ -207,7 +208,7 @@ Sentry):
 
 ```python
 from fastapi import APIRouter, Depends
-from sincpro_framework.entrypoints.adapters.fastapi import BusCall, bus_call, problem_responses
+from sincpro_framework.entrypoints.adapters.rest import BusCall, bus_call, problem_responses
 
 uploads = APIRouter(prefix="/v1/documents", tags=["documents"])
 
@@ -222,12 +223,12 @@ assert api.verify(app) == []             # also catches a hand-written route col
 ```
 
 The route translates and calls; it orchestrates nothing. Two use cases chained together are an
-ApplicationService in `services/`. Runnable version, in the framework repo: `docs/entrypoints/fastapi.md`, "A DTO that
+ApplicationService in `services/`. Runnable version, in the framework repo: `docs/entrypoints/rest.md`, "A DTO that
 cannot travel as JSON".
 
 A file the client uploads needs no route of yours: publish an id to write with what it may be
 (`storage.publish(key, Access.WRITE, ..., types=[FileType.PDF], max_bytes=...)`), the client
-`PUT`s the bytes to `/files/uploads/{id}` (`FastApiGateway.app(files=storage)`) — or to the bucket's
+`PUT`s the bytes to `/files/uploads/{id}` (`RestGateway.app(files=storage)`) — or to the bucket's
 presigned URL (`storage.direct(key, Access.WRITE)`), and the claiming use case then asks
 `storage.validate(key, types, max_bytes)` — and the Command carries the key or the id. Never base64
 in JSON. A file anybody may read (a logo, a public picture) lives under the storage's
@@ -292,15 +293,15 @@ mapping table of its own. Docs: `docs/core/failures.md` "One problem, on every w
 ## Every wire, one base
 
 ```python
-from sincpro_framework.entrypoints import FastApiGateway, GrpcGateway, McpGateway, RpcGateway
+from sincpro_framework.entrypoints import RestGateway, GrpcGateway, McpGateway, RpcGateway
 
-FastApiGateway({"billing": billing}).app()
+RestGateway({"billing": billing}).app()
 RpcGateway({"billing": billing}).run()
 GrpcGateway([billing]).run("0.0.0.0:50051")
 McpGateway([billing, sales]).server().run()
 ```
 
-One gateway can carry N buses: `FastApiGateway({"billing": billing, "sales": sales})`. Name the
+One gateway can carry N buses: `RestGateway({"billing": billing, "sales": sales})`. Name the
 alias (`{"billing": billing}`) on a public wire, so renaming the bus never moves a URL or a tool.
 
 ## Two ways to say what is published
@@ -311,7 +312,7 @@ alias (`{"billing": billing}`) on a public wire, so renaming the bus never moves
   include=, exclude=)`, `layers=` or `@internal`. In `DECLARED`, `include` only narrows. It
   never publishes.
 
-`FastApiGateway` also takes `profile` (`Profile`, from `sincpro_framework.entrypoints`):
+`RestGateway` also takes `profile` (`Profile`, from `sincpro_framework.entrypoints`):
 `Profile.RESOURCE` (the default, `DECLARED`, REST paths) or `Profile.RPC` (implies `CATALOG`, `POST /{alias}/{kebab(Dto)}`, RPC over HTTP). An explicit
 `exposure=` wins over what the profile implies.
 
@@ -361,8 +362,8 @@ handler inherits, wire by wire, the binding of the one it replaces.
   the project add middleware, interceptors, plugins. `.run(...)` is the one-liner.
 - **Real time starts in the application; the wire only carries it.** A write tells
   `use_context().notices().notify(topic, position)` once stored (`ChangeNotice`, no data); the
-  read answers its `topic` (and the `position` it read at). `FastApiGateway.app()` and
-  `RestGateway` serve `GET /changes?topic=…&topic=…`: each topic opened by the read whose DTO
+  read answers its `topic` (and the `position` it read at). `RestGateway.app()`
+  serves `GET /changes?topic=…&topic=…`: each topic opened by the read whose DTO
   says `notice_topic(bounded_context, key)`, called as the caller (a refusal is its status, a
   read answering another topic a 404), then one SSE `notice` per change for `changes_lasting`
   (five minutes; the reconnect authorizes again), any number of topics on one stream unless

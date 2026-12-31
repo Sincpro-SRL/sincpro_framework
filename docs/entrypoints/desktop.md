@@ -281,7 +281,7 @@ shop_migrations.store("main", AlembicEngine(tables.metadata, database))
 migrations = Migrations([shop_migrations])
 
 application = DesktopApplication(
-    gateway=entrypoints.FastApiGateway([sales]),
+    gateway=entrypoints.RestGateway([sales]),
     migrations=migrations,
 )
 ```

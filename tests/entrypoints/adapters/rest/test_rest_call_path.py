@@ -27,8 +27,8 @@ from sincpro_framework.data_layer.caching.services.idempotency import Idempotenc
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.exceptions import DomainError, StaleAggregate
 from sincpro_framework.ddd.query import Query
-from sincpro_framework.entrypoints import FastApiGateway, rest
-from sincpro_framework.entrypoints.adapters.fastapi import (
+from sincpro_framework.entrypoints import RestGateway, rest
+from sincpro_framework.entrypoints.adapters.rest import (
     PROBLEM_JSON,
     BusCall,
     bus_call,
@@ -155,7 +155,7 @@ def bus() -> UseFramework:
 
 @pytest.fixture
 def client(bus: UseFramework) -> TestClient:
-    return TestClient(FastApiGateway([bus]).app(), raise_server_exceptions=False)
+    return TestClient(RestGateway([bus]).app(), raise_server_exceptions=False)
 
 
 AUTHORIZED = {"authorization": "Bearer t-1"}
@@ -376,7 +376,7 @@ def _payments() -> tuple[UseFramework, list[int]]:
 
 def test_the_idempotency_key_reaches_the_bus_and_is_required_when_nothing_else_keys() -> None:
     bus, runs = _payments()
-    client = TestClient(FastApiGateway([bus]).app())
+    client = TestClient(RestGateway([bus]).app())
     missing = client.post("/payments/payments", json={"amount": 5})
     assert missing.status_code == 400
     assert missing.json()["reason"] == "IDEMPOTENCY_KEY_MISSING"
@@ -397,7 +397,7 @@ def test_the_idempotency_key_reaches_the_bus_and_is_required_when_nothing_else_k
 
 def test_a_command_that_keys_itself_needs_no_header_and_concurrent_retries_run_once() -> None:
     bus, runs = _payments()
-    client = TestClient(FastApiGateway([bus]).app())
+    client = TestClient(RestGateway([bus]).app())
     answers: list[Any] = []
 
     def post() -> None:

@@ -5,7 +5,7 @@ import sys
 import threading
 import time
 import types
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from enum import IntEnum
 from typing import TypedDict
 
@@ -26,6 +26,7 @@ from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValue
 from sincpro_framework.context.infrastructure.shared import SharedValues
 from sincpro_framework.context.services.propagation import inject
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.test_environment.unit import ManualClock
 
 
 class Environment(IntEnum):
@@ -77,11 +78,13 @@ def test_a_context_kept_for_a_while_is_gone_after_it():
 
 
 def test_a_context_kept_for_a_while_leaves_no_version_behind():
-    key_values = InMemoryKeyValue()
+    """The clock is moved by hand: eight threads may take longer than the entry lasts."""
+    clock = ManualClock(datetime(2026, 12, 30, tzinfo=UTC))
+    key_values = InMemoryKeyValue(now=clock.now)
     store = KeyValueContexts(key_values)
     threads = [
         threading.Thread(
-            target=store.save, args=("node:01J9", {"step": n}, timedelta(milliseconds=20))
+            target=store.save, args=("node:01J9", {"step": n}, timedelta(seconds=20))
         )
         for n in range(8)
     ]
@@ -91,7 +94,7 @@ def test_a_context_kept_for_a_while_leaves_no_version_behind():
         thread.join()
 
     assert store.version("node:01J9") == 8
-    time.sleep(0.05)
+    clock.advance(seconds=21)
     assert store.version("node:01J9") == 0
     assert key_values.get("sincpro:context:node:01J9:version") is None
 

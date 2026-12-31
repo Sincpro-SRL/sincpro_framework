@@ -39,7 +39,7 @@ from sincpro_framework.ddd import (
 )
 from sincpro_framework.ddd.metamodel import contract_of, model_of
 from sincpro_framework.ddd.metamodel.services.contract import classes_in
-from sincpro_framework.entrypoints import FastApiGateway, client_contracts, rest
+from sincpro_framework.entrypoints import RestGateway, client_contracts, rest
 
 from .engines import fresh
 
@@ -265,7 +265,7 @@ def test_a_reading_changes_nothing_of_the_contract(engine_url):
         unit.save(MoveDelivery(route="R-1", carrier_id=carrier.id))
         unit.save(stock.core.StockEvent())
     service = a_service_over(repository, stock.core)
-    gateway = FastApiGateway([service.bus])
+    gateway = RestGateway([service.bus])
 
     before = json.dumps(client_contracts(gateway)["stock"])
     [move] = service.bus(service.QueryMoves(criteria=Criteria())).moves
@@ -281,7 +281,7 @@ def test_a_reading_in_memory_changes_nothing_of_the_contract():
     repository = MemoryRepository().extended(core.Move, MoveDelivery)
     repository.save(MoveDelivery(route="R-1"))
     service = a_service_over(repository, core)
-    gateway = FastApiGateway([service.bus])
+    gateway = RestGateway([service.bus])
 
     before = client_contracts(gateway)["stock"]
     [move] = service.bus(service.QueryMoves(criteria=Criteria())).moves

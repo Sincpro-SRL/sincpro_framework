@@ -39,7 +39,7 @@ so read it only when the framework repo is at hand.
 | Brokers (Kafka/RabbitMQ/Redis/NATS) | `event_driven/adapters/faststream/`, `entrypoints/adapters/queue/` | `sincpro-framework-domain-events` | `docs/application_components/brokers.md` |
 | Cache + idempotency | `data_layer/caching/` | `sincpro-framework-caching` | `docs/application_components/reliability/cache.md`, `docs/application_components/reliability/idempotency.md` |
 | Traces / errors / logs / metrics | `observability/` | `sincpro-framework-observability` | `docs/application_components/observability.md`, `docs/application_components/metrics.md` |
-| Entrypoints (REST/FastAPI/RPC/gRPC/MCP/queue) | `entrypoints/` | `sincpro-framework-entrypoints` | `docs/entrypoints/README.md` |
+| Entrypoints (REST/RPC/gRPC/MCP/queue) | `entrypoints/` | `sincpro-framework-entrypoints` | `docs/entrypoints/README.md` |
 | Liveness and readiness probes — checks by name, each bounded in time, `/healthz` + `/readyz`, gRPC health (`gateway.readiness`, `ReadinessChecks`, `ReadinessReport`, `NotReady`) | `entrypoints/services/readiness.py`, `entrypoints/domain/readiness.py` | `sincpro-framework-entrypoints` | `docs/entrypoints/readiness.md` |
 | A program on the customer's machine: installer, window, updates and going back, copies and migrations at the start, tests of the packed program (`DesktopApplication`, `DesktopDatabase`, `desktop_folders`, `desktop_program`, `python -m sincpro_framework.entrypoints.desktop`) | `entrypoints/desktop/` | `sincpro-framework-desktop` | `docs/entrypoints/desktop.md` |
 | Bounded contexts across services | `remote_execution/` | `sincpro-framework-entrypoints` | `docs/entrypoints/remote-contexts.md` |

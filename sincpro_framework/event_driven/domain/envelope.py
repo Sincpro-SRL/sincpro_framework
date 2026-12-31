@@ -144,6 +144,25 @@ class Envelope(ImmutableDataTransferObject):
             attempts=cls._attempts(text),
         )
 
+    def carried_context(self, headers: Mapping[str, str]) -> dict[str, Any]:
+        """What the message hands the context of whoever hears it, read from its `headers` — so the
+        execution knows whose it is, and every signal of it says so.
+
+            Envelope(correlationid="c-1", causationid="e-7").carried_context(
+                {"sincpro-context": '{"tenant_id": "acme"}'})
+            ->  {"tenant_id": "acme", "correlation_id": "c-1", "causation_id": "e-7"}
+
+        1. The context the producer's execution carried (`baggage`, `sincpro-context`, the
+           identity) — the tenant among it, as every wire carries it.
+        Final: the envelope's chain over it: `correlationid`, `causationid`.
+        """
+        carried: dict[str, Any] = context_propagation.extract(headers)
+        if self.correlationid:
+            carried[ContextKey.CORRELATION_ID] = self.correlationid
+        if self.causationid:
+            carried[ContextKey.CAUSATION_ID] = self.causationid
+        return carried
+
     def carrier(self) -> dict[str, str]:
         """The W3C trace headers, for `within_trace`."""
         found = {"traceparent": self.traceparent, "tracestate": self.tracestate}

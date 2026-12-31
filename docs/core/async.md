@@ -216,7 +216,7 @@ assert stopped_at and stopped_at[0] < 500
 | `SINCPRO_FRAMEWORK_ASYNC_THREADS` | How many the process has for the rest: 40 |
 | `self.context.cancelled` | Whether whoever asked stopped waiting |
 
-REST over FastAPI and Starlette, JSON-RPC, MCP and the queue use these threads by themselves. A direct
+REST, JSON-RPC, MCP and the queue use these threads by themselves. A direct
 call, `bus(dto)`, a cron and gRPC do not: they already are on a thread that may wait.
 
 ### Code hands work to other threads (`sincpro_framework.context`)

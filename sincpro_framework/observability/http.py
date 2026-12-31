@@ -309,7 +309,7 @@ def http_middleware(
 ) -> AccessLog:
     """`app` with one JSON line and one span per request — the host's one line.
 
-    app = http_middleware(FastApiGateway({...}).app())
+    app = http_middleware(RestGateway({...}).app())
     app = http_middleware(mcp.http_app(), trust_incoming_trace=False)    behind Kong
     app = http_middleware(app, describe=lambda scope, status, body: {"answered": body[:200]})
     """

@@ -320,7 +320,7 @@ class EntityEdits[T](EntityReads[T]):
             answer.draft = DraftState(
                 version=draft.version,
                 origin_version=draft.origin_version,
-                kept_at=draft.kept_at,
+                saved_at=draft.saved_at,
                 stale=stale,
             )
         return answer

@@ -28,7 +28,7 @@ for page in QueryInvoices(criteria=big_ones).pages(billing, ResponseInvoices):
 Never add a paging method to the bus, and never keep a scroll on the server: every page can be
 asked again (a retry, a second tab). An infinite scroll keeps its cursor in the client
 (`useInfiniteQuery` with `getNextPageParam: last => last.cursor`). Runnable:
-`docs/entrypoints/fastapi.md`, "Paging".
+`docs/entrypoints/rest.md`, "Paging".
 
 **`model_copy(update={"cursor": …})` does nothing**: `cursor` is read through the strategy, so the
 page never advances and a loop that walks pages never ends. `resuming_from` exists for this.

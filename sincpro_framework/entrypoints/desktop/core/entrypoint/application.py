@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 class DesktopApplication:
     """An application whose backend, screens and data live on one machine.
 
-        gateway = FastApiGateway([sales, contacts])
+        gateway = RestGateway([sales, contacts])
         migrations = Migrations([sales_migrations, contacts_migrations])
 
         application = DesktopApplication(gateway=gateway, migrations=migrations)

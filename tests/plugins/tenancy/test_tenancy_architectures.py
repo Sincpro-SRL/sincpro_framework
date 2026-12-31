@@ -14,7 +14,6 @@ from sincpro_framework.ddd import Entity, Hook, Hooks
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.repositories.data_filters import DataFilterState
-from sincpro_framework.entrypoints.adapters.queue.wire import queue_context
 from sincpro_framework.event_driven.domain.envelope import Envelope
 from sincpro_framework.plugins.tenancy import Tenancy, TenantOwnedMixin
 
@@ -138,9 +137,9 @@ def test_an_event_delivered_out_of_any_request_still_says_its_tenant():
 
 
 def test_a_queue_reads_the_tenant_only_as_every_wire_carries_it():
-    assert "tenant_id" not in queue_context(Envelope(), {"x-tenant": "acme"})
+    assert "tenant_id" not in Envelope().carried_context({"x-tenant": "acme"})
     carried = context_propagation.inject({"tenant_id": "acme"})
-    assert queue_context(Envelope(), carried)["tenant_id"] == "acme"
+    assert Envelope().carried_context(carried)["tenant_id"] == "acme"
 
 
 def test_an_event_goes_out_as_its_tenant_s_whatever_flow_publishes_it():

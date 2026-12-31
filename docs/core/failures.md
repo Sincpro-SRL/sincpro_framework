@@ -258,8 +258,7 @@ validate is `invalid`, with each of its fields.
 
 | Wire | Where it travels |
 |---|---|
-| FastAPI | The body, `application/problem+json`: [diagnose a request](../entrypoints/fastapi.md#diagnose-http) |
-| REST over Starlette | `error` in the body |
+| REST | The body, `application/problem+json`: [diagnose a request](../entrypoints/rest.md#diagnose-http) |
 | JSON-RPC | `error.data` |
 | gRPC | `google.rpc.Status`, with `ErrorInfo`, `RetryInfo` and `BadRequest` |
 | MCP | The error of the tool: its text, and the problem as structured content |

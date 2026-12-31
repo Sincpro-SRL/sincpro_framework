@@ -410,7 +410,7 @@ TestMyRecorder().test_a_counter_adds_up_per_set_of_labels()  # pytest collects e
 | What the environment says | Who records |
 |---|---|
 | Nothing | OpenTelemetry, if there is a provider or an address (`OTEL_EXPORTER_OTLP_ENDPOINT`). If not, nobody |
-| `OTEL_METRICS_EXPORTER=prometheus` | Prometheus, at `/metrics` of the [FastAPI gateway](../entrypoints/fastapi.md) |
+| `OTEL_METRICS_EXPORTER=prometheus` | Prometheus, at `/metrics` of the [REST gateway](../entrypoints/rest.md) |
 | `OTEL_METRICS_EXPORTER=otlp` | OpenTelemetry |
 | `OTEL_METRICS_EXPORTER=none`, `OTEL_SDK_DISABLED=true` | Nobody |
 | `SINCPRO_METRICS_BACKEND=auto`, `otel`, `prometheus` or `off` | If it is not `auto`, it wins over all of the above |

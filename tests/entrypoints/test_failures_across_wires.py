@@ -34,14 +34,14 @@ from sincpro_framework.data_layer.caching.domain.exceptions import (
 )
 from sincpro_framework.ddd.exceptions import DomainError, DuplicateAggregate, StaleAggregate
 from sincpro_framework.entrypoints import (
-    FastApiGateway,
     GrpcGateway,
+    Profile,
     RestGateway,
     RpcGateway,
 )
-from sincpro_framework.entrypoints.adapters.fastapi import install_problem_handlers
 from sincpro_framework.entrypoints.adapters.grpc.wire import scalar_to_struct
 from sincpro_framework.entrypoints.adapters.mcp.mcp import told_to_the_model, tool_function
+from sincpro_framework.entrypoints.adapters.rest import install_problem_handlers
 from sincpro_framework.entrypoints.adapters.rpc.errors import (
     CONFLICT,
     DOMAIN_ERROR,
@@ -193,6 +193,11 @@ def test_grpc_answers_each_kind_with_its_code(grpc_call: Any, how: str, code: An
     assert "hunter2" not in refused.details()
 
 
+def _over_rest() -> TestClient:
+    """A client of every use case of billing, over REST."""
+    return TestClient(RestGateway({"billing": _billing()}, profile=Profile.RPC).app())
+
+
 @pytest.mark.parametrize(
     ("how", "status", "kind"),
     [
@@ -204,9 +209,8 @@ def test_grpc_answers_each_kind_with_its_code(grpc_call: Any, how: str, code: An
     ],
 )
 def test_rest_answers_each_kind_with_its_status(how: str, status: int, kind: str) -> None:
-    client = TestClient(RestGateway({"billing": _billing()}).app())
-    answered = client.post("/billing/command-fail", json={"how": how})
-    assert (answered.status_code, answered.json()["error"]["kind"]) == (status, kind)
+    answered = _over_rest().post("/billing/command-fail", json={"how": how})
+    assert (answered.status_code, answered.json()["kind"]) == (status, kind)
 
 
 def test_the_catalog_is_computed_once_not_on_every_request(
@@ -268,11 +272,9 @@ def test_one_failure_says_the_same_kind_next_step_guidance_and_wait_on_every_wir
     problem — what happened, what to do next, how long to wait."""
     expected = SAID_WHEN_DOWN
 
-    rest = TestClient(RestGateway({"billing": _billing()}).app()).post(
-        "/billing/command-fail", json={"how": "down"}
-    )
+    rest = _over_rest().post("/billing/command-fail", json={"how": "down"})
     assert (rest.status_code, rest.headers["Retry-After"]) == (503, "30")
-    assert _said(rest.json()["error"]) == expected
+    assert _said(rest.json()) == expected
 
     app = FastAPI()
     install_problem_handlers(app)
@@ -312,17 +314,11 @@ type Told = tuple[dict[str, Any], dict[str, Any]]
 """What a wire answered a failed call with, and what its document says it answers."""
 
 
-def _told_by_fastapi(payload: dict[str, Any]) -> Told:
-    app = FastApiGateway({"billing": _billing()}, profile=Profile.RPC).app()
-    answered = TestClient(app).post("/billing/command-fail", json=payload)
-    return answered.json(), app.openapi()["components"]["schemas"]["Problem"]
-
-
 def _told_by_rest(payload: dict[str, Any]) -> Told:
-    gateway = RestGateway({"billing": _billing()})
-    answered = TestClient(gateway.app()).post("/billing/command-fail", json=payload)
-    described = gateway.openapi()["components"]["schemas"]["Error"]
-    return answered.json()["error"], described["properties"]["error"]
+    client = _over_rest()
+    answered = client.post("/billing/command-fail", json=payload)
+    document = client.get("/openapi.json").json()
+    return answered.json(), document["components"]["schemas"]["Problem"]
 
 
 def _told_by_json_rpc(payload: dict[str, Any]) -> Told:
@@ -334,7 +330,7 @@ def _told_by_json_rpc(payload: dict[str, Any]) -> Told:
     return answered["error"]["data"], rpc.discover()["components"]["schemas"]["ErrorData"]
 
 
-@pytest.mark.parametrize("told_by", [_told_by_fastapi, _told_by_rest, _told_by_json_rpc])
+@pytest.mark.parametrize("told_by", [_told_by_rest, _told_by_json_rpc])
 @pytest.mark.parametrize(
     "payload",
     [{"how": "domain"}, {"how": "not_found"}, {"how": "down"}, {"how": "internal"}, {}],
@@ -366,10 +362,8 @@ def test_one_failure_names_the_trace_it_is_found_by_on_every_wire(
         otel_setup.clear()
         return format(span.get_span_context().trace_id, "032x")
 
-    rest = TestClient(RestGateway({"billing": _billing()}).app()).post(
-        "/billing/command-fail", json={"how": "internal"}
-    )
-    assert rest.json()["error"]["trace_id"] == failed_in()
+    rest = _over_rest().post("/billing/command-fail", json={"how": "internal"})
+    assert rest.json()["trace_id"] == failed_in()
 
     rpc = _rpc_catalog().handle(
         {
@@ -414,10 +408,8 @@ def test_one_refusal_is_told_in_the_language_the_caller_prefers_on_every_wire(
     spanish = GUIDANCE_OF[exceptions.FailureKind.DOMAIN]["es"]
     prefers = {"Accept-Language": "es"}
 
-    rest = TestClient(RestGateway({"billing": _billing()}).app()).post(
-        "/billing/command-fail", json={"how": "domain"}, headers=prefers
-    )
-    assert rest.json()["error"]["guidance"] == spanish
+    rest = _over_rest().post("/billing/command-fail", json={"how": "domain"}, headers=prefers)
+    assert rest.json()["guidance"] == spanish
 
     app = FastAPI()
     install_problem_handlers(app)

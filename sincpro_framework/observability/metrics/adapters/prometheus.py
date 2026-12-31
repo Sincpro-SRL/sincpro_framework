@@ -2,7 +2,7 @@
 `[prometheus]`.
 
     OTEL_METRICS_EXPORTER=prometheus                     # or metrics.use(PrometheusRecorder())
-    app.mount("/metrics", metrics.recorder.asgi_app())   # FastApiGateway.app() mounts it itself
+    app.mount("/metrics", metrics.recorder.asgi_app())   # RestGateway.app() mounts it itself
     metrics.recorder.serve(9464)                         # a worker with no HTTP server of its own
 
 Context: names are translated to Prometheus' own rules — dots to underscores, `_total` on a

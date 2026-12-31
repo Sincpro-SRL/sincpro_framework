@@ -35,7 +35,7 @@ def _client():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     bus = UseFramework("dues", log_after_execution=False)
     repository = MemoryRepository()
@@ -49,7 +49,7 @@ def _client():
     class FeeReads(EntityReads[Fee]):
         pass
 
-    return TestClient(FastApiGateway([bus]).app())
+    return TestClient(RestGateway([bus]).app())
 
 
 def _held(answer: dict) -> list:

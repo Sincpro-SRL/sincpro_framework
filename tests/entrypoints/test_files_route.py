@@ -1,4 +1,4 @@
-"""A gateway that serves files (`FastApiGateway.app(files=storage)`): a record answer carries the
+"""A gateway that serves files (`RestGateway.app(files=storage)`): a record answer carries the
 link of each file it holds, and `GET /files/{token}` gives the bytes back with the name they were
 sent with — inline to see them, as an attachment to save them —, a link that ended or was not
 made here refused."""
@@ -76,10 +76,10 @@ def client(clock: Clock, files_path: str = "/files", picture: bool = False):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     bus, storage, organ = site(clock, picture)
-    gateway = FastApiGateway([bus])
+    gateway = RestGateway([bus])
     return TestClient(gateway.app(files=storage, files_path=files_path)), organ
 
 
@@ -153,10 +153,10 @@ def test_without_files_a_record_answer_carries_no_link():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     bus, _, organ = site(Clock())
-    http = TestClient(FastApiGateway([bus]).app())
+    http = TestClient(RestGateway([bus]).app())
 
     photo = http.get(f"/site/organs/{organ.id}").json()["organ"]["photo"]
 

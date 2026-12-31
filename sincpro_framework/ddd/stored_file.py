@@ -11,7 +11,7 @@ renditions (`Rendition`), the smaller copies a screen shows. An answer writes ea
     organ.statute = StoredFile.of(storage.put(key, data, metadata={"filename": "Estatuto.pdf"}))
     Column("photo", TypedJson(StoredFile))                  stored inside the row, as JSON
 
-    an answer, through a gateway that serves files (`FastApiGateway.app(files=storage)`):
+    an answer, through a gateway that serves files (`RestGateway.app(files=storage)`):
         {"key": "photos/01a1e.jpg", "name": "Directorio.jpg", "content_type": "image/jpeg",
          "size": 2481203, "width": 4032, "height": 3024, "url": "/files/cGhvdG9z….Zk3",
          "renditions": [{"name": "thumb", "key": "photos/01a1e@thumb.webp", "width": 320, …,

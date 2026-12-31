@@ -1,4 +1,4 @@
-"""The files of `ObjectStorage` over HTTP, for the app `FastApiGateway.app(files=storage)` builds — the
+"""The files of `ObjectStorage` over HTTP, for the app `RestGateway.app(files=storage)` builds — the
 routes that serve a record's file by its signed link, a public file for good, and an upload by its
 publication's id, and the middleware that writes each file's `url` into a record answer.
 

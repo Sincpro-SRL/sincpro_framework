@@ -18,7 +18,7 @@ it; the framework writes JSON, never a client.
 Context: `bounded_context` is the bounded context's own name — what every identity starts with
 (`acme-billing.CommandIssueInvoice`) —, never the runtime context a use case reads; `alias` the
 name the gateways publish it under
-(`FastApiGateway({"billing": billing})`) — what a client names the context by, what the file and
+(`RestGateway({"billing": billing})`) — what a client names the context by, what the file and
 the live route are named after. Only what a gateway exposes is in it — an `@internal` use case is in no contract, and a
 wire that does not publish an operation has no binding for it. The same gateways write the same
 bytes: `version` is the fingerprint of the whole document, what a client compares its snapshot

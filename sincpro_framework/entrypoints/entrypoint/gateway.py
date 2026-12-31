@@ -147,13 +147,13 @@ class Gateway:
     """What every entrypoint shares: the buses it serves, each as a filtered `Catalog`, and
     the resolution of which use cases its wire publishes.
 
-        gateway = FastApiGateway([billing, sales])
+        gateway = RestGateway([billing, sales])
         gateway.group(billing, prefix="/billing").override(CommandIssue, status=201)
         gateway.verify()     ->  []           # every reason it would be refused
         gateway.manifest()   ->  (ManifestEntry(wire="rest", context="billing", …), …)
         app = gateway.app()
 
-    Context: each wire extends it — `FastApiGateway`, `RpcGateway`, gRPC, MCP, the queue — and
+    Context: each wire extends it — `RestGateway`, `RpcGateway`, gRPC, MCP, the queue — and
     so does a project for a transport of its own, through a `Wire` port. A gateway that names
     no wire publishes its catalog; one that names a wire resolves a declared surface
     by precedence and refuses, every reason listed, a surface that does not hold. What it
@@ -724,7 +724,7 @@ class Gateway:
         """How a client reaches each operation it publishes, by the Command's identity — what
         its wire says (`Wire.reached_by`), its name when it names no wire.
 
-            FastApiGateway([billing]).addresses()
+            RestGateway([billing]).addresses()
             ->  {"billing.CommandIssueInvoice": {"method": "POST", "path": "/billing/invoices",
                                                  "path_fields": []}, …}
         """

@@ -35,7 +35,7 @@ from sincpro_framework.ddd.entity.entity_collection import EntityCollection
 from sincpro_framework.ddd.events import ChangeTrackingMixin
 from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
 from sincpro_framework.entrypoints import (
-    FastApiGateway,
+    RestGateway,
     architecture_of,
     architecture_review,
     effective_patterns,
@@ -992,7 +992,7 @@ def test_a_gateway_adds_how_each_use_case_is_reached_and_which_none_serves(monke
         def execute(self, dto: CommandArchive) -> None:
             return None
 
-    api = FastApiGateway([billing, payments])
+    api = RestGateway([billing, payments])
 
     architecture = architecture_of(api)
     use_cases = architecture["contexts"]["billing"]["use_cases"]
@@ -1000,7 +1000,7 @@ def test_a_gateway_adds_how_each_use_case_is_reached_and_which_none_serves(monke
     assert [
         (one["gateway"], one["method"])
         for one in use_cases["billing.CommandArchive"]["exposed"]
-    ] == [("FastApiGateway", "POST")]
+    ] == [("RestGateway", "POST")]
     assert use_cases["billing.CommandArchive"]["exposed"][0]["path"].endswith(
         "/invoices/archive"
     )

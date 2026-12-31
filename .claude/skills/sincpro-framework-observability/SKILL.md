@@ -90,7 +90,7 @@ billing/
   infrastructure/framework.py   # UseFramework("billing", hide_in_logs=[...], metric_labels=[...])
                                 #   + instance.ignore_sentry_exceptions(ExpectedError, AuthError)
   services/issue_invoice.py     # @metrics.* and @traces.attributes on the use case; traces.annotate in execute
-  entrypoints/                  # gateways adopt traceparent by themselves; FastApiGateway.app() serves /metrics
+  entrypoints/                  # gateways adopt traceparent by themselves; RestGateway.app() serves /metrics
 main.py / asgi.py               # process.bind_logger(server_logger) — a sincpro_log logger; trace_id on access lines
 pyproject.toml                  # sincpro-framework[opentelemetry,sentry,prometheus] — only what is used
 deployment env                  # APP_RELEASE, TENANT, SENTRY_PYTHON_DSN, OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_METRICS_EXPORTER
@@ -134,7 +134,7 @@ Silent ones first — the runtime says nothing.
 - **`traces.annotate` outside a use case** (import time, a raw thread, an adapter called from
   outside the bus): nothing happens. A value every signal needs goes in `self.context[...]`.
 - **Prometheus expected from `auto`.** `auto` never picks Prometheus: set
-  `OTEL_METRICS_EXPORTER=prometheus` and serve `/metrics` (`FastApiGateway.app()` does); with
+  `OTEL_METRICS_EXPORTER=prometheus` and serve `/metrics` (`RestGateway.app()` does); with
   several worker processes set `PROMETHEUS_MULTIPROC_DIR` before start.
 - **An alert on `sincpro_outcome`.** The outcome says what happened — a 404 is `not_found` —
   so an alert on it fires on normal use. An error-rate alert reads `sincpro_fault="true"`.

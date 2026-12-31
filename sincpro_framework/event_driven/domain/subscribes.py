@@ -8,6 +8,7 @@ A queue knows the subscriber only by what it asks of it: the class an event of a
 as, and the event handed on — now, or awaited.
 """
 
+from collections.abc import Mapping
 from typing import Any, Protocol
 
 from sincpro_framework.ddd.events import DomainEvent
@@ -28,8 +29,12 @@ class Subscribes(Protocol):
         """The class an event of that wire name rebuilds as, or `None` when nobody hears it."""
         ...
 
-    def handle(self, event: DomainEvent) -> list[Any]:
-        """The event to every bus that answers it — what each one answered."""
+    def handle(
+        self, event: DomainEvent, carried: Mapping[str, Any] | None = None
+    ) -> list[Any]:
+        """The event to every bus that answers it — what each one answered. `carried` is the
+        context the message brought from another process; `None` when it is heard in the call that
+        published it, whose context is in play."""
         ...
 
     def get_async_subscriber(self) -> AsyncSubscribes:

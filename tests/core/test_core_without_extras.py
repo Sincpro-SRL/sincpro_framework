@@ -293,32 +293,12 @@ except ImportError as error:
 else:
     raise AssertionError("the FastMCP verifier was built without FastMCP")
 
-from sincpro_framework.ddd.query import Query
-from sincpro_framework.entrypoints import RestGateway
-
-
-class QueryPings(Query):
-    pass
-
-
-published = UseFramework("core-only-rest", log_after_execution=False)
-
-
-@published.feature(QueryPings)
-class ListPings(Feature):
-    def execute(self, dto: QueryPings) -> ResponsePing:
-        return ResponsePing(pong=True)
-
-
-rest = RestGateway([published], prefix="/api/v1")
-assert [route.methods for route in rest.rest_routes()] == [("GET", "POST")]
-assert "/api/v1/core-only-rest/query-pings" in rest.openapi()["paths"]
 try:
-    rest.app()
+    from sincpro_framework.entrypoints import RestGateway
 except ImportError as error:
     assert "sincpro-framework[rest]" in str(error), error
 else:
-    raise AssertionError("a REST app was served without Starlette")
+    raise AssertionError("the REST gateway was loaded without FastAPI")
 
 from sincpro_framework.remote_execution import ContextUnavailable
 
@@ -433,7 +413,7 @@ assert "CommandSecret" not in str(catalog.manifest())
 assert refined_failure_kind(PermissionDenied("a", "b", "c")) == FailureKind.PERMISSION_DENIED
 
 for module, extra in (
-    ("sincpro_framework.entrypoints.adapters.fastapi", "fastapi"),
+    ("sincpro_framework.entrypoints.adapters.rest", "rest"),
     ("sincpro_framework.event_driven.adapters.faststream", "faststream"),
     ("sincpro_framework.infrastructure.transport.grpc", "grpc"),
 ):

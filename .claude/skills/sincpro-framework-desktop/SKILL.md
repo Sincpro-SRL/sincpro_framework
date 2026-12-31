@@ -5,7 +5,7 @@ description: Take a sincpro_framework application to the customer's own machine 
 
 # sincpro-framework-desktop
 
-The product is the one of the web — buses, a `FastApiGateway`, migrations and a single-page frontend —
+The product is the one of the web — buses, a `RestGateway`, migrations and a single-page frontend —
 installed on one machine, with SQLite and with or without internet. This skill stands alone; the deep doc
 lives in the framework repository, not in the package: `docs/entrypoints/desktop.md`.
 
@@ -63,7 +63,7 @@ settings = build_config_obj(ShopSettings, str(desktop_folders().settings), "shop
 **2. Declare the application** in a module of its own, `backend/shop_desktop.py`:
 
 ```python
-application = DesktopApplication(gateway=FastApiGateway([sales]), migrations=Migrations([shop_migrations]))
+application = DesktopApplication(gateway=RestGateway([sales]), migrations=Migrations([shop_migrations]))
 ```
 
 **3. Write the manifest.**

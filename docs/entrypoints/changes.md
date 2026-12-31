@@ -75,7 +75,7 @@ from fastapi.testclient import TestClient
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
 from sincpro_framework.context import use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts
-from sincpro_framework.entrypoints import FastApiGateway, rest
+from sincpro_framework.entrypoints import RestGateway, rest
 
 billing = UseFramework("billing", log_after_execution=False)
 billing.store_context_in(InMemoryContexts())
@@ -130,7 +130,7 @@ stored: `unit.after_commit(…)` of the [unit of work](../core/persistence/trans
 ```python
 from datetime import timedelta
 
-app = FastApiGateway([billing]).app(changes_lasting=timedelta(milliseconds=100))
+app = RestGateway([billing]).app(changes_lasting=timedelta(milliseconds=100))
 http = TestClient(app)
 
 read = http.get("/billing/balances/C-1").json()
@@ -188,7 +188,7 @@ the timeline of a [conversation](../application_components/conversations.md) and
 
 ### The stream
 
-| Option of `FastApiGateway.app()` and of `RestGateway` | Default | Effect |
+| Option of `RestGateway.app()` and of `RestGateway` | Default | Effect |
 |---|---|---|
 | `changes_path` | `"/changes"` | Where it is served, when a published read says its topic. `None` serves none |
 | `changes_lasting` | five minutes | How long a stream lasts before the client connects again, and is authorized again |
@@ -223,5 +223,5 @@ the timeline of a [conversation](../application_components/conversations.md) and
 
 [Stream](../../sincpro_framework/entrypoints/infrastructure/changes.py) ·
 [Notices](../../sincpro_framework/data_layer/store/entrypoint/notices.py) ·
-[Tests](../../tests/context/test_change_notices.py) · [FastAPI](fastapi.md) ·
+[Tests](../../tests/context/test_change_notices.py) · [REST](rest.md) ·
 [Execution context](../core/context.md)

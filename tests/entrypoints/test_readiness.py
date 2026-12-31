@@ -6,7 +6,6 @@ import threading
 import time
 from datetime import timedelta
 
-import pytest
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
@@ -154,23 +153,8 @@ def test_json_rpc_answers_readiness_and_shares_the_checks_of_another_gateway():
     assert answered.json()["detail"] == "not ready: tesseract (the check answered False)"
 
 
-def test_fastapi_answers_readiness_as_a_problem():
-    pytest.importorskip("fastapi")
-    from sincpro_framework.entrypoints import FastApiGateway
-
-    gateway = FastApiGateway([_bus()])
-    gateway.readiness.add("valkey", _down)
-
-    answered = TestClient(gateway.app()).get("/readyz")
-
-    assert answered.status_code == 503
-    assert answered.headers["content-type"] == "application/problem+json"
-    assert answered.json()["checks"][1]["name"] == "valkey"
-
-
 def test_a_probe_path_set_to_none_is_not_served():
-    client = TestClient(RestGateway({"billing": _bus()}).app(routes=()))
-    routes = RestGateway({"billing": _bus()}).routes(ready_path=None)
+    gateway = RestGateway({"billing": _bus()})
 
-    assert client.get("/readyz").status_code == 200
-    assert "/readyz" not in {route.path for route in routes}
+    assert TestClient(gateway.app()).get("/readyz").status_code == 200
+    assert TestClient(gateway.app(ready_path=None)).get("/readyz").status_code == 404

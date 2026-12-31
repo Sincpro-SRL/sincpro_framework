@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse
 from pydantic import PydanticSchemaGenerationError, create_model
 
 from sincpro_framework.common.naming import pascal
-from sincpro_framework.entrypoints import FastApiGateway, client_contracts, rest
+from sincpro_framework.entrypoints import RestGateway, client_contracts, rest
 from sincpro_framework.entrypoints.entrypoint.client_contract import with_version
 from sincpro_framework.exceptions import ClientError
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
@@ -164,7 +164,7 @@ class PublishedContext:
             f"{service}_testing", log_after_execution=False
         )
         self._places: dict[str, tuple[str, str]] = {}
-        self._gateway: FastApiGateway | None = None
+        self._gateway: RestGateway | None = None
 
     def publish(
         self,
@@ -220,10 +220,10 @@ class PublishedContext:
         )
 
     @property
-    def gateway(self) -> FastApiGateway:
+    def gateway(self) -> RestGateway:
         """The gateway of the context, built once everything is published."""
         if self._gateway is None:
-            self._gateway = FastApiGateway([self.bus], title=self.bus.name)
+            self._gateway = RestGateway([self.bus], title=self.bus.name)
         return self._gateway
 
     def contract(self) -> dict[str, Any]:

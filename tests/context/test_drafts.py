@@ -242,7 +242,7 @@ def test_values_are_kept_as_json_carries_them(drafted: Drafted):
     assert draft.values == expected_values
     read = drafted.drafts.read(KEY)
     assert read is not None and read.values == expected_values
-    assert read.kept_at == datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
+    assert read.saved_at == datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -266,7 +266,7 @@ def test_a_keep_that_won_its_slot_but_did_not_move_the_head_is_still_read():
         values={"discount": "20"},
         version=slot.version,
         origin_version=3,
-        kept_at=slot.saved_at,
+        saved_at=slot.saved_at,
     )
     kv.add(f"{RAW}:{slot.version}", slot.model_dump_json().encode(), TTL)
 

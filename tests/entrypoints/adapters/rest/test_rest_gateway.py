@@ -16,10 +16,10 @@ from fastapi.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.ddd.query import Query
-from sincpro_framework.entrypoints import FastApiGateway, Profile, rest
-from sincpro_framework.entrypoints.adapters.fastapi import (
+from sincpro_framework.entrypoints import Profile, RestGateway, rest
+from sincpro_framework.entrypoints.adapters.rest import (
     BusCall,
-    FastApiWire,
+    RestWire,
     bus_call,
     install_problem_handlers,
     operation_extra,
@@ -125,21 +125,21 @@ def _billing(auth: AccessControl[BillingPermission] | None = None) -> UseFramewo
 
 
 @pytest.fixture
-def api() -> FastApiGateway:
-    gateway = FastApiGateway([_billing()])
+def api() -> RestGateway:
+    gateway = RestGateway([_billing()])
     gateway.group("billing", version="v1")
     return gateway
 
 
 @pytest.fixture
-def client(api: FastApiGateway) -> TestClient:
+def client(api: RestGateway) -> TestClient:
     return TestClient(api.app())
 
 
 # The surface
 
 
-def test_the_resource_profile_publishes_only_what_is_declared(api: FastApiGateway) -> None:
+def test_the_resource_profile_publishes_only_what_is_declared(api: RestGateway) -> None:
     names = {entry.name for entry in api.manifest()}
     assert "CommandReconcile" not in names
     assert names == {
@@ -169,7 +169,7 @@ def test_the_rpc_profile_is_the_catalog_on_todays_paths() -> None:
         def execute(self, dto: CommandReconcile) -> None:
             return None
 
-    api = FastApiGateway([bus], profile=Profile.RPC)
+    api = RestGateway([bus], profile=Profile.RPC)
     client = TestClient(api.app())
     assert client.post("/billing/command-reconcile").status_code == 204
     issued = client.post("/billing/command-issue-invoice", json={"total": 3})
@@ -185,14 +185,14 @@ def test_the_rpc_profile_is_the_catalog_on_todays_paths() -> None:
 
 
 def test_a_declared_path_wins_over_the_rpc_profiles_derived_one() -> None:
-    api = FastApiGateway([_billing()], profile=Profile.RPC)
+    api = RestGateway([_billing()], profile=Profile.RPC)
     client = TestClient(api.app())
     assert client.post("/billing/invoices", json={"total": 2}).status_code == 201
     assert client.post("/billing/command-reconcile").status_code == 204
 
 
 def test_a_create_answers_201_with_its_location_under_every_prefix(
-    api: FastApiGateway,
+    api: RestGateway,
 ) -> None:
     app = FastAPI(separate_input_output_schemas=False)
     install_problem_handlers(app)
@@ -243,7 +243,7 @@ def test_two_operations_on_one_method_and_path_are_refused() -> None:
         def execute(self, dto: QueryInvoiceByNumber) -> Invoice:
             return Invoice(invoice_id=dto.number)
 
-    api = FastApiGateway([bus])
+    api = RestGateway([bus])
     with pytest.raises(
         exceptions.ProgrammingError, match="GET /clash/invoices/.* answers both"
     ):
@@ -289,14 +289,14 @@ def _accounts(parameter_first: bool) -> UseFramework:
 def test_a_fixed_path_is_reached_whichever_order_it_was_registered_in(
     parameter_first: bool,
 ) -> None:
-    client = TestClient(FastApiGateway([_accounts(parameter_first)]).app())
+    client = TestClient(RestGateway([_accounts(parameter_first)]).app())
 
     assert client.get("/cuentas/nombres").json() == {"by": "names"}
     assert client.get("/cuentas/123").json() == {"by": "account 123"}
 
 
 def test_verify_finds_a_route_of_its_own_that_a_generated_one_never_lets_through() -> None:
-    api = FastApiGateway([_accounts(parameter_first=True)])
+    api = RestGateway([_accounts(parameter_first=True)])
     app = api.app()
     mine = APIRouter(prefix="/cuentas")
 
@@ -319,13 +319,11 @@ def test_verify_finds_a_route_of_its_own_that_a_generated_one_never_lets_through
 
 
 def test_a_wire_of_the_projects_own_decides_the_order_of_its_routes() -> None:
-    class AsDeclared(FastApiWire):
+    class AsDeclared(RestWire):
         def ordered(self, surface):
             return list(surface)
 
-    api = FastApiGateway(
-        [_accounts(parameter_first=False)], port=AsDeclared(Profile.RESOURCE)
-    )
+    api = RestGateway([_accounts(parameter_first=False)], port=AsDeclared(Profile.RESOURCE))
     client = TestClient(api.app())
 
     assert client.get("/cuentas/nombres").json() == {"by": "account nombres"}  # as it said
@@ -340,7 +338,7 @@ def test_one_name_on_two_contexts_is_qualified_by_its_group() -> None:
         def execute(self, dto: CommandIssueInvoice) -> Issued:
             return Issued(number="S-1")
 
-    api = FastApiGateway([_billing(), sales], profile=Profile.RPC)
+    api = RestGateway([_billing(), sales], profile=Profile.RPC)
     ids = _operation_ids(api.app().openapi())
     assert {"billing_CommandIssueInvoice", "sales_CommandIssueInvoice"} <= set(ids)
     assert len(ids) == len(set(ids))
@@ -348,11 +346,11 @@ def test_one_name_on_two_contexts_is_qualified_by_its_group() -> None:
 
 def test_wrap_is_refused_because_this_wire_never_calls_the_wrapped_run() -> None:
     with pytest.raises(exceptions.ProgrammingError, match="wrap"):
-        FastApiGateway().add(_billing(), wrap={CommandIssueInvoice: lambda run: run})
+        RestGateway().add(_billing(), wrap={CommandIssueInvoice: lambda run: run})
 
 
 def test_verify_finds_a_hand_written_route_colliding_with_a_generated_one(
-    api: FastApiGateway,
+    api: RestGateway,
 ) -> None:
     bus = api.buses()[0]
     app = FastAPI(separate_input_output_schemas=False)
@@ -400,7 +398,7 @@ def _operation_ids(document: dict[str, Any]) -> list[str]:
     ]
 
 
-def _guarded_api() -> FastApiGateway:
+def _guarded_api() -> RestGateway:
     auth = AccessControl[BillingPermission](
         providers=[
             StaticProvider(
@@ -408,7 +406,7 @@ def _guarded_api() -> FastApiGateway:
             )
         ]
     )
-    api = FastApiGateway([_billing(auth)])
+    api = RestGateway([_billing(auth)])
     api.group("billing", version="v1")
     return api
 
@@ -551,7 +549,7 @@ def _methods_of(app: FastAPI) -> dict[str, set[str]]:
 def test_anything_that_inherits_query_is_derived_get_and_a_command_post():
     from sincpro_framework.entrypoints import Exposure
 
-    api = FastApiGateway([_customers()], exposure=Exposure.CATALOG)
+    api = RestGateway([_customers()], exposure=Exposure.CATALOG)
     client = TestClient(api.app())
 
     assert _methods_of(api.app()) == {
@@ -565,7 +563,7 @@ def test_anything_that_inherits_query_is_derived_get_and_a_command_post():
 
 def test_the_rpc_profile_reads_an_inherited_query_with_get_and_post():
     """POST too, for a criteria too long for a URL — GET is always there."""
-    api = FastApiGateway([_customers()], profile=Profile.RPC)
+    api = RestGateway([_customers()], profile=Profile.RPC)
 
     assert _methods_of(api.app()) == {
         "/crm/list-customers": {"GET", "POST"},

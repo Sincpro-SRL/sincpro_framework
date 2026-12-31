@@ -36,7 +36,7 @@ from sincpro_framework.data_layer.store.adapters.notice_channels import (
     RedisNoticeChannel,
 )
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
-from sincpro_framework.entrypoints import FastApiGateway, Profile, RestGateway
+from sincpro_framework.entrypoints import Profile, RestGateway
 from sincpro_framework.interactions import Interaction, InteractionCommand
 from sincpro_framework.test_environment.unit import NoticeChannelContract
 from tests.data_layer.orm.engines import POSTGRES_URL
@@ -204,19 +204,19 @@ def _replica(store: KeyValueStore, channel: NoticeChannel) -> UseFramework:
 def test_a_screen_on_one_replica_hears_a_write_on_another(serve, notices_in):
     """Two replicas on one Redis: the screen streams on the second; the phone writes on the
     first; the screen is told, and its read on the second finds the seats."""
-    pytest.importorskip("fastapi")
     import httpx
-
-    from sincpro_framework.entrypoints import RestGateway
 
     server = fakeredis.FakeServer()
     first_channel, second_channel = _redis_channels()
     first = _replica(RedisKeyValue(fakeredis.FakeRedis(server=server)), first_channel)
     second = _replica(RedisKeyValue(fakeredis.FakeRedis(server=server)), second_channel)
     ana = {"baggage": "user_id=ana"}
-    on_first = httpx.Client(base_url=serve(RestGateway({"sales": first}).app()), headers=ana)
-    on_second = httpx.Client(
-        base_url=serve(RestGateway({"sales": second}).app()), headers=ana
+    on_first, on_second = (
+        httpx.Client(
+            base_url=serve(RestGateway({"sales": bus}, profile=Profile.RPC).app()),
+            headers=ana,
+        )
+        for bus in (first, second)
     )
     opened = on_first.post("/sales/buy-ticket-start", json={}).json()
 
@@ -260,22 +260,15 @@ def _rows() -> UseFramework:
     return warehouse
 
 
-def _over_starlette(**options: Any) -> Any:
-    return RestGateway(
-        {"warehouse": _rows()}, changes_lasting=timedelta(milliseconds=50), **options
-    ).app()
-
-
-def _over_fastapi(**options: Any) -> Any:
-    return FastApiGateway({"warehouse": _rows()}, profile=Profile.RPC).app(
+def _served(**options: Any) -> Any:
+    return RestGateway({"warehouse": _rows()}, profile=Profile.RPC).app(
         changes_lasting=timedelta(milliseconds=50), **options
     )
 
 
-@pytest.mark.parametrize("served", [_over_starlette, _over_fastapi])
-def test_one_stream_listens_to_every_topic_of_the_screen(served):
+def test_one_stream_listens_to_every_topic_of_the_screen():
     """A client names every topic of its screen on one stream: a table of 120 rows is one."""
-    http = TestClient(served())
+    http = TestClient(_served())
     topics = [f"row:warehouse:{number}" for number in range(120)]
 
     with http.stream("GET", "/changes", params={"topic": topics}) as stream:
@@ -285,9 +278,8 @@ def test_one_stream_listens_to_every_topic_of_the_screen(served):
     assert [json.loads(line.removeprefix("data: "))["topic"] for line in told] == topics
 
 
-@pytest.mark.parametrize("served", [_over_starlette, _over_fastapi])
-def test_a_project_says_how_many_topics_one_stream_listens_to(served):
-    http = TestClient(served(changes_topics_max=2))
+def test_a_project_says_how_many_topics_one_stream_listens_to():
+    http = TestClient(_served(changes_topics_max=2))
     topics = [f"row:warehouse:{number}" for number in range(3)]
 
     refused = http.get("/changes", params={"topic": topics})
@@ -299,7 +291,7 @@ def test_a_project_says_how_many_topics_one_stream_listens_to(served):
 
 def test_the_document_says_how_many_topics_only_when_the_project_does():
     def schema(**options: Any) -> dict[str, Any]:
-        document = RestGateway({"warehouse": _rows()}, **options).openapi()
+        document = _served(**options).openapi()
         return document["paths"]["/changes"]["get"]["parameters"][0]["schema"]
 
     assert "maxItems" not in schema()

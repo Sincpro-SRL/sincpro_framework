@@ -1,5 +1,5 @@
-"""What exposing a bus refuses on its own: a service that is not ready to take a call, and a
-stream of changes on a topic the caller may not hear."""
+"""What exposing a bus refuses on its own: a request that cannot be read, a service that is not ready to
+take a call, and a stream of changes on a topic the caller may not hear."""
 
 from sincpro_framework.entrypoints.domain.readiness import ReadinessReport
 from sincpro_framework.exceptions import ClientError, FailureKind, ServiceUnavailableError
@@ -35,3 +35,8 @@ class TopicNotFound(ClientError):
     told as a record the caller cannot read is: 404."""
 
     failure_kind = FailureKind.NOT_FOUND
+
+
+class InvalidRequest(ClientError):
+    """A request that cannot be read into the values of a DTO: a field of its query string that is not the
+    JSON it should be. HTTP answers 400, before anything is validated."""

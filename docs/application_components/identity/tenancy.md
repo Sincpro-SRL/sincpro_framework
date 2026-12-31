@@ -232,7 +232,7 @@ why](choosing.md#which-tenant-a-call-works-in). What a call can name a tenant wi
 | anything else | a `TenantIdentifier` of the project's own: `identify() -> str \| None` |
 
 Identifiers read `security.credentials` — what arrived with the call, on every wire (REST,
-FastAPI, JSON-RPC, gRPC, MCP, a queue, the remote bus), whether or not anything guards the bus.
+JSON-RPC, gRPC, MCP, a queue, the remote bus), whether or not anything guards the bus.
 What a caller sends — the context or a header — is validated against its memberships; what the
 code says and the deployment's tenant are decisions, not claims. With no memberships, a caller's
 tenant is taken as it came, and the log says so once. A request that names its tenant for nobody

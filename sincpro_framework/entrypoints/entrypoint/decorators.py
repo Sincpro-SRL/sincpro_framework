@@ -308,7 +308,7 @@ class _Rest:
             ->  GET /pedidos/{id}/mensajes · POST /pedidos/{id}/mensajes/{message_id}/{action} …
 
         A DTO that declares its own route keeps it (`@rest.get(...)` on the DTO). Served by
-        `FastApiGateway`; `python -m sincpro_framework.entrypoints routes` lists them.
+        `RestGateway`; `python -m sincpro_framework.entrypoints routes` lists them.
         """
         if not base.startswith("/"):
             raise ValueError(f"rest.resource({base!r}): a base starts with '/' — '/orders'")

@@ -55,9 +55,9 @@ def _client(bus: UseFramework):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
-    return TestClient(FastApiGateway([bus]).app())
+    return TestClient(RestGateway([bus]).app())
 
 
 def test_a_delete_route_answers_204_with_no_body_and_the_record_is_gone():

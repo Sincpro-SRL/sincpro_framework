@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from sincpro_framework.common.naming import local_name, snake
-from sincpro_framework.entrypoints.adapters.rest.routing import is_plain
 from sincpro_framework.entrypoints.entrypoint.client_contract import FORMAT
+from sincpro_framework.entrypoints.infrastructure.request_fields import is_plain
 from sincpro_framework.entrypoints.service_client import exceptions
 from sincpro_framework.entrypoints.service_client.client import ServiceClient
 from sincpro_framework.entrypoints.service_client.names import (

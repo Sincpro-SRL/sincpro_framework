@@ -813,7 +813,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Deprecation` | A binding on its way out: since when, when it stops being answered, and the DTO that replaces it. |
 | `Entrypoint` | MCP facade over one UseFramework instance: every JSON-safe use case a tool named by its DTO class, with no declaration needed. |
 | `Exposure` | `DECLARED` publishes only the use cases with a binding for the gateway's wire — nothing is public by forgetting; `CATALOG` publishes every use case of every bus, and logs each one it publishes, so an automatic surface is never a surprise. `DECLARED`, `CATALOG` |
-| `FastApiGateway` | The REST wire on FastAPI — the buses' surface as `APIRouter`s, or as a whole app. |
 | `Gateway` | What every entrypoint shares: the buses it serves, each as a filtered `Catalog`, and the resolution of which use cases its wire publishes. |
 | `Group` | The conventions of one bounded context on a wire — `None` leaves the wire's default: REST a prefix, tags and a version segment; JSON-RPC a namespace; gRPC a package. |
 | `GrpcBinding` | A method of a gRPC service — `service` splits a context's one service. |
@@ -828,14 +827,14 @@ each component says how its names are used: [every page](README.md#every-page).
 | `PackedFeatureOrAppService` | One Feature or ApplicationService, packed for a JSON-speaking driving adapter. |
 | `Poll` | Call `tick` every `every`, on the thread that called `run`, until `stop`. |
 | `Process` | Run each loop on its own thread until `stop`, or until SIGINT or SIGTERM. |
-| `Profile` | How `FastApiGateway` derives its routes: `RESOURCE`, the default, publishes only what a use case declares (`@rest...`, `Exposure.DECLARED`); `RPC` publishes every use case (`Exposure.CATALOG`) at `POST /{group}/{kebab(Dto)}` — RPC over HTTP, never REST. `RESOURCE`, `RPC` |
+| `Profile` | How `RestGateway` derives its routes: `RESOURCE`, the default, publishes only what a use case declares (`@rest...`, `Exposure.DECLARED`); `RPC` publishes every use case (`Exposure.CATALOG`) at `POST /{group}/{kebab(Dto)}` — RPC over HTTP, never REST. `RESOURCE`, `RPC` |
 | `QueueBinding` | A use case run from a broker: a Command it `consumes` from one channel, point to point, from the `producers` allowed; or a DomainEvent it `hears` in a consumer `group`. |
 | `QueueGateway` | The queue entrypoint: the buses' declared Commands consumed and their events heard from one broker, every delivery settled from its verdict. |
 | `QueueKind` | What a use case does with a message: a Command is consumed, point to point; a DomainEvent is heard, by every group that wants it. `CONSUMES`, `HEARS` |
 | `ReadinessReport` | Every readiness check of a gateway, as they answered: ready when each one is. |
 | `Resolved` | One operation with its binding resolved by precedence — what a wire builds from. |
 | `RestBinding` | An HTTP operation: `method` + `path`, a template whose `{field}` names a Command field; `location` a template whose `{field}` names a response field (the `Location` of a 201). |
-| `RestGateway` | The REST wire on Starlette — every published use case a route, the whole described by one OpenAPI 3.1 document. |
+| `RestGateway` | The REST gateway — the buses' surface as FastAPI's `APIRouter`s, or as a whole app. |
 | `RpcBinding` | A JSON-RPC method; `name` without the `rpc.` prefix the specification reserves. |
 | `RpcGateway` | JSON-RPC 2.0 over the declared surface of one or more buses. |
 | `Wire` | A transport the framework publishes on — a project implements one for its CLI, its webhook receiver, its queue consumer. |
@@ -896,25 +895,6 @@ each component says how its names are used: [every page](README.md#every-page).
 |---|---|
 | `KeyValueRuns` | The record of runs in a `KeyValueStore` the replicas share — one key per claimed run, two pointers per cron. |
 
-## `sincpro_framework.entrypoints.adapters.fastapi`
-
-| Name | What it is |
-|---|---|
-| `BusCall` | `await call(dto)` — the bus's answer, or its failure raised as itself. |
-| `FastApiWire` | The REST wire's port on FastAPI: what it derives, what it refuses, what it builds. |
-| `IDEMPOTENCY_KEY` | The bus context's key for a request key a transport received (REST's `Idempotency-Key`). |
-| `IdempotencyKeyMissing` | A use case that runs once, whose Command says nothing of what identifies it, called without an `Idempotency-Key` header — answered 400: the retry could not be told from a new request. |
-| `PROBLEM_JSON` | The media type of a problem (RFC 9457). |
-| `ProblemMiddleware` | Answers, as a problem, what no exception handler did — a failure a bus raised, whatever its class — without letting it reach Starlette's server-error middleware, which logs it a second time and answers plain text. |
-| `RequestContext` | What of a request reaches the bus besides the DTO and the credentials. |
-| `acting_credentials` | Who the request says is calling — read, never checked: the bus's `AccessControl` authenticates them, in the thread that runs the use case. |
-| `bus_call` | A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bus` the way every generated route does — on the bus's async threads: its own (`async_threads=`), or the process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`). |
-| `failure_answer` | The answer to `error` (`_answered`), told inside the context the request carried — in its language: the `lang` it carried, else the first of its `Accept-Language`. |
-| `install_problem_handlers` | Every failure of `app` answered as a problem, and its document saying so. |
-| `operation_extra` | `openapi_extra` of the operation answering `command` on `bus` — its `security`, what it requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the schemes it names, whether it runs once. |
-| `problem_responses` | `responses=` of the operation answering `command` on `bus`: every problem it can answer, as `application/problem+json` — `errors` adds the domain errors it declares. |
-| `request_context` | The `Idempotency-Key`, the W3C trace headers, the identity of the request and the context the caller carried (`baggage`, `sincpro-context`). |
-
 ## `sincpro_framework.entrypoints.adapters.grpc`
 
 | Name | What it is |
@@ -962,6 +942,25 @@ each component says how its names are used: [every page](README.md#every-page).
 | `inbox_key` | The key one context's run of one message is claimed under — a message id is unique only per producer, so the producer is part of it. |
 | `queue_name` | The SQS queue a channel is read from: every character SQS does not take becomes `-`, a `.fifo` ending stays. |
 | `rabbit_user_id` | RabbitMQ's `user-id` property, which the broker validates against the connection's user — a producer cannot claim another's. |
+
+## `sincpro_framework.entrypoints.adapters.rest`
+
+| Name | What it is |
+|---|---|
+| `BusCall` | `await call(dto)` — the bus's answer, or its failure raised as itself. |
+| `IDEMPOTENCY_KEY` | The bus context's key for a request key a transport received (REST's `Idempotency-Key`). |
+| `IdempotencyKeyMissing` | A use case that runs once, whose Command says nothing of what identifies it, called without an `Idempotency-Key` header — answered 400: the retry could not be told from a new request. |
+| `PROBLEM_JSON` | The media type of a problem (RFC 9457). |
+| `ProblemMiddleware` | Answers, as a problem, what no exception handler did — a failure a bus raised, whatever its class — without letting it reach Starlette's server-error middleware, which logs it a second time and answers plain text. |
+| `RequestContext` | What of a request reaches the bus besides the DTO and the credentials. |
+| `RestWire` | The REST wire: what it derives, what it refuses, what it builds. |
+| `acting_credentials` | Who the request says is calling — read, never checked: the bus's `AccessControl` authenticates them, in the thread that runs the use case. |
+| `bus_call` | A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bus` the way every generated route does — on the bus's async threads: its own (`async_threads=`), or the process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`). |
+| `failure_answer` | The answer to `error` (`_answered`), told inside the context the request carried — in its language: the `lang` it carried, else the first of its `Accept-Language`. |
+| `install_problem_handlers` | Every failure of `app` answered as a problem, and its document saying so. |
+| `operation_extra` | `openapi_extra` of the operation answering `command` on `bus` — its `security`, what it requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the schemes it names, whether it runs once. |
+| `problem_responses` | `responses=` of the operation answering `command` on `bus`: every problem it can answer, as `application/problem+json` — `errors` adds the domain errors it declares. |
+| `request_context` | The `Idempotency-Key`, the W3C trace headers, the identity of the request and the context the caller carried (`baggage`, `sincpro-context`). |
 
 ## `sincpro_framework.entrypoints.adapters.rpc`
 

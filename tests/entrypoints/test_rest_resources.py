@@ -40,7 +40,7 @@ def _served(gateway) -> list[tuple[str, str, str]]:
 def test_a_conversation_is_served_under_its_record(tmp_path):
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     repository = Repository(fresh(f"sqlite:///{tmp_path / 'shop.db'}", metadata))
     shop = UseFramework("shop", log_after_execution=False)
@@ -62,7 +62,7 @@ def test_a_conversation_is_served_under_its_record(tmp_path):
     class OrderTalk(EntityConversation[Order]):
         pass
 
-    api = FastApiGateway([shop])
+    api = RestGateway([shop])
     assert _served(api) == [
         ("PUT", "/shop/orders/{id}/following", "CommandFollowOrder"),
         ("GET", "/shop/orders/{id}/messages", "QueryOrderTimeline"),
@@ -124,7 +124,7 @@ class QuoteSeats(InteractionQuery):
 def test_an_interaction_is_a_resource_opened_read_and_moved_by_its_actions():
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     sales = UseFramework("sales", log_after_execution=False)
     sales.store_context_in(InMemoryContexts())
@@ -141,7 +141,7 @@ def test_an_interaction_is_a_resource_opened_read_and_moved_by_its_actions():
         def quote(self, dto: QuoteSeats) -> int:
             return 10 * len(self.state.seats)
 
-    api = FastApiGateway([sales])
+    api = RestGateway([sales])
     assert _served(api) == [
         ("GET", "/sales/tickets", "BuyTicketList"),
         ("POST", "/sales/tickets", "BuyTicketStart"),
@@ -204,7 +204,7 @@ class QueryOrderNote(ReadOnly):
 
 
 def test_a_readonly_is_a_get_and_a_route_a_dto_says_wins_over_the_resource():
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     shop = UseFramework("shop", log_after_execution=False)
 
@@ -224,7 +224,7 @@ def test_a_readonly_is_a_get_and_a_route_a_dto_says_wins_over_the_resource():
         def execute(self, dto):
             return None
 
-    api = FastApiGateway([shop])
+    api = RestGateway([shop])
     assert _served(api) == [
         ("GET", "/shop/order-total", "QueryOrderTotal"),
         ("GET", "/shop/orders/{id}/order-note", "QueryOrderNote"),
@@ -247,7 +247,7 @@ def test_a_readonly_is_a_get_and_a_route_a_dto_says_wins_over_the_resource():
 
 def test_a_resource_speaks_the_project_language():
     """The table's fixed segments are the project's to rename; ids and actions stay."""
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     shop = UseFramework("shop", log_after_execution=False)
 
@@ -256,7 +256,7 @@ def test_a_resource_speaks_the_project_language():
     class Conversacion(EntityConversation[Order]):
         pass
 
-    assert _served(FastApiGateway([shop])) == [
+    assert _served(RestGateway([shop])) == [
         ("GET", "/shop/pedidos/{id}/mensajes", "QueryOrderTimeline"),
         (
             "POST",
@@ -267,7 +267,7 @@ def test_a_resource_speaks_the_project_language():
 
 
 def test_a_component_on_derived_paths_is_named_and_one_on_a_resource_is_not():
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     shop = UseFramework("shop", log_after_execution=False)
 
@@ -281,12 +281,12 @@ def test_a_component_on_derived_paths_is_named_and_one_on_a_resource_is_not():
     class AtOneBase(EntityConversation[Order]):
         pass
 
-    (problem,) = FastApiGateway([shop]).find_problems()
+    (problem,) = RestGateway([shop]).find_problems()
     assert problem.startswith("shop.Derived answers 2 operations on paths derived")
 
 
 def test_the_inbox_and_the_conversations_list_are_resources_of_the_caller():
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
     from sincpro_framework.plugins.conversations import ConversationListing, NotificationInbox
     from tests.plugins.conversations.test_conversations_sql import (
         CommandReadMyNotifications,
@@ -306,7 +306,7 @@ def test_the_inbox_and_the_conversations_list_are_resources_of_the_caller():
     class MyConversations(ConversationListing):
         pass
 
-    assert _served(FastApiGateway([shop])) == [
+    assert _served(RestGateway([shop])) == [
         ("GET", "/shop/conversations", "QueryMyConversations"),
         ("GET", "/shop/inbox", "QueryMyInbox"),
         ("PUT", "/shop/inbox/read", "CommandReadMyNotifications"),
@@ -316,7 +316,7 @@ def test_the_inbox_and_the_conversations_list_are_resources_of_the_caller():
 def test_a_group_with_an_empty_prefix_serves_the_resource_at_its_base():
     """`/pedidos/pedidos/{id}` is the context's prefix over the resource's base: an empty prefix
     leaves the base alone."""
-    from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.entrypoints import RestGateway
 
     pedidos = UseFramework("pedidos", log_after_execution=False)
 
@@ -325,5 +325,5 @@ def test_a_group_with_an_empty_prefix_serves_the_resource_at_its_base():
     class Conversacion(EntityConversation[Order]):
         pass
 
-    api = FastApiGateway([pedidos]).group(pedidos, prefix="", version="v1")
+    api = RestGateway([pedidos]).group(pedidos, prefix="", version="v1")
     assert _served(api) == [("GET", "/v1/pedidos/{id}/mensajes", "QueryOrderTimeline")]

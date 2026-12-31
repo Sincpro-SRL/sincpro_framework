@@ -1,5 +1,5 @@
 """`security`: who the execution acts as, and the one door every wire goes through to hand auth
-what a caller presented — so REST, FastAPI, JSON-RPC, gRPC, MCP, a queue, an ASGI app of the
+what a caller presented — so REST, JSON-RPC, gRPC, MCP, a queue, an ASGI app of the
 project's and a call to another service all authenticate the same way.
 
     security.identity                                       # who acts, never None

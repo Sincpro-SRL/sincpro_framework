@@ -3,6 +3,11 @@ spawned, which builds its own subscriber because a bus does not cross a process.
 
     queue = BackgroundQueue(build_subscriber).start()
 
+The event crosses as it does over a broker: its JSON and its `Envelope` — the trace, the chain and
+the context of whoever published it —, so a listener there knows the tenant and the user it works for.
+When both processes share the context through one store (`bus.store_context_in(...)`, on Redis or a
+database), the listener reads the publisher's context itself, what is written on it later included.
+
 **Not durable.** What is in the queue when the process dies is gone. A fact that must survive a
 crash is stored by the repository in the transaction of the change — its event table says whether
 it went out.
@@ -18,14 +23,15 @@ from pydantic import ValidationError
 from sincpro_framework import exceptions
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.events.domain_event import NAME
+from sincpro_framework.event_driven.domain.envelope import Envelope
 from sincpro_framework.event_driven.domain.subscribes import Subscribes
-from sincpro_framework.infrastructure.child_process import StartMethod, ends_with_its_service
-from sincpro_framework.observability import process, trace_carrier, within_trace
+from sincpro_framework.infrastructure.child_process import ends_with_its_service
+from sincpro_framework.observability import process, within_trace
 from sincpro_framework.sincpro_logger import logger
 
 STOP: tuple[str, dict[str, str]] = ("", {})
 """What `stop()` puts in so the worker returns. The same two parts every event travels in — its
-JSON and the trace — so the consumer unpacks one shape and nothing else."""
+JSON and its headers — so the consumer unpacks one shape and nothing else."""
 
 
 def _consume(inbox: Any, build_subscriber: Callable[[], Subscribes]) -> None:
@@ -40,8 +46,8 @@ def _consume(inbox: Any, build_subscriber: Callable[[], Subscribes]) -> None:
     ends_with_its_service(finish)
     subscriber = build_subscriber()
     while True:
-        raw, carrier = inbox.get()
-        if (raw, carrier) == STOP:
+        raw, headers = inbox.get()
+        if (raw, headers) == STOP:
             return
         written = json.loads(raw)
         name = written.get(NAME, "")
@@ -58,9 +64,10 @@ def _consume(inbox: Any, build_subscriber: Callable[[], Subscribes]) -> None:
             )
             process.record_error(error, layer="events")
             continue
+        envelope = Envelope.of(headers)
         try:
-            with within_trace(carrier):
-                subscriber.handle(event)
+            with within_trace(envelope.carrier()):
+                subscriber.handle(event, envelope.carried_context(headers))
         except Exception as error:  # noqa: BLE001 - one event failing must not end the worker
             if not process.was_reported(error):
                 logger.exception(f"event {name} failed in the background worker")
@@ -79,13 +86,10 @@ class BackgroundQueue:
         queue.stop()
     """
 
-    def __init__(
-        self,
-        build_subscriber: Callable[[], Subscribes],
-        start_method: StartMethod = StartMethod.SPAWN,
-    ) -> None:
+    def __init__(self, build_subscriber: Callable[[], Subscribes]) -> None:
         """The worker starts a fresh interpreter, so what `build_subscriber()` builds — engines,
-        pools, sessions — is its own.
+        pools, sessions — is its own. It is never a fork of this process: the worker would inherit
+        its open connections, and a database forbids two processes on one.
 
             BackgroundQueue(build_subscriber)      ->  an empty inbox, no worker
             BackgroundQueue(Subscriber(planning))
@@ -102,8 +106,8 @@ class BackgroundQueue:
                 "there"
             )
         self.build_subscriber = build_subscriber
-        self._context: Any = multiprocessing.get_context(StartMethod(start_method))
-        self.inbox: Any = self._context.Queue()
+        self._multiprocessing: Any = multiprocessing.get_context("spawn")
+        self.inbox: Any = self._multiprocessing.Queue()
         self.process: Any = None
 
     def start(self) -> "BackgroundQueue":
@@ -122,15 +126,16 @@ class BackgroundQueue:
             raise exceptions.ProgrammingError(
                 "this BackgroundQueue was already started: call stop() before starting it again"
             )
-        self.process = self._context.Process(
+        self.process = self._multiprocessing.Process(
             target=_consume, args=(self.inbox, self.build_subscriber), daemon=True
         )
         self.process.start()
         return self
 
     def put(self, event: DomainEvent) -> None:
-        """The event as its own JSON (`DomainEvent.as_json`, its `name` included), and the trace
-        it was published under, over to the worker.
+        """The event as its own JSON (`DomainEvent.as_json`, its `name` included), and the headers
+        of its `Envelope` — the trace, the chain and the context it was published in —, over to the
+        worker.
 
         **Refused when nobody is on the other end** — never started, or its worker died. The
         inbox accepts whatever it is handed whether or not a worker reads it, so a fact that was
@@ -138,7 +143,8 @@ class BackgroundQueue:
         it where it was published.
 
             queue.put(InvoicePaid(…))    ->  None — ('{"name": "billing.InvoicePaid", …}',
-                                             {"traceparent": "00-…"}) in the inbox
+                                             {"sincpro-context": '{"tenant_id": "acme"}', …})
+                                             in the inbox
             # never started  ->  raises ProgrammingError("… never started: call start() …")
             # worker died    ->  raises ProgrammingError("… (exit code 1): …")
 
@@ -156,7 +162,7 @@ class BackgroundQueue:
                 f"running (exit code {self.process.exitcode}): it would wait in the inbox for "
                 "nobody — see the worker's log, then stop() and start() it again"
             )
-        self.inbox.put((event.as_json(), trace_carrier()))
+        self.inbox.put((event.as_json(), Envelope.headers_for(event)))
 
     async def aput(self, event: DomainEvent) -> None:
         """`put` — handing over to the inbox does not wait for the worker."""
