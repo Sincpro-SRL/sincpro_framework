@@ -5,7 +5,7 @@ from types import ModuleType
 
 import pytest
 
-from sincpro_framework.ddd.criteria import All, Condition, Operator
+from sincpro_framework.ddd.criteria import All, Condition, Operator, Through
 from sincpro_framework.ddd.criteria.domain.written import WrittenModule
 from sincpro_framework.ddd.criteria.services import written
 from sincpro_framework.ddd.criteria.services.formulas import formula_of
@@ -16,11 +16,15 @@ from sincpro_framework.exceptions import ProgrammingError
 SOURCE = '''\
 """What a shop sells: «café» first."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from sincpro_framework.ddd import Entity, Presentation, When, compute
+from sincpro_framework.ddd import Entity, Presentation, When
+from sincpro_framework.ddd import compute as computed_by
 
+# A page of this file ends here, and it is not a line: \f
 LIMIT = 100
 
 
@@ -34,7 +38,7 @@ class Line(Entity):
     price: Decimal = Decimal("0")
     amount: Decimal = Decimal("0")
 
-    @compute(lambda line: line.amount, depends=lambda line: [line.qty, line.price])
+    @computed_by(lambda line: line.amount, depends=lambda line: [line.qty, line.price])
     def amount_of(self) -> Decimal:
         """What it adds to the sale."""
         return self.qty * self.price
@@ -45,6 +49,7 @@ class Sale(Entity):
     total: int = 0
     paid: int = 0
     note: str = ""
+    lines: list[Line] = field(default_factory=list)
 
     presentation = Presentation["Sale"](
         readonly_when=lambda sale: [
@@ -59,6 +64,9 @@ class Sale(Entity):
 
 BIG = lambda sale: sale.total > LIMIT and sale.note != "ñandú"
 PAIR = (lambda sale: sale.total > 1), (lambda sale: sale.total > 2)
+MANY = lambda sale: (
+    any(line.qty > 10 for line in sale.lines)
+)
 OVER_SEVEN = over(7)
 NAMED = lambda sale: sale.note == "é"; ALSO = lambda sale: sale.paid == 0
 '''
@@ -103,6 +111,7 @@ def test_an_entity_with_a_condition_says_when_each_field_is_read_only(packed):
         ),
         ("OVER_SEVEN", more("total", 7)),
         ("NAMED", Condition(field="note", value="é")),
+        ("MANY", Through(through="lines", selection=more("qty", 10))),
         ("ALSO", Condition(field="paid", value=0)),
     ],
 )

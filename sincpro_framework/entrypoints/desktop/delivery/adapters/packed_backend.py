@@ -12,10 +12,11 @@ import re
 import shutil
 import sys
 from collections.abc import Collection, Iterable, Iterator
+from importlib.util import decode_source
 from pathlib import Path
 
 import sincpro_framework
-from sincpro_framework.ddd.criteria.domain.written import WRITTEN_MODULES
+from sincpro_framework.ddd.criteria.domain.written import WRITTEN_MODULES, WrittenModule
 from sincpro_framework.entrypoints.desktop.core.entrypoint.packed import WRITTEN_FUNCTIONS
 from sincpro_framework.entrypoints.desktop.delivery.domain import exceptions
 from sincpro_framework.entrypoints.desktop.delivery.domain.inspection import Inspection
@@ -106,9 +107,8 @@ def _repeated(option: str, values: Iterable[str]) -> Iterator[str]:
         yield from (option, value)
 
 
-def _files(project: Project, inspection: Inspection, *made: Path) -> Iterator[str]:
-    """Every file that travels beside the modules, as `where it is:where it goes`. The ones `made`
-    here go beside the start, which reads them."""
+def _files(project: Project, inspection: Inspection, facts: Path) -> Iterator[str]:
+    """Every file that travels beside the modules, as `where it is:where it goes`."""
     framework = Path(sincpro_framework.__file__).parent
     backend = project.path(project.manifest.backend_folder)
     for folder in FRAMEWORK_FILES:
@@ -119,8 +119,7 @@ def _files(project: Project, inspection: Inspection, *made: Path) -> Iterator[st
         file = project.path(written)
         place = file.relative_to(backend)
         yield f"{file}:{place if file.is_dir() else place.parent}"
-    for file in made:
-        yield f"{file}:."
+    yield f"{facts}:."
     if project.manifest.settings is not None:
         yield f"{project.path(project.manifest.settings)}:."
 
@@ -132,11 +131,42 @@ def packed_modules(program: Path) -> list[str]:
     return list(CArchiveReader(str(program)).open_embedded_archive("PYZ.pyz").toc)
 
 
+def _source_of(module: str, roots: Iterable[Path]) -> bytes | None:
+    """The source of a module, in the first folder that has it; `None` for one that has none, as those
+    written in C."""
+    for root in roots:
+        place = root.joinpath(*module.split("."))
+        for file in (place.with_name(f"{place.name}.py"), place / "__init__.py"):
+            if file.is_file():
+                return file.read_bytes()
+    return None
+
+
+def written_functions(packed: Iterable[str], backend: Path) -> dict[str, WrittenModule]:
+    """The conditions and the formulas of what was `packed`, by the name of each module: of every one of
+    the project, in `backend`, and of the others, the ones that name the framework.
+
+    readonly_when=lambda sale: When(sale.paid > 0, sale.lines)  ->  {"shop.sales": its text and its place}
+    """
+    installed = [Path(root) for root in sys.path if root]
+    found: dict[str, WrittenModule] = {}
+    for module in packed:
+        if module.partition(".")[0] in sys.stdlib_module_names:
+            continue
+        source = _source_of(module, [backend, *installed])
+        is_theirs = _is_of_the_project(module, backend)
+        if source is None or not (is_theirs or b"sincpro_framework" in source):
+            continue
+        written = WrittenModule.of(decode_source(source))
+        if written != WrittenModule():
+            found[module] = written
+    return found
+
+
 def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     """Pack the backend in `program/backend`; answers its executable.
 
-    1. What it is, beside it: its facts, the text of its conditions and formulas, and the template
-       of `desktop.yml`.
+    1. What it is, beside it: its facts, and the template of `desktop.yml`.
     2. What the inspection saw, in a hook of PyInstaller: they are hundreds of modules, and a
        command of Windows has a limit of 32,767 characters.
     3. PyInstaller, with nothing that builds or tests, nor what is installed and the project does not
@@ -144,23 +174,18 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
        out.
     4. What this machine had compiled, left out: it says the folders of who built it.
     5. The names of what was packed, read back: one that tests is refused.
+    6. The text of the conditions and the formulas of what was packed, beside the facts: the start
+       reads them, for a pack has only what they were compiled to.
     Final: the folder of before is replaced whole.
     """
     modules = project.path(project.manifest.backend_folder)
     work = project.work / "backend"
     work.mkdir(parents=True, exist_ok=True)
-    start, facts, written = (
-        work / name for name in ("start.py", "application.json", WRITTEN_FUNCTIONS)
-    )
+    start, facts = work / "start.py", work / "application.json"
     start.write_text(START, encoding="utf-8")
     facts.write_text(project.facts.model_dump_json(indent=2), encoding="utf-8")
 
     seen = [module for module in inspection.modules if not is_left_out(module, modules)]
-    written.write_bytes(
-        WRITTEN_MODULES.dump_json(
-            {name: one for name, one in inspection.written.items() if name in seen}
-        )
-    )
     hooks = work / "hooks"
     hooks.mkdir(exist_ok=True)
     (hooks / f"hook-{START_IMPORTS}.py").write_text(f"hiddenimports = {seen}\n", "utf-8")
@@ -182,7 +207,7 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
         *_repeated("--collect-submodules", by_name),
         *_repeated("--collect-all", collected),
         *_repeated("--exclude-module", [*LEFT_OUT, *others]),
-        *_repeated("--add-data", _files(project, inspection, facts, written)),
+        *_repeated("--add-data", _files(project, inspection, facts)),
     ]
     command = [sys.executable, "-m", "PyInstaller", *options, str(start)]
     run_tool(command, project.folder, project.work / "logs" / "backend.log")
@@ -210,4 +235,6 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
             f"the program would carry what tests it: {', '.join(sorted(tests)[:10])}. Something of "
             f"{project.manifest.backend_folder} imports it"
         )
+    carried = WRITTEN_MODULES.dump_json(written_functions(packed, modules))
+    (backend / "_internal" / WRITTEN_FUNCTIONS).write_bytes(carried)
     return executable

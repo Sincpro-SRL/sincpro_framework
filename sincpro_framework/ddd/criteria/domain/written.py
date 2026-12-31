@@ -11,6 +11,7 @@ one had, and of nothing else: what a customer installs does not hold the code of
 
 import ast
 from collections.abc import Iterator
+from io import StringIO
 
 from pydantic import TypeAdapter
 
@@ -25,16 +26,28 @@ class WrittenFunction(ImmutableDataTransferObject):
     text: str
 
 
-def _computes(node: ast.AST) -> bool:
-    """Whether a function is marked with `@compute`: its return may be a formula."""
-    if not isinstance(node, ast.FunctionDef):
-        return False
-    marks = [one.func if isinstance(one, ast.Call) else one for one in node.decorator_list]
-    return any(
-        (isinstance(mark, ast.Name) and mark.id == "compute")
-        or (isinstance(mark, ast.Attribute) and mark.attr == "compute")
-        for mark in marks
-    )
+def _computations(tree: ast.Module) -> Iterator[ast.FunctionDef]:
+    """Each function marked with `@compute`, by the name the module gave it: its return may be a
+    formula."""
+    names = {
+        one.asname or one.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for one in node.names
+        if one.name == "compute"
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        marks = [
+            one.func if isinstance(one, ast.Call) else one for one in node.decorator_list
+        ]
+        if any(
+            (isinstance(mark, ast.Name) and mark.id in names)
+            or (isinstance(mark, ast.Attribute) and mark.attr == "compute")
+            for mark in marks
+        ):
+            yield node
 
 
 def _outermost_lambdas(node: ast.AST) -> Iterator[ast.Lambda]:
@@ -61,7 +74,8 @@ class WrittenModule(ImmutableDataTransferObject):
         def due_of(self) -> Decimal: return self.total - self.paid      a computation, whole
         """
         tree = ast.parse(source)
-        lines = source.splitlines(keepends=True)
+        # The lines Python counts: a form feed ends none, as `str.splitlines` says it does.
+        lines = StringIO(source, newline=None).readlines()
         lambdas = [
             WrittenFunction(
                 line=one.lineno,
@@ -71,16 +85,10 @@ class WrittenModule(ImmutableDataTransferObject):
             for one in _outermost_lambdas(tree)
         ]
         computations = []
-        for one in ast.walk(tree):
-            if isinstance(one, ast.FunctionDef) and _computes(one):
-                first = one.decorator_list[0].lineno
-                computations.append(
-                    WrittenFunction(
-                        line=first,
-                        column=0,
-                        text="".join(lines[first - 1 : one.end_lineno]),
-                    )
-                )
+        for one in _computations(tree):
+            first = one.decorator_list[0].lineno
+            text = "".join(lines[first - 1 : one.end_lineno])
+            computations.append(WrittenFunction(line=first, column=0, text=text))
         return cls(lambdas=tuple(lambdas), computations=tuple(computations))
 
     def lambdas_on(self, line: int) -> list[ast.Lambda]:

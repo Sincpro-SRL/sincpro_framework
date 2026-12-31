@@ -32,6 +32,7 @@ import ast
 import inspect
 import linecache
 from collections.abc import Callable, Mapping
+from types import CodeType
 from typing import Any
 
 from sincpro_framework.ddd import exceptions
@@ -64,6 +65,23 @@ TURNED: Mapping[Operator, Operator] = {
     Operator.LTE: Operator.GTE,
 }
 """What an operator becomes when its sides are swapped: `100 < s.total` is `s.total > 100`."""
+
+
+def _says_the_same(one: CodeType, other: CodeType) -> bool:
+    """Whether two functions were written the same: their instructions, their names and their constants,
+    and so in the ones they hold — `any(line.qty > 10 for line in s.lines)`. Never how they were
+    compiled: a module's `from __future__` marks its code, and not the one compiled here."""
+    if (one.co_code, one.co_names) != (other.co_code, other.co_names):
+        return False
+    pairs = zip(one.co_consts, other.co_consts, strict=False)
+    return len(one.co_consts) == len(other.co_consts) and all(
+        (
+            _says_the_same(mine, theirs)
+            if isinstance(mine, CodeType) and isinstance(theirs, CodeType)
+            else (type(mine), mine) == (type(theirs), theirs)
+        )
+        for mine, theirs in pairs
+    )
 
 
 def _written_on_its_line(function: Callable[..., Any]) -> list[ast.Lambda] | None:
@@ -107,11 +125,7 @@ def lambda_of(function: Callable[..., Any]) -> tuple[ast.Lambda, str]:
     for node in written:
         built = compile(ast.Expression(body=node), code.co_filename, "eval")
         own = next(one for one in built.co_consts if inspect.iscode(one))
-        if (own.co_code, own.co_names, own.co_consts) == (
-            code.co_code,
-            code.co_names,
-            code.co_consts,
-        ):
+        if _says_the_same(own, code):
             return node, where
     starts = [
         column

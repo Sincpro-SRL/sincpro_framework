@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-from sincpro_framework.ddd.criteria.domain.written import WrittenModule
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
@@ -24,6 +23,3 @@ class Inspection(ImmutableDataTransferObject):
     them."""
     modules: tuple[str, ...] = ()
     """Everything it imported, by its name in the code or by one that was made up."""
-    written: dict[str, WrittenModule] = {}
-    """The conditions and the formulas of each module, which are read from their text: a pack has
-    only what they were compiled to."""
