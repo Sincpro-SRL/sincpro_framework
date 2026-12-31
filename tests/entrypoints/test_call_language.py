@@ -126,3 +126,11 @@ def test_a_refusal_with_no_preference_is_told_in_the_default_language():
     told = _client(desk()).post("/desk/closings", json={"month": "2026-10"}).json()
 
     assert told["guidance"] == GUIDANCE_OF[FailureKind.DOMAIN]["default"]
+
+
+def test_a_route_that_does_not_exist_is_told_in_the_language_the_caller_prefers():
+    """A failure no use case raised: its title and its guidance are the kind's, in one language."""
+    told = _client(desk()).get("/desk/nowhere", headers={"Accept-Language": "es"}).json()
+
+    assert told["title"] == TITLE_OF[FailureKind.NOT_FOUND]["es"]
+    assert told["guidance"] == GUIDANCE_OF[FailureKind.NOT_FOUND]["es"]

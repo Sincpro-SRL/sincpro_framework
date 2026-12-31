@@ -7,13 +7,12 @@ again (`retryable`), and what to do next (`next_step`, `guidance`, `retry_after`
 codes are published once, in the OpenRPC document's `components.errors`.
 """
 
-from collections.abc import Mapping
 from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
-from sincpro_framework.common.failures import NextStep
 from sincpro_framework.entrypoints.adapters.rpc import exceptions
+from sincpro_framework.entrypoints.infrastructure.problem_schema import problem_schema
 from sincpro_framework.entrypoints.infrastructure.validation_errors import (
     json_safe_validation_errors,
 )
@@ -201,23 +200,15 @@ def method_error_refs() -> list[dict[str, str]]:
     return [{"$ref": f"#/components/errors/{one.name}"} for one in METHOD_ERRORS]
 
 
-ERROR_DATA_SCHEMA: Mapping[str, Any] = {
-    "type": "object",
-    "description": "What every error's `data` carries, whatever else it adds "
-    "(`retry_after`, `message`, `errors`, `method`, `requirement`, `step_up`, `limit`).",
-    "required": ["kind", "reason", "retryable", "next_step", "guidance"],
-    "properties": {
-        "kind": {
-            "type": "string",
-            "enum": sorted(
-                {kind for one in (*PROTOCOL_ERRORS, *METHOD_ERRORS) for kind in one.kinds}
-            ),
-        },
-        "reason": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$"},
-        "retryable": {"type": "boolean"},
-        "next_step": {"type": "string", "enum": [one.value for one in NextStep]},
-        "guidance": {"type": "string"},
-        "retry_after": {"type": "number", "description": "Seconds to wait first."},
-        "trace_id": {"type": "string", "description": "The trace the failure belongs to."},
-    },
-}
+def error_data_schema() -> dict[str, Any]:
+    """What every error's `data` carries, for the document: the members it takes from the problem
+    every wire tells, as that problem describes them, whatever else it adds."""
+    told = problem_schema()["properties"]
+    always = ("kind", "reason", "retryable", "next_step", "guidance")
+    return {
+        "type": "object",
+        "description": "What every error's `data` carries, whatever else it adds "
+        "(`message`, `errors`, `method`, `requirement`, `step_up`, `limit`).",
+        "required": list(always),
+        "properties": {name: told[name] for name in (*always, "retry_after", "trace_id")},
+    }

@@ -917,8 +917,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `IDEMPOTENCY_KEY` | The bus context's key for a request key a transport received (REST's `Idempotency-Key`). |
 | `IdempotencyKeyMissing` | A use case that runs once, whose Command says nothing of what identifies it, called without an `Idempotency-Key` header — answered 400: the retry could not be told from a new request. |
 | `PROBLEM_JSON` | The media type of a problem (RFC 9457). |
-| `Problem` | RFC 9457 problem details, with the extensions every wire carries. |
-| `ProblemError` | One field the request got wrong — `pointer` addresses it in the DTO (`#/total`). |
 | `ProblemMiddleware` | Answers, as a problem, what no exception handler did — a failure a bus raised, whatever its class — without letting it reach Starlette's server-error middleware, which logs it a second time and answers plain text. |
 | `RequestContext` | What of a request reaches the bus besides the DTO and the credentials. |
 | `acting_credentials` | Who the request says is calling — read, never checked: the bus's `AccessControl` authenticates them, in the thread that runs the use case. |

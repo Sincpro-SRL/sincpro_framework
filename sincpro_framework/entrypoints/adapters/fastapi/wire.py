@@ -47,7 +47,6 @@ from sincpro_framework.entrypoints.adapters.fastapi.contracts import (
     CONTRACTS,
     DEFINITIONS,
     CarriedContracts,
-    inlined,
 )
 from sincpro_framework.entrypoints.adapters.fastapi.problems import (
     BODY_EXTENSION,
@@ -78,7 +77,7 @@ from sincpro_framework.entrypoints.domain.surface import (
 )
 from sincpro_framework.entrypoints.infrastructure.probes import health_route, ready_route
 from sincpro_framework.introspection.entity_tags import role_of
-from sincpro_framework.introspection.schemas import schema_of
+from sincpro_framework.introspection.schemas import inlined, schema_of
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.plugins.auth import AccessControl
 from sincpro_framework.sincpro_abstractions import DryRunnable, Preview

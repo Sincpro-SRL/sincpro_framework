@@ -15,13 +15,13 @@ from sincpro_framework.context import EntrypointKind, use_context
 from sincpro_framework.ddd.metamodel.services.contract import classes_in
 from sincpro_framework.entrypoints.adapters.rpc import exceptions
 from sincpro_framework.entrypoints.adapters.rpc.errors import (
-    ERROR_DATA_SCHEMA,
     INVALID_PARAMS,
     PROTOCOL_ERRORS,
     Answer,
     answer_for,
     error_components,
     error_data,
+    error_data_schema,
     method_error_refs,
     protocol_error,
 )
@@ -440,7 +440,7 @@ def openrpc_document(
         "methods": [discover_method_object(), *methods],
         "components": {
             "errors": error_components(),
-            "schemas": {**(schemas or {}), "ErrorData": dict(ERROR_DATA_SCHEMA)},
+            "schemas": {**(schemas or {}), "ErrorData": error_data_schema()},
         },
         "x-sincpro-context": CONTEXT_EXTENSION,
         "x-sincpro-limits": {"maxBatchSize": max_batch_size, "maxBodyBytes": max_body_bytes},

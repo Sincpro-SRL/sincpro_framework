@@ -27,7 +27,6 @@ from typing import Any
 import starlette.exceptions
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -38,6 +37,7 @@ from sincpro_framework.entrypoints.adapters.fastapi.contracts import (
     contracted_document,
     referenced_document,
 )
+from sincpro_framework.entrypoints.infrastructure.problem_schema import problem_schema
 from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import trace_id_of
 from sincpro_framework.plugins.auth import Unauthenticated, security
@@ -66,35 +66,11 @@ KIND_OF_STATUS: Mapping[int, exceptions.FailureKind] = {
 }
 """The kind of an `HTTPException` a route or Starlette raised — by its status."""
 
-
-class ProblemError(BaseModel):
-    """One field the request got wrong — `pointer` addresses it in the DTO (`#/total`)."""
-
-    pointer: str
-    detail: str
-
-
-class Problem(BaseModel, extra="allow", title="Problem"):
-    """RFC 9457 problem details, with the extensions every wire carries."""
-
-    type: str
-    title: str
-    status: int
-    detail: str | None = None
-    instance: str | None = None
-    kind: str
-    """The failure kind — the same word on every wire."""
-    reason: str
-    """UPPER_SNAKE, stable: what a client switches on."""
-    next_step: str
-    """What the caller does next — the same word on every wire (`NextStep`)."""
-    guidance: str
-    """What to do next, in words — for a person or an agent reading it."""
-    retryable: bool
-    retry_after: float | None = None
-    """Seconds to wait before sending it again — as the `Retry-After` header says."""
-    trace_id: str | None = None
-    errors: list[ProblemError] = []
+MEMBERS_OF_THE_RFC: Mapping[str, dict[str, Any]] = {
+    "type": {"type": "string", "description": "What kind of problem it is, as a URN."},
+    "instance": {"type": "string", "description": "The path that was called."},
+}
+"""What RFC 9457 adds to the problem every wire tells."""
 
 
 def _trace_id(request: Request) -> str | None:
@@ -154,7 +130,8 @@ def _answered(request: Request, error: Exception) -> JSONResponse:
 
     1. What could not be read — FastAPI's JSON error, a query string that is not JSON, a
        missing `Idempotency-Key` — is a 400; what does not validate a 422, each field pointed.
-    2. An `HTTPException` is answered with its own status and headers (a 405 still carries `Allow`).
+    2. An `HTTPException` is answered with its own status and headers (a 405 still carries `Allow`),
+       and titled by its kind when its status has one, by the phrase of HTTP when it has none.
     3. Anything else is classified once (`refined_failure_kind`): its status, `Retry-After`
        when retrying helps, `WWW-Authenticate` on a 401.
     4. Final: a 500 says nothing; logged here unless a bus already reported it.
@@ -203,7 +180,8 @@ def _answered(request: Request, error: Exception) -> JSONResponse:
             phrase.upper().replace(" ", "_").replace("-", "_") or kind.value.upper(),
             None if detail == phrase else detail,
         )
-        told = told.model_copy(update={"status": status, "title": phrase or told.title})
+        named = told.title if status in KIND_OF_STATUS else phrase or told.title
+        told = told.model_copy(update={"status": status, "title": named})
         headers = dict(error.headers or {})
         if status == 401 and "www-authenticate" not in {one.lower() for one in headers}:
             headers["WWW-Authenticate"] = ", ".join(_challenges(request))
@@ -311,7 +289,7 @@ def problem_document(document: dict[str, Any]) -> dict[str, Any]:
         ->  the same, its 422 as {"application/problem+json": {"schema":
             {"$ref": "#/components/schemas/Problem"}}}, `Problem` in components/schemas
 
-    1. `Problem` and the models it nests into `components/schemas`.
+    1. `Problem` into `components/schemas`: what every wire tells and what the RFC adds.
     2. Per operation:
        2.1 its `x-sincpro-security-schemes` popped and gathered;
        2.2 its `x-sincpro-request-body` put in place of FastAPI's body schema;
@@ -322,10 +300,10 @@ def problem_document(document: dict[str, Any]) -> dict[str, Any]:
     """
     components = document.setdefault("components", {})
     schemas = components.setdefault("schemas", {})
-    shaped = Problem.model_json_schema(ref_template="#/components/schemas/{model}")
-    for name, definition in shaped.pop("$defs", {}).items():
-        schemas.setdefault(name, definition)
-    schemas.setdefault("Problem", shaped)
+    described = problem_schema()
+    described["properties"] = {**MEMBERS_OF_THE_RFC, **described["properties"]}
+    described["required"] = ["type", *described["required"]]
+    schemas.setdefault("Problem", described)
     schemes: dict[str, Any] = {}
     for item in document.get("paths", {}).values():
         for operation in item.values():

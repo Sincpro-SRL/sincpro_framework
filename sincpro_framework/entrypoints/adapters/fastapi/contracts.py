@@ -15,7 +15,7 @@ FastAPI wire publishes each model as the REST, JSON-RPC and MCP wires do: JSON S
         ->  `components/schemas/Criteria` once, every parameter a `$ref` to it
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from itertools import count
 from typing import Any
 
@@ -67,22 +67,6 @@ def _suffixes() -> Iterator[str]:
     yield PARAMETER
     for number in count(2):
         yield f"{PARAMETER}-{number}"
-
-
-def inlined(schema: Any, defs: Mapping[str, Any], seen: frozenset[str] = frozenset()) -> Any:
-    """`schema` with each `#/$defs/X` replaced by X itself — what a plain parameter holds, its
-    enum written in place. A model that contains itself stays an open object."""
-    if isinstance(schema, dict):
-        reference = schema.get("$ref")
-        if isinstance(reference, str) and reference.startswith("#/$defs/"):
-            name = reference.rsplit("/", 1)[-1]
-            if name in seen or name not in defs:
-                return {"type": "object", "title": name}
-            return inlined(defs[name], defs, seen | {name})
-        return {key: inlined(value, defs, seen) for key, value in schema.items()}
-    if isinstance(schema, list):
-        return [inlined(one, defs, seen) for one in schema]
-    return schema
 
 
 class CarriedContracts:
