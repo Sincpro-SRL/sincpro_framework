@@ -28,9 +28,9 @@ copy-on-write, so threads never tear them.
     services/        executions opened and handed on, nodes opened and saved, what travels, the
                      providers prepared, Drafts, Sessions
     entrypoint/      Context, use_context() and carrying(), requires_context, the threads and
-                     pools, what a bus holds (billing.context, billing.store()), where the context is
-                     saved (store_context_in), and the facades the rest of the framework calls:
-                     context_executions, context_scopes, context_propagation
+                     pools, what a bus holds (billing.context, billing.store()), where the
+                     context is saved (store_context_in), and the facades the rest of the
+                     framework calls: context_executions, context_scopes, context_propagation
 
 Where the context is saved is the context's to say, on any `KeyValueStore` of
 `sincpro_framework.data_layer.store` — the store itself knows nothing of the context. The context

@@ -1,5 +1,5 @@
-"""`meta_migration.json`: a bounded context's steps, per store, as the code knows them — written by
-`revision` and `hash`, never by hand.
+"""`meta_migration.json`: a bounded context's steps, per store, as the code knows them — written
+by `revision` and `hash`, never by hand.
 
     {"format": 1, "context": "chat",
      "stores": {"main": {"engine": "alembic", "steps": [{"id": …, "parent": …, "message": …,
@@ -7,11 +7,11 @@
      "sum": "v1:…"}
 
 Context: a checksum per step catches a body edited after it was hashed; `sum` covers every step
-of the bounded context, so two branches that each add a step change the same line and meet as a git
-conflict instead of as two heads in production. The algorithm is named in the value — a change
-of algorithm is a new prefix, never a silent mismatch — and every algorithm this framework ever
-wrote still verifies, so a manifest hashed by an older release goes on working until `hash`
-rewrites it:
+of the bounded context, so two branches that each add a step change the same line and meet as a
+git conflict instead of as two heads in production. The algorithm is named in the value — a
+change of algorithm is a new prefix, never a silent mismatch — and every algorithm this
+framework ever wrote still verifies, so a manifest hashed by an older release goes on working
+until `hash` rewrites it:
 
 - `v1`: the body's bytes, line endings normalised.
 - `v2`: what a Python body does, not how it is laid out — `make format` rewrites generated

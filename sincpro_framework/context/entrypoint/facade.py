@@ -16,9 +16,9 @@
     context.store_in_use(section=StoreSection.DRAFTS)        the store drafts are saved on
 
 **Two ways to write, on purpose.** As a mapping — `context[key] = value`, `update`, `del` — a write
-lands on the scope of the call: the `billing.context(...)` block, or the call itself; every execution of
-that call sees it, the way `self.context` always behaved. `set` writes the node in play only — a
-Feature's own value, reaching what it runs and never its siblings or its caller.
+lands on the scope of the call: the `billing.context(...)` block, or the call itself; every
+execution of that call sees it, the way `self.context` always behaved. `set` writes the node in
+play only — a Feature's own value, reaching what it runs and never its siblings or its caller.
 
 `self.context` in a handler and `billing.current_context()` are this same object.
 """
@@ -128,7 +128,8 @@ class Context(dict[Any, Any]):
                     break
                 ...
 
-        Always `False` for a call run where no event loop awaits it (`billing(dto)` from sync code).
+        Always `False` for a call run where no event loop awaits it (`billing(dto)` from sync
+        code).
         """
         flag = call_cancelled.get()
         return flag is not None and flag.is_set()

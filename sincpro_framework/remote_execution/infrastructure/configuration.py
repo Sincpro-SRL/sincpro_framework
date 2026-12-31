@@ -3,11 +3,12 @@ with the environment's `SINCPRO_CONTEXT_MAP` winning for each one.
 
     configured_host("billing")    →  HostedAt(Scheme.GRPC, "billing-service:50051", 5.0)   or None
 
-Context: a bounded context runs here unless this process's configuration says otherwise. Each deployment
-names only what *it* reaches elsewhere — the service hosting `billing` does not name it, so its
-server, its workers and its crons all run it. The environment is read whether or not the project's
-own conf file declares `$ENV:SINCPRO_CONTEXT_MAP`: a deployment that sets it is never ignored. An
-address no wire reaches is refused naming where it is written, `context_map.0.at` or the variable.
+Context: a bounded context runs here unless this process's configuration says otherwise. Each
+deployment names only what *it* reaches elsewhere — the service hosting `billing` does not name
+it, so its server, its workers and its crons all run it. The environment is read whether or not
+the project's own conf file declares `$ENV:SINCPRO_CONTEXT_MAP`: a deployment that sets it is
+never ignored. An address no wire reaches is refused naming where it is written,
+`context_map.0.at` or the variable.
 """
 
 import os

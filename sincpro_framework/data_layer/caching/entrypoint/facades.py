@@ -106,9 +106,9 @@ DEFAULT_QUERIES = QueryCachePolicy(
     stale_for=timedelta(seconds=10),
     wait_for_others=WAIT_FOR_OTHERS,
 )
-"""What `billing.cache.queries(Query)` caches an answer by: the same minute as `@cache` — invalidated
-sooner, when an aggregate it read is written — and one answer per tenant, the owner every
-`QueryCachePolicy` defaults to."""
+"""What `billing.cache.queries(Query)` caches an answer by: the same minute as `@cache` —
+invalidated sooner, when an aggregate it read is written — and one answer per tenant, the owner
+every `QueryCachePolicy` defaults to."""
 
 DEFAULT_EXPIRES_AFTER = timedelta(hours=24)
 """How long `@idempotency` replays an answer — a day, what clients that retry by key hold
@@ -419,8 +419,8 @@ class CacheFacade:
         self, name: str, store_of: Callable[[], ContextStore], bounded_context: Any = None
     ) -> None:
         """`name` separates its keys from every other facade's on one store; `store_of`
-        answers the context store it caches on, asked at every call; `bounded_context` is the bounded
-        context whose Queries it caches — none for the global one.
+        answers the context store it caches on, asked at every call; `bounded_context` is the
+        bounded context whose Queries it caches — none for the global one.
 
             CacheFacade("billing", billing.store, billing)   ->  `billing.cache`
             CacheFacade("global", partial(process_store, StoreSection.CACHE))   ->  `cache`
@@ -634,8 +634,8 @@ class IdempotencyFacade:
         self, name: str, store_of: Callable[[], ContextStore], bounded_context: Any = None
     ) -> None:
         """`name` separates its keys from every other facade's on one store; `store_of`
-        answers the context store its records are stored on, asked at every run; `bounded_context` is the
-        bounded context it belongs to — none for the service's.
+        answers the context store its records are stored on, asked at every run;
+        `bounded_context` is the bounded context it belongs to — none for the service's.
 
             IdempotencyFacade("billing", billing.store, billing)
                 ->  `billing.idempotency`: records under the "billing" namespace, on the

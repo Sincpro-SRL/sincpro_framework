@@ -1,6 +1,6 @@
-"""`BusContextMixin`: what a `BoundedContext` mixes in to hold the context — its published node, its
-schema, its providers, the store it shares, and `billing.context(...)` with the registrations that
-configure them."""
+"""`BusContextMixin`: what a `BoundedContext` mixes in to hold the context — its published node,
+its schema, its providers, the store it shares, and `billing.context(...)` with the
+registrations that configure them."""
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
@@ -128,7 +128,8 @@ class BusContextMixin:
         return {**values, **(typed if isinstance(typed, Mapping) else typed.__dict__)}
 
     def _bind_context_to_handlers(self, bus: "FrameworkBus") -> None:
-        """Each handler of `bounded_context` — the generation being built — reads its context from this one."""
+        """Each handler of `bounded_context` — the generation being built — reads its context
+        from this one."""
         for feature in bus.feature_bus.feature_registry.values():
             feature.bind_to_framework(self)
         for app_service in bus.app_service_bus.app_service_registry.values():
@@ -215,7 +216,8 @@ class BusContextMixin:
         **sections: Unpack[StoreSections],
     ) -> None:
         """Share this bounded context's context through `store` — and save there what it saves
-        beside it: drafts, pipeline runs, leases, `billing.cache`, `billing.idempotency` (`billing.store()`).
+        beside it: drafts, pipeline runs, leases, `billing.cache`, `billing.idempotency`
+        (`billing.store()`).
 
             billing.store_context_in(KeyValueContexts(RedisKeyValue(billing_redis)))
             billing.store_context_in(own_store, cache=MemcachedKeyValue(memcached))

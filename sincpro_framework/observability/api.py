@@ -86,7 +86,8 @@ class Observability:
     def __init__(
         self, bounded_context: str = "", package: str = "", version: str = ""
     ) -> None:
-        """Store who it reports for — `bounded_context`, its `package` and `version` — without resolving it.
+        """Store who it reports for — `bounded_context`, its `package` and `version` — without
+        resolving it.
 
             Observability("billing", "billing_sdk").bounded_context   ->  "billing"
             Observability("billing").status.otel.reason         ->  "not_built"

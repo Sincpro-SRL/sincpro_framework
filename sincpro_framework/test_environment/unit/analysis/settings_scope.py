@@ -1,11 +1,12 @@
-"""Read a package's source without running it, and report a bounded context reading another's settings.
+"""Read a package's source without running it, and report a bounded context reading another's
+settings.
 
 Context: with one settings singleton, `settings.cybersource.merchant_id` is one attribute away
 from any module — which is the point for the global use case, and a leak for a team that wants
 each context to see only its own section. This check is for that team; nothing enforces it. A
-module belongs to the bounded context whose section name first appears in its path (`apps/qr/...` is
-`qr`); a module outside every section — the `settings/` package, a root entrypoint — is not
-judged. A reading counts when it goes through a name the module imported.
+module belongs to the bounded context whose section name first appears in its path
+(`apps/qr/...` is `qr`); a module outside every section — the `settings/` package, a root
+entrypoint — is not judged. A reading counts when it goes through a name the module imported.
 """
 
 import ast
@@ -29,7 +30,8 @@ class SettingsScopeViolation:
     section: str
 
     def __repr__(self) -> str:
-        """One line a failing assert prints: the module and line, its bounded context, the section."""
+        """One line a failing assert prints: the module and line, its bounded context, the
+        section."""
         return (
             f"{self.module}:{self.line} — {self.bounded_context!r} reads the section "
             f"{self.section!r} of another bounded context"

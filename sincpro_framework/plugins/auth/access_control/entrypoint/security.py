@@ -85,8 +85,8 @@ class SecurityContext:
     def authenticated_as(
         self, bounded_context: "BoundedContext", credentials: Credentials | None
     ) -> Generator[Identity, None, None]:
-        """Act, inside the block, as whoever `credentials` say is calling `bounded_context` — by the
-        `AccessControl` guarding it. No credentials, or a bus nobody guards: the identity in
+        """Act, inside the block, as whoever `credentials` say is calling `bounded_context` — by
+        the `AccessControl` guarding it. No credentials, or a bus nobody guards: the identity in
         play stays — and with no credentials, what arrived as an outer layer (the
         `IdentityMiddleware` of the project's app) holds it. `Unauthenticated` when the
         credentials are a provider's and fail.
@@ -99,9 +99,9 @@ class SecurityContext:
 
         Context: the identity is yielded, so the transport can log or answer with it. The
         providers read what auth stores — revocations, refresh tokens, grants — on the store
-        `bounded_context` stores its context in, where its use cases wrote it: a sign-out inside a bounded
-        context with a store of its own is what its next request reads; a bus with none reads
-        the process's.
+        `bounded_context` stores its context in, where its use cases wrote it: a sign-out inside
+        a bounded context with a store of its own is what its next request reads; a bus with
+        none reads the process's.
         """
         access = AccessControl.of(bounded_context)
         if credentials is None or access is None:
@@ -147,8 +147,8 @@ class SecurityContext:
         return current_presented_token()
 
     def identity_headers(self, bounded_context: str) -> dict[str, str]:
-        """The headers a call to the service hosting `bounded_context` carries, so it knows who the
-        call acts for — what the identity's provider issues (`credentials_for`); empty when
+        """The headers a call to the service hosting `bounded_context` carries, so it knows who
+        the call acts for — what the identity's provider issues (`credentials_for`); empty when
         nothing is guarded, nobody is calling, or no provider issues any.
 
         Context: only what a provider issues travels — never the identity's claims, which may

@@ -141,9 +141,10 @@ class Interaction(ApplicationService, Generic[StateT]):
 
     @classmethod
     def _entries(cls, bounded_context: "BoundedContext | None" = None) -> InteractionEntries:
-        """The interactions of this class for the owner in play — on the store `bounded_context` saves its
-        interactions on and told on its notices, else the context in play's. Named by the
-        bounded context too, so `sales.Checkout` and `billing.Checkout` never share an entry.
+        """The interactions of this class for the owner in play — on the store `bounded_context`
+        saves its interactions on and told on its notices, else the context in play's. Named by
+        the bounded context too, so `sales.Checkout` and `billing.Checkout` never share an
+        entry.
         """
         if not cls.bounded_context:
             raise exceptions.ProgrammingError(
@@ -297,10 +298,11 @@ class Interaction(ApplicationService, Generic[StateT]):
 
             BuyTicket.signal(sales, PaymentConfirmed(id=purchase_id, reference=ref))
 
-        It runs on `bounded_context` as the owner that opened the interaction, over its latest state — no
-        version needed —, in the interaction's turn; a `call_id` makes a redelivered event run once.
-        An id never opened is `InteractionNotFound`; one open for several owners (a named id two
-        tenants share) runs as the owner the context in play names, and is refused without one.
+        It runs on `bounded_context` as the owner that opened the interaction, over its latest
+        state — no version needed —, in the interaction's turn; a `call_id` makes a redelivered
+        event run once. An id never opened is `InteractionNotFound`; one open for several owners
+        (a named id two tenants share) runs as the owner the context in play names, and is
+        refused without one.
         """
         owner = cls._entries(bounded_context).owner_of(dto.id or "")
         if owner is None:
@@ -321,10 +323,10 @@ class Interaction(ApplicationService, Generic[StateT]):
             BuyTicket.sweep(sales)                              a cron: every owner
             BuyTicket.sweep(sales, scope=Sweep.OWNER_IN_PLAY)   inside one owner's context
 
-        Each `release` runs on `bounded_context` as a client's would, inside its owner's context. A class
-        with no `release` drops the entry, and what was released before is dropped past its
-        deadline. `now` is the clock to judge by. Two sweeps at once may both call `release`:
-        what it gives back is a Feature's, and a Feature answers a repeat.
+        Each `release` runs on `bounded_context` as a client's would, inside its owner's
+        context. A class with no `release` drops the entry, and what was released before is
+        dropped past its deadline. `now` is the clock to judge by. Two sweeps at once may both
+        call `release`: what it gives back is a Feature's, and a Feature answers a repeat.
 
         Only what is due is read: each owner's index says when each of its interactions is due
         — a timer, a deadline —, and every owner is every owner that holds one now.

@@ -1,8 +1,8 @@
-"""The HTTP transport of hosted contexts — the standard library's client, no extra.
+"""The HTTP transport of hosted bounded contexts — the standard library's client, no extra.
 
     POST /sincpro/contexts/execute        body: the message (`sincpro_framework.remote_execution.domain.payload`) —
                                           the DTO's identity, its values, the request context
-    x-sp-bounded-context: billing         which context
+    x-sp-bounded-context: billing         which bounded context
     traceparent: 00-…                     the caller's trace
 
 Context: the answer is a message too, rebuilt by the bus that called. Both
@@ -102,10 +102,11 @@ class HttpTransport:
 
     def _answered(self, connection: http.client.HTTPConnection, where: str) -> Payload:
         """The answer, once the request was sent — a failure from here on may follow a run:
-        `BoundedContextTimeout` past the deadline, `BoundedContextOutcomeUnknown` when the connection is lost.
+        `BoundedContextTimeout` past the deadline, `BoundedContextOutcomeUnknown` when the
+        connection is lost.
 
         1. 200: the answer's message.
-        2. 404: the service there does not host the context.
+        2. 404: the service there does not host the bounded context.
         3. Final: the error the host raised, as itself.
         """
         try:
@@ -139,7 +140,7 @@ class HttpTransport:
         )
 
     def execute(self, bounded_context: str, dto: Any, request: Mapping[str, Any]) -> Payload:
-        """Run `dto` on the context hosted at the address, over one HTTP POST.
+        """Run `dto` on the bounded context hosted at the address, over one HTTP POST.
 
             transport.execute("billing", CommandPay(amount=10), {"correlation_id": "c1"})
             ->  Payload(type="billing.ResponsePay", data={"paid": True}, ...)

@@ -519,9 +519,9 @@ def metamodel_of(
     operations: Collection[str] | None = None,
     events: bool | Iterable[type[DomainEvent]] = False,
 ) -> dict[str, Any]:
-    """Every model `bounded_context` reaches, the operations a client calls, and the version of the whole —
-    of the `operations` named (their Commands' class names), when a wire publishes only what
-    it exposes.
+    """Every model `bounded_context` reaches, the operations a client calls, and the version of
+    the whole — of the `operations` named (their Commands' class names), when a wire publishes
+    only what it exposes.
 
         metamodel_of(billing)                                  the whole bounded context
         metamodel_of(billing, {"QueryGetInvoice"})             what that one operation reaches
@@ -627,8 +627,8 @@ def export_metamodel(
     path: str | Path,
     events: bool | Iterable[type[DomainEvent]] = False,
 ) -> str:
-    """Write the metamodel of `bounded_context` to `path` as JSON (`document_text`) — the same code writes the
-    same bytes, so a diff shows only what changed — and answer its version.
+    """Write the metamodel of `bounded_context` to `path` as JSON (`document_text`) — the same
+    code writes the same bytes, so a diff shows only what changed — and answer its version.
 
         export_metamodel(billing, "web/src/metamodel.json")                 ->  "9b1c…"
         export_metamodel(billing, "web/src/metamodel.json", events=True)    ->  with its events

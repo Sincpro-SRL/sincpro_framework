@@ -8,9 +8,10 @@
         ->  "courses.Session"
 
 Context: a class's name means one class inside its bounded context, and one document joins every
-one a service publishes, each under its alias. Which class a definition describes is read off the types it was
-written from (`classes_in`), never guessed from its text: one class may be described in two ways —
-by the contract of the entity that holds it, by a DTO that holds it too — and two classes in one.
+one a service publishes, each under its alias. Which class a definition describes is read off
+the types it was written from (`classes_in`), never guessed from its text: one class may be
+described in two ways — by the contract of the entity that holds it, by a DTO that holds it too
+— and two classes in one.
 """
 
 import json
@@ -53,8 +54,8 @@ class Components:
     ) -> dict[str, str]:
         """The name each of `definitions` has in the document, every one written there — the
         first description of a class stays —, pointing at the others where they are. One whose
-        class is not in `classes` is told apart by what it says, inside its bounded context: a list an
-        operation answers, two classes that one function makes."""
+        class is not in `classes` is told apart by what it says, inside its bounded context: a
+        list an operation answers, two classes that one function makes."""
         names = {
             name: self._name_of(
                 name,

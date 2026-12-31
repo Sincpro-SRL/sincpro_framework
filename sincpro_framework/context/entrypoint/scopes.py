@@ -95,8 +95,8 @@ class ContextScopes:
             ROOT.values, ROOT.parent = values, parent
 
     def collecting(self) -> AbstractContextManager[dict[str, Any]]:
-        """Remember, for the block, what every `billing.context(...)` scope closing inside it said —
-        the block an execution's signals are recorded in."""
+        """Remember, for the block, what every `billing.context(...)` scope closing inside it
+        said — the block an execution's signals are recorded in."""
         return CLOSED_SCOPES.collecting()
 
     def closed(self) -> dict[str, Any]:

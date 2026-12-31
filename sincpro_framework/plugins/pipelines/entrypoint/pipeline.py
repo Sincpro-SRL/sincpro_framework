@@ -77,9 +77,9 @@ class Pipeline(PipelineDeclaration, BringsInterceptors):
     that runs them.
 
     Write `class RunNightly(Pipeline, ApplicationService)` — the pipeline first, so its `execute`
-    is the one that runs — and register it with `@billing.app_service(CommandRunNightly)` as any other.
-    What it declares (`steps`, `by`, `always`, `resume`, `owned_by`, `records`, `retry`, `lease`)
-    is `PipelineDeclaration`'s.
+    is the one that runs — and register it with `@billing.app_service(CommandRunNightly)` as any
+    other. What it declares (`steps`, `by`, `always`, `resume`, `owned_by`, `records`, `retry`,
+    `lease`) is `PipelineDeclaration`'s.
     """
 
     if TYPE_CHECKING:

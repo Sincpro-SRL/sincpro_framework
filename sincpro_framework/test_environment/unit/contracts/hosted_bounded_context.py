@@ -1,5 +1,6 @@
-"""`HostedBoundedContextContract`: a bounded context answers the same in this process and hosted by another
-service — the proof a project runs before it moves a context out, as a test class to inherit.
+"""`HostedBoundedContextContract`: a bounded context answers the same in this process and hosted
+by another service — the proof a project runs before it moves a context out, as a test class to
+inherit.
 
     class TestBillingHostedElsewhere(HostedBoundedContextContract):
         def make_context(self):

@@ -17,12 +17,13 @@ builds on them — on any `KeyValueStore` of `sincpro_framework.data_layer.store
     entrypoint/      the facades a bus hands out (`billing.cache`, `billing.idempotency`, a
                      `ConfiguredCache`) and the bus mixin; they delegate to the services
 
-A project takes the cache of its bus (`billing.cache`) or of the whole service (`cache`): in memory by
-default, on the store the context is stored in, judged by the default strategies, declared with
-decorators. Every store operation is on `KeyValueStore` alone; the store engines and `StoreBypass`, the
-breaker of a store that does not answer, are the store's (`sincpro_framework.data_layer.store`). The
-contract suites a strategy of a project's passes live in `sincpro_framework.test_environment.unit`.
-Nothing here but `QueryCaching` knows about repositories.
+A project takes the cache of its bus (`billing.cache`) or of the whole service (`cache`): in
+memory by default, on the store the context is stored in, judged by the default strategies,
+declared with decorators. Every store operation is on `KeyValueStore` alone; the store engines
+and `StoreBypass`, the breaker of a store that does not answer, are the store's
+(`sincpro_framework.data_layer.store`). The contract suites a strategy of a project's passes
+live in `sincpro_framework.test_environment.unit`. Nothing here but `QueryCaching` knows about
+repositories.
 """
 
 from sincpro_framework.data_layer.caching.domain.codec import Codec

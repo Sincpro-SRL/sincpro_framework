@@ -952,10 +952,10 @@ def _entities(
     composition: _Composition,
     access: AccessControl[Any] | None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, type]]:
-    """Every aggregate of `bounded_context`: the models bound to its repositories, the entities its use
-    cases are tagged with, those its hooks run on and those its rules name — each with its
-    fields, its Active Record binding, its hooks, its record and field rules and the events its
-    source records —, and each class by name. A rule on another context's entity — one guard
+    """Every aggregate of `bounded_context`: the models bound to its repositories, the entities
+    its use cases are tagged with, those its hooks run on and those its rules name — each with
+    its fields, its Active Record binding, its hooks, its record and field rules and the events
+    its source records —, and each class by name. A rule on another context's entity — one guard
     shared by every bus — is that context's, and is told there alone."""
     found: dict[str, type] = {
         model.__name__: model
@@ -1208,7 +1208,8 @@ def _read_composition(bounded_contexts: tuple[BoundedContext, ...]) -> _Composit
 def facts_of(
     bounded_contexts: tuple[BoundedContext, ...], gateways: Sequence[PublishesBoundedContexts]
 ) -> dict[str, dict[str, Any]]:
-    """What each bounded context of `bounded_contexts` is made of, by its name, in the order given.
+    """What each bounded context of `bounded_contexts` is made of, by its name, in the order
+    given.
 
         contexts_of((billing, payments), [])
             ->  {"billing": {"use_cases": {…}, "entities": {…}, "events": {…},

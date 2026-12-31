@@ -19,8 +19,8 @@ from sincpro_framework.interactions.entrypoint.problems import registered
 def interaction_sweeps(
     bounded_context: BoundedContext, every: timedelta = timedelta(minutes=1)
 ) -> Crons[Any]:
-    """A cron registry with one cron per interaction `bounded_context` registered, each sweeping it
-    `every` — named `<bounded context>.<Class>.sweep` in runs, logs and status."""
+    """A cron registry with one cron per interaction `bounded_context` registered, each sweeping
+    it `every` — named `<bounded context>.<Class>.sweep` in runs, logs and status."""
     crons: Crons[Any] = Crons(f"{bounded_context.name}-interactions")
     for interaction in registered(bounded_context):
 

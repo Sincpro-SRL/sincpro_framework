@@ -161,8 +161,8 @@ class MembershipsContract:
 
 
 class TenantIsolationContract:
-    """Inherit, answer `make_bounded_context` and `seed`, and run with pytest: what one tenant holds is
-    never answered to another — by any read of the bus, nor by one naming its record.
+    """Inherit, answer `make_bounded_context` and `seed`, and run with pytest: what one tenant
+    holds is never answered to another — by any read of the bus, nor by one naming its record.
 
         class TestBillingIsolation(TenantIsolationContract):
             def make_bounded_context(self) -> BoundedContext:
@@ -195,13 +195,14 @@ class TenantIsolationContract:
         )
 
     def seed(self, bounded_context: "BoundedContext", tenant: str) -> list[str]:
-        """Arrange what `tenant` holds — through `bounded_context` or a repository — and answer the text
-        that names each of its records: its id, its number. No other tenant's answer may carry
-        it, so it is never the tenant's own id."""
+        """Arrange what `tenant` holds — through `bounded_context` or a repository — and answer
+        the text that names each of its records: its id, its number. No other tenant's answer
+        may carry it, so it is never the tenant's own id."""
         raise NotImplementedError("arrange what the tenant holds, answer its records' ids")
 
     def _isolated_reads(self, bounded_context: "BoundedContext") -> list[type]:
-        """Every read of `bounded_context`, except one declared across tenants or once per tenant."""
+        """Every read of `bounded_context`, except one declared across tenants or once per
+        tenant."""
         found = []
         for command, handler in bounded_context.handlers().items():
             declared = TenantDeclaration.of(handler)
@@ -219,8 +220,8 @@ class TenantIsolationContract:
             return None
 
     def reads(self, bounded_context: "BoundedContext") -> list[Any]:
-        """The reads run as each tenant: every read of `bounded_context` built with no argument — an
-        `Export` as JSON Lines, whose rows are read as text —; a project adds the ones that
+        """The reads run as each tenant: every read of `bounded_context` built with no argument
+        — an `Export` as JSON Lines, whose rows are read as text —; a project adds the ones that
         take one.
 
             def reads(self, billing):
@@ -237,9 +238,9 @@ class TenantIsolationContract:
         return [one for one in built if one is not None]
 
     def reads_of(self, bounded_context: "BoundedContext", record: str) -> list[Any]:
-        """The reads naming `record`: every `Get` and `GetMany` of `bounded_context` — a project adds its
-        own reads by identity, each built from the key it is given: the contract builds them
-        with `unheld` too, to compare.
+        """The reads naming `record`: every `Get` and `GetMany` of `bounded_context` — a project
+        adds its own reads by identity, each built from the key it is given: the contract builds
+        them with `unheld` too, to compare.
 
             def reads_of(self, billing, record):
                 return super().reads_of(billing, record) + [QueryInvoiceByNumber(number=record)]
@@ -254,7 +255,8 @@ class TenantIsolationContract:
         return [one for one in named if one is not None]
 
     def _seeded(self) -> tuple["BoundedContext", dict[str, list[str]]]:
-        """A new bounded context with each tenant's records seeded in it, and the text naming them."""
+        """A new bounded context with each tenant's records seeded in it, and the text naming
+        them."""
         bounded_context = self.make_bounded_context()
         tenancy = Tenancy.of(bounded_context)
         assert (

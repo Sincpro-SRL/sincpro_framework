@@ -1,8 +1,8 @@
 """`BusRegistry`: the bus of a bounded context, as the code declares it plus the use cases stored
 for it — rebuilt as a new generation when they change, and swapped in whole.
 
-Context: a bus is not changed once built. A new generation is `billing.fresh()` — everything the code
-registered on it — with the stored use cases on top, built beside the one answering,
+Context: a bus is not changed once built. A new generation is `billing.fresh()` — everything the
+code registered on it — with the stored use cases on top, built beside the one answering,
 checked by building it, and swapped in with one assignment; a request reads `current` once and
 runs on that bus to the end, so a swap never lands in the middle of one. A generation that is
 refused leaves `current`, and the modules it answers with, as they were. The bus given is never
@@ -45,7 +45,8 @@ class BusRegistry:
     """
 
     def __init__(self, bounded_context: BoundedContext, store: UseCaseStore) -> None:
-        """`bounded_context` is the one the code declares — each generation starts from its `fresh()`. Nothing is read nor built until the first `current`, `execute` or `reload`.
+        """`bounded_context` is the one the code declares — each generation starts from its
+        `fresh()`. Nothing is read nor built until the first `current`, `execute` or `reload`.
 
             registry = BusRegistry(billing, store)
             registry.generation, registry.in_force  ->  0, ()
@@ -98,7 +99,8 @@ class BusRegistry:
         modules: dict[str, ModuleType],
         use_cases: list[RuntimeUseCase],
     ) -> BoundedContext:
-        """Make `bounded_context` the generation in force, retiring the modules it no longer loads.
+        """Make `bounded_context` the generation in force, retiring the modules it no longer
+        loads.
 
         Context: called under the lock, with a generation already built."""
         retired = self._modules.keys() - modules.keys()

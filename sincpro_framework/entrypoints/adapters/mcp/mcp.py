@@ -118,9 +118,9 @@ def tool_function(
         await fn(amount=10, customer_id="C-1")             ->  {"invoice_id": "F-1", ...}
 
     1. Forward keyword arguments to `run` — the bus, DTO validation inside — on the framework's
-       workers, acting as whoever called, authenticated by `bounded_context`'s `AccessControl` when a bus is
-       given; a failure is what `on_failure` makes of it — by default a tool error carrying its
-       `Problem` (`tool_error`). A tool call the agent cancels sets the call's
+       workers, acting as whoever called, authenticated by `bounded_context`'s `AccessControl`
+       when a bus is given; a failure is what `on_failure` makes of it — by default a tool error
+       carrying its `Problem` (`tool_error`). A tool call the agent cancels sets the call's
        `self.context.cancelled`.
     2. Stamp a keyword-only signature from the Command's fields so FastMCP sees
        Pydantic types (Value Objects, Field descriptions) instead of a nested
@@ -228,7 +228,8 @@ def catalog_server(
     1. Import FastMCP or raise with the extra-install hint.
     2. Register each entry with mcp.tool(fn, name=..., description=..., tags=layer,
        annotations=...) — the hints derived as the declared surface derives them, a declared
-       `@mcp` shaping only its hints; each call acts as whoever called, when `bounded_context` is guarded.
+       `@mcp` shaping only its hints; each call acts as whoever called, when `bounded_context`
+       is guarded.
     3. The models those tools reach as the resource `metamodel://<name>` (`publish_metamodel`).
     Final: the server — with `auth`, FastMCP verifies bearer tokens itself, and with
     `base_url` publishes the resource metadata.

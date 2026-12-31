@@ -410,8 +410,8 @@ class Idempotency:
     def _identity(
         self, dto: Any, bounded_context: str, context: Any, vary_by: Sequence[str]
     ) -> tuple[Any, Any]:
-        """What a declared run of `dto` on `bounded_context`, under `context`, is keyed by: its key, and the
-        payload `KeyReused` compares.
+        """What a declared run of `dto` on `bounded_context`, under `context`, is keyed by: its
+        key, and the payload `KeyReused` compares.
 
         1. The `vary_by` values the context says.
         2. The Command's identity on the bus (`registered_name`), its request key
@@ -434,9 +434,9 @@ class Idempotency:
                 ->  False      never run: confirming writes
                 ->  True       ran: confirming again replays, nothing is written
 
-        `bounded_context` is the bounded context the use case runs on — the one in play when unsaid;
-        `vary_by` the same keys the use case declared. Read from the context of the call, as
-        the run itself would be: ask it inside the scope the run will open with."""
+        `bounded_context` is the bounded context the use case runs on — the one in play when
+        unsaid; `vary_by` the same keys the use case declared. Read from the context of the
+        call, as the run itself would be: ask it inside the scope the run will open with."""
         context = use_context()
         if bounded_context is None:
             running = context_executions.current()

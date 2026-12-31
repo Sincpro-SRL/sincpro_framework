@@ -214,8 +214,9 @@ def _public(cls: type, base: type) -> dict[str, Callable[..., Any]]:
 
 
 def _methods(cls: type, base: type) -> dict[str, Callable[..., Any]]:
-    """The operations the class wrote: each method marked `@<bounded context>.interaction.operation`, and
-    a base operation it writes again (`start`, `read`, …), marked or not."""
+    """The operations the class wrote: each method marked `@<bounded
+    context>.interaction.operation`, and a base operation it writes again (`start`, `read`, …),
+    marked or not."""
     return {
         name: value
         for name, value in _public(cls, base).items()

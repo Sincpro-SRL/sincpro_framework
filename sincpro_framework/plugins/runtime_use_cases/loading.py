@@ -1,13 +1,13 @@
 """Loading a stored use case onto a bus: its source compiled as a module of its own, its one
 handler found, and registered for the Command its `execute` declares.
 
-Context: the module is `sincpro_runtime.<bounded context>.<name>`, in `sys.modules` like any other, so
-Pydantic resolves its annotations and the bus routes its Commands by that name. Its filename,
-`<runtime <bounded context>.<name> v<version> #<checksum>>`, is stored in `linecache`, so a traceback
-shows the stored line that failed — one entry per source, so a draft checked under the same
-version never shows its lines in a traceback of the one in force. Every generation compiles
-the source again: its classes are new ones, and a bus built before retains the classes it was
-built with.
+Context: the module is `sincpro_runtime.<bounded context>.<name>`, in `sys.modules` like any
+other, so Pydantic resolves its annotations and the bus routes its Commands by that name. Its
+filename, `<runtime <bounded context>.<name> v<version> #<checksum>>`, is stored in `linecache`,
+so a traceback shows the stored line that failed — one entry per source, so a draft checked
+under the same version never shows its lines in a traceback of the one in force. Every
+generation compiles the source again: its classes are new ones, and a bus built before retains
+the classes it was built with.
 """
 
 import inspect
@@ -39,7 +39,8 @@ def _compiled(bounded_context: str, use_case: RuntimeUseCase) -> ModuleType:
     resolve their annotations by its name; its lines go to `linecache` under a filename unique
     to this source, so a traceback quotes the stored line.
 
-    1. The filename carries the bounded context, the name, the version and 8 digits of the checksum.
+    1. The filename carries the bounded context, the name, the version and 8 digits of the
+       checksum.
     2. The source's lines are stored in `linecache` under that filename.
     3. A new module is registered in `sys.modules` under `module_name`.
     4. The source is compiled with that filename and run in the module's namespace.

@@ -7,9 +7,9 @@ never reaches the next.
             yield
 
 Context: the process level, its store and everything stored on it — `billing.cache`,
-`billing.idempotency`, drafts, sessions, leases — belong to the interpreter, so a test suite shares
-them unless each test opens its own. A store of its own per test is what keeps them apart: every
-cache and record is held per store.
+`billing.idempotency`, drafts, sessions, leases — belong to the interpreter, so a test suite
+shares them unless each test opens its own. A store of its own per test is what keeps them
+apart: every cache and record is held per store.
 """
 
 from collections.abc import Generator

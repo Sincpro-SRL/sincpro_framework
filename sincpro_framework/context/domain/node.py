@@ -301,8 +301,8 @@ class ContextNode:
         """The level of a scope opened under this node, and the entrance it names.
 
         Context: the first scope of a flow is its entrypoint — what the entrance knew — and every
-        scope inside it is a child scope; a `with billing.context(...)`, a `use_context().scoped(...)`
-        and a `carrying(...)` decide it the same way.
+        scope inside it is a child scope; a `with billing.context(...)`, a
+        `use_context().scoped(...)` and a `carrying(...)` decide it the same way.
 
             root.child_level()                      ->  (ContextLevel.ENTRYPOINT, EntrypointKind.DIRECT)
             root.child_level(EntrypointKind.CRON)   ->  (ContextLevel.ENTRYPOINT, EntrypointKind.CRON)

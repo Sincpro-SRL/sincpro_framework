@@ -1,5 +1,5 @@
-"""`BusIncomesMixin`: what a `BoundedContext` mixes in to hear its use cases begin — a function, or a
-`Publisher` that hands each start on."""
+"""`BusIncomesMixin`: what a `BoundedContext` mixes in to hear its use cases begin — a function,
+or a `Publisher` that hands each start on."""
 
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any

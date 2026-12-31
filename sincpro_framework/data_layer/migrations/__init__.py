@@ -12,9 +12,9 @@ orchestrator and implement `MigrationEngine` for any store. The core needs no da
 Alembic engine is `data_layer.orm.sqlalchemy.adapters.migrations`, behind the `[migrations]` extra.
 
 `domain/` holds the vocabulary, the engine contract, a bounded context's stores and the statuses;
-`adapters/` the in-memory engine and a bounded context's `meta_migration.json`; `infrastructure/` the
-ids of new steps; `services/` the timeline and the operations; `entrypoint/` what a project
-drives: the `Migrations` facade and the command line.
+`adapters/` the in-memory engine and a bounded context's `meta_migration.json`;
+`infrastructure/` the ids of new steps; `services/` the timeline and the operations;
+`entrypoint/` what a project drives: the `Migrations` facade and the command line.
 """
 
 from sincpro_framework.data_layer.migrations.domain.bounded_context_migrations import (

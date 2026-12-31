@@ -78,8 +78,8 @@ def main(argv: list[str] | None = None) -> int:
        1.1 `map <module:targets>`: the operations and where each runs, the events heard, the
            process's listeners (`service_map`).
        1.2 `architecture <module:targets>`: the architecture map of every bus named, as JSON
-           (`architecture_of`) — `focused` with `--bounded-context`. With `--view`, the map read by
-           priority (`architecture_views`), as JSON or `--format markdown`, or written to
+           (`architecture_of`) — `focused` with `--bounded-context`. With `--view`, the map read
+           by priority (`architecture_views`), as JSON or `--format markdown`, or written to
            `--out <dir>` (`export_architecture_view`); with `--review`, a prompt for an agent
            followed by the view, or by the whole map with `--full` (`architecture_review`).
     2. `export-client-contract <module:gateways> <out_dir> [--events]`: the contract of each

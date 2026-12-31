@@ -38,7 +38,8 @@ def _built_handlers(bounded_context: BoundedContext) -> list[Any]:
 def override_dependencies(
     bounded_context: BoundedContext, **doubles: Any
 ) -> Generator[BoundedContext, None, None]:
-    """Every Feature and ApplicationService of `bounded_context` sees ``doubles`` inside the block.
+    """Every Feature and ApplicationService of `bounded_context` sees ``doubles`` inside the
+    block.
 
     Context: meant for tests. Each double takes the place of the real one for the executions
     that start inside the block; one already running retains what it had.

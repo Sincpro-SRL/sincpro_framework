@@ -6,9 +6,9 @@ saves — `billing.store()`, `billing.store(StoreSection.CACHE)`.
     billing.store(StoreSection.CACHE)   ->  the store named for its cache, else the same chain
 
 Context: every component that saves something for a bus — its cache and idempotency
-(`billing.cache`, `billing.idempotency`), its drafts, its pipeline runs, its leases, its interactions —
-asks `billing.store(section)` at every call, so a store set after a component was wired is the one
-it saves on.
+(`billing.cache`, `billing.idempotency`), its drafts, its pipeline runs, its leases, its
+interactions — asks `billing.store(section)` at every call, so a store set after a component was
+wired is the one it saves on.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -50,9 +50,9 @@ class BusStoreMixin:
 
 
 def notices_of(bounded_context: Any) -> ChangeNotices:
-    """Where `bounded_context`'s change notices are saved and what wakes whoever waits on them — its
-    notices' store and channel, else the process's, else this process's memory: what a stream
-    of changes reads outside any execution of the bus.
+    """Where `bounded_context`'s change notices are saved and what wakes whoever waits on them —
+    its notices' store and channel, else the process's, else this process's memory: what a
+    stream of changes reads outside any execution of the bus.
 
         notices_of(billing)   ->  ChangeNotices(billing's notices store, RedisNoticeChannel(…))
     """

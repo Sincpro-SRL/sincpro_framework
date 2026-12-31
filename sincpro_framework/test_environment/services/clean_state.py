@@ -79,8 +79,8 @@ class CleanState:
         bounded_contexts: "Callable[[], Iterable[BoundedContext]]",
         files: "Sequence[ObjectStorage | ObjectStore]" = (),
     ) -> None:
-        """`bounded_contexts` answers those whose stores are emptied, asked each time: a bus may be
-        registered after this. `files` is the object storage of the project."""
+        """`bounded_contexts` answers those whose stores are emptied, asked each time: a bus may
+        be registered after this. `files` is the object storage of the project."""
         self.databases = databases
         self.bounded_contexts = bounded_contexts
         self.files: list[ObjectStore] = [_emptied_between_tests(one) for one in files]

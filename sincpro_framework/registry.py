@@ -38,8 +38,8 @@ class Registry:
                 del self._bounded_contexts[name]
 
     def add(self, bounded_context: BoundedContext) -> None:
-        """Remember `bounded_context`. Adding the same object again does nothing. A different bus under
-        the same name is refused: two contexts in one process do not share a name.
+        """Remember `bounded_context`. Adding the same object again does nothing. A different
+        bus under the same name is refused: two contexts in one process do not share a name.
 
         A reference (`hosted_by`, or the context map) is not remembered: this process does
         not serve it. `run_here` does, so that bus is remembered.

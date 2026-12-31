@@ -163,8 +163,9 @@ class Moves:
         return to_revert
 
     def downgrade(self, to: str) -> list[Step]:
-        """Revert every applied step after `to`, newest first, across every bounded context and store,
-        and answer what ran. Refused, before anything runs, as `downgrade_plan` says."""
+        """Revert every applied step after `to`, newest first, across every bounded context and
+        store, and answer what ran. Refused, before anything runs, as `downgrade_plan` says.
+        """
         to_revert = self.downgrade_plan(to)
         for step in to_revert:
             self._run(step, forward=False)
@@ -192,9 +193,9 @@ class Moves:
     def adopt(self, bounded_context: str, store: str) -> Step:
         """Record a store that already holds what the code declares on its chain's last step.
 
-        Context: the chain's steps were written against an empty store (a baseline per bounded context),
-        so they never ran on this one; its engine's drift is what proves the store already
-        stands where they lead.
+        Context: the chain's steps were written against an empty store (a baseline per bounded
+        context), so they never ran on this one; its engine's drift is what proves the store
+        already stands where they lead.
 
         1. Refused when the code is not intact.
         2. The bounded context, the chain and the store's engine — refused when not registered.

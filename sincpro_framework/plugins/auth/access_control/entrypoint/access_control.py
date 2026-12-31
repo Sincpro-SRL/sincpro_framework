@@ -183,8 +183,8 @@ class AccessControl[P: Permission]:
 
     @classmethod
     def of(cls, bounded_context: "BoundedContext") -> "AccessControl[Any] | None":
-        """The `AccessControl` guarding `bounded_context`, or `None` when nothing does — an entrypoint then
-        leaves the identity as it found it."""
+        """The `AccessControl` guarding `bounded_context`, or `None` when nothing does — an
+        entrypoint then leaves the identity as it found it."""
         found = guarded_bounded_contexts.get(bounded_context)
         return found if isinstance(found, AccessControl) else None
 
@@ -469,8 +469,8 @@ class AccessControl[P: Permission]:
         they fail. The identity names the provider that answered: the one asked about it.
 
         The providers read what auth stores — revocations, refresh tokens — on the store of
-        `bounded_context`, the one the call runs on; without it, of the first bus this object guards. A
-        credential refused is told to the publisher (`CredentialRefused`)."""
+        `bounded_context`, the one the call runs on; without it, of the first bus this object
+        guards. A credential refused is told to the publisher (`CredentialRefused`)."""
         return authentication.authenticate(
             self.providers, credentials, bounded_context, self._guards.roots, self.publisher
         )
@@ -551,7 +551,8 @@ class AccessControl[P: Permission]:
         dto: Any = None,
     ) -> exceptions.AuthError | None:
         """Why `identity` — the one in play when none is given — may not run `command` on
-        `bounded_context`, without running it: the very decision the bus's guard takes. `None` when it may.
+        `bounded_context`, without running it: the very decision the bus's guard takes. `None`
+        when it may.
 
             auth.refusal_of(billing, CommandIssueInvoice)
                 ->  PermissionDenied("user:42", "billing.invoice.issue")   or None
@@ -569,8 +570,8 @@ class AccessControl[P: Permission]:
         dto: Any = None,
     ) -> bool:
         """Whether `identity` — the one in play when none is given — may run `command` on
-        `bounded_context`: what a catalog asks to list only what its caller may call, with the same
-        declaration that guards the run.
+        `bounded_context`: what a catalog asks to list only what its caller may call, with the
+        same declaration that guards the run.
 
             [tool for tool in tools if auth.may_run(sales, tool.command)]
         """

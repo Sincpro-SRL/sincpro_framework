@@ -8,10 +8,10 @@
     <any key>        what the context carries        log · span · GlitchTip · metric when declared
 
 Context: the execution context is the framework's language — the entrypoint, the application
-(`billing.context`), an interceptor, a hook and the handler (`self.context`) all write to it. So it is
-what every signal reads, when that signal is recorded: a key set midway counts on the span, the
-metric and the GlitchTip event that close the execution. The only filter is the one the project
-chose, `hide_in_logs`; nothing is refused for its content.
+(`billing.context`), an interceptor, a hook and the handler (`self.context`) all write to it. So
+it is what every signal reads, when that signal is recorded: a key set midway counts on the
+span, the metric and the GlitchTip event that close the execution. The only filter is the one
+the project chose, `hide_in_logs`; nothing is refused for its content.
 
 Nothing here imports a backend, and nothing here raises.
 

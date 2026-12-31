@@ -1,7 +1,7 @@
 """Execution identity — every execution knows who it is, what caused it and which flow it belongs
 to.
 
-    Execution(execution_id, causation_id, correlation_id, use_case, bounded_context, level) · started_at
+    Execution(execution_id, causation_id, correlation_id, use_case, bounded_context, level)
     Chain.after(cause, correlation, own)      the one rule an event and an execution share
 
 **An execution and an event are two shapes of one chain.** Both carry `causation_id` — the id of

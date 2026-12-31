@@ -40,9 +40,9 @@ class ClosedScopes:
         return ScopedValue(self._collected, {})
 
     def record(self, values: Mapping[str, Any]) -> None:
-        """A `billing.context(...)` scope closing inside an execution: what it said still counts for
-        the signals the execution records when it closes. Outside an execution, nothing. Never
-        raises.
+        """A `billing.context(...)` scope closing inside an execution: what it said still counts
+        for the signals the execution records when it closes. Outside an execution, nothing.
+        Never raises.
 
             with CLOSED_SCOPES.collecting():
                 CLOSED_SCOPES.record({"company": 3})
@@ -66,4 +66,5 @@ class ClosedScopes:
 
 
 CLOSED_SCOPES = ClosedScopes()
-"""The one collection of the process — what `billing.context(...)` records and the signals read."""
+"""The one collection of the process — what `billing.context(...)` records and the signals
+read."""

@@ -216,8 +216,8 @@ def _interactions(
 
 
 def _writers(architecture: Mapping[str, Any], bounded_context: str) -> dict[str, set[str]]:
-    """The use cases that write each entity of `bounded_context`, of every context — another context's
-    under its own name."""
+    """The use cases that write each entity of `bounded_context`, of every context — another
+    context's under its own name."""
     found: dict[str, set[str]] = {}
     for home, other in architecture["contexts"].items():
         for identity, one in other["use_cases"].items():
@@ -591,8 +591,8 @@ def _composition_view(architecture: Mapping[str, Any]) -> dict[str, Any]:
 def architecture_view(
     architecture: Mapping[str, Any], bounded_context: str | None = None
 ) -> dict[str, Any]:
-    """The map (`architecture_of`) read by priority: the whole composition, or `bounded_context` alone
-    — domain, use cases, events, integrations, access, surface, health, in that order.
+    """The map (`architecture_of`) read by priority: the whole composition, or `bounded_context`
+    alone — domain, use cases, events, integrations, access, surface, health, in that order.
 
         architecture_view(architecture_of(registry.all()))              the composition
         architecture_view(architecture_of(registry.all()), "billing")   one context

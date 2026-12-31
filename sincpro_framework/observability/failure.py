@@ -253,8 +253,8 @@ def remember(
     """Record the failure of a use case's handler with `error`, located in the code.
 
     Context: ``None`` when an inner handler already recorded it — the innermost knows.
-    ``bounded_context`` is where the handler is registered: the outermost bus logs the failure, and
-    ``failed_in`` still names where it happened.
+    ``bounded_context`` is where the handler is registered: the outermost bus logs the failure,
+    and ``failed_in`` still names where it happened.
 
         remember(KeyError("x"), CreateInvoice(...), "billing", feature, "feature")
             ->  Failure(handler="CreateInvoiceFeature", chain=("CreateInvoice",), ...)

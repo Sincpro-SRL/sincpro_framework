@@ -3,11 +3,11 @@
     billing.serve("0.0.0.0:50051")                      # its own server: the open host and health
     open_host([billing]).mount(server)                  # or on a server of the caller's, on purpose
 
-Context: the internal door — the project's own services reaching a context that runs here. It is
-never mounted as a side effect: a public `GrpcGateway` publishes its declared surface only, and a
-deployment that wants both on one port mounts this one explicitly. The execution is the one both
-Open Hosts share (`services.hosted_execution.execute_hosted`); the wire is the caller's
-(`adapters.grpc`).
+Context: the internal door — the project's own services reaching a bounded context that runs
+here. It is never mounted as a side effect: a public `GrpcGateway` publishes its declared
+surface only, and a deployment that wants both on one port mounts this one explicitly. The
+execution is the one both Open Hosts share (`services.hosted_execution.execute_hosted`); the
+wire is the caller's (`adapters.grpc`).
 """
 
 from collections.abc import Iterator, Mapping, Sequence
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 
 def open_host_handler(bounded_contexts: "Mapping[str, BoundedContext]") -> Any:
-    """`/sincpro.Contexts/Execute` for `contexts`, keyed by their names.
+    """`/sincpro.Contexts/Execute` for `bounded_contexts`, keyed by their names.
 
         server.add_generic_rpc_handlers((open_host_handler({"billing": billing}),))
         <call, sp-bounded-context "billing", a CommandPay>  ->  the answer, in chunks
@@ -49,9 +49,9 @@ def open_host_handler(bounded_contexts: "Mapping[str, BoundedContext]") -> Any:
 
     1. `execute`, the stream-stream method for one call:
        1.1 `sp-accepted` sent first, before the DTO is read;
-       1.2 the context, trace and credentials from the metadata; the chunks joined and run
+       1.2 the bounded context, trace and credentials from the metadata; the chunks joined and run
            (`execute_hosted`);
-       1.3 a context not hosted: aborted NOT_FOUND;
+       1.3 a bounded context not hosted: aborted NOT_FOUND;
        1.4 any other failure: its module, class and details as trailing metadata, aborted
            UNKNOWN — logged unless already reported;
        1.5 the answer in chunks.
@@ -63,8 +63,8 @@ def open_host_handler(bounded_contexts: "Mapping[str, BoundedContext]") -> Any:
 
         1. `sp-accepted` sent first, before the DTO is read — a call lost after it may have
            run, and the caller says so (`BoundedContextOutcomeUnknown`).
-        2. The context from the metadata, the chunks joined into the message, the trace and
-           the credentials taken from the metadata; executed (`execute_hosted`).
+        2. The bounded context from the metadata, the chunks joined into the message, the trace
+           and the credentials taken from the metadata; executed (`execute_hosted`).
         3. `BoundedContextNotHosted`: aborted `NOT_FOUND`.
         4. Any other failure: logged unless already reported, its module, class and details as
            trailing metadata, aborted `UNKNOWN` — the caller raises it as itself.
@@ -106,16 +106,16 @@ def open_host_handler(bounded_contexts: "Mapping[str, BoundedContext]") -> Any:
 
 
 class OpenHostDoor:
-    """The internal door for `contexts`, to mount on a gRPC server — its own, or one shared with
-    a public gateway on purpose. The contexts it hosts run in this process, whatever the context
-    map says."""
+    """The internal door for `bounded_contexts`, to mount on a gRPC server — its own, or one
+    shared with a public gateway on purpose. The bounded contexts it hosts run in this process,
+    whatever the context map says."""
 
     def __init__(
         self, bounded_contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]"
     ) -> None:
-        """The contexts by name — as given, or each under its own name — each told to run in
-        this process (`run_here`), whatever the context map says — a service whose map names
-        itself never calls itself."""
+        """The bounded contexts by name — as given, or each under its own name — each told to
+        run in this process (`run_here`), whatever the context map says — a service whose map
+        names itself never calls itself."""
         self.bounded_contexts: "dict[str, BoundedContext]" = (
             dict(bounded_contexts)
             if isinstance(bounded_contexts, Mapping)
@@ -125,7 +125,7 @@ class OpenHostDoor:
             bounded_context.run_here()
 
     def is_ready(self) -> bool:
-        """Whether every context it hosts is ready — what the health service answers."""
+        """Whether every bounded context it hosts is ready — what the health service answers."""
         return all(one.is_ready for one in self.bounded_contexts.values())
 
     def handlers(self, health: bool = True) -> tuple[Any, ...]:
@@ -164,5 +164,5 @@ class OpenHostDoor:
 def open_host(
     bounded_contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]",
 ) -> OpenHostDoor:
-    """The internal door for `contexts` — see `OpenHostDoor`."""
+    """The internal door for `bounded_contexts` — see `OpenHostDoor`."""
     return OpenHostDoor(bounded_contexts)

@@ -142,9 +142,9 @@ class QueryCaching:
         store of the bus a Query runs in, else the process's, else this process's memory), read
         at every call. `near` caches answers in this process too; `sensitive` names context keys
         — a user, a session — no answer may be shared across unless its policy varies by them;
-        `namespace` separates this cache from others in the same store. `bounded_context` is the bounded
-        context it caches for, when it is one's (`billing.cache.queries()` passes its own): the
-        listener `invalidated_by` builds is a bus of its kind.
+        `namespace` separates this cache from others in the same store. `bounded_context` is the
+        bounded context it caches for, when it is one's (`billing.cache.queries()` passes its
+        own): the listener `invalidated_by` builds is a bus of its kind.
 
             QueryCaching(RedisKeyValue(redis), near=timedelta(seconds=5), namespace="billing")
                 ->  answers on Redis, and for 5s in this process too
@@ -399,8 +399,9 @@ class QueryCaching:
     def on(
         self, bounded_context: "BoundedContext", query: type, policy: QueryCachePolicy
     ) -> None:
-        """Cache `query`'s answers on `bounded_context` — its handler registered, the bus not built yet.
-        Only a `QueryCachePolicy`: a `Cache`'s `CachePolicy` judges a value, not a Query's answer.
+        """Cache `query`'s answers on `bounded_context` — its handler registered, the bus not
+        built yet. Only a `QueryCachePolicy`: a `Cache`'s `CachePolicy` judges a value, not a
+        Query's answer.
 
             caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5)))
 
@@ -409,7 +410,8 @@ class QueryCaching:
            no response type — a cached answer is read back as that type.
         3. The response's JSON Schema hashed (12 hex) — part of every key, so a deploy that
            changes the answer's shape never reads an older one.
-        Final: an interceptor `cache_<Query>` on `bounded_context` answers every call through `_answer`.
+        Final: an interceptor `cache_<Query>` on `bounded_context` answers every call through
+        `_answer`.
         """
         if not isinstance(policy, QueryCachePolicy):
             raise exceptions.ProgrammingError(

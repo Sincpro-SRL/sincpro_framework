@@ -103,8 +103,8 @@ class BoundedContext(
     (`BusContextMixin`), interceptors (`BusInterceptorsMixin`), incomes (`BusIncomesMixin`),
     outcomes (`BusOutcomesMixin`), interactions (`BusInteractionsMixin`), error handlers
     (`BusErrorHandlersMixin`), traces (`BusObservabilityMixin`), where the context is hosted
-    (`HostedBoundedContextMixin`), where it saves what it saves (`BusStoreMixin`) and its cache and
-    idempotency (`BusCachingMixin`). What stays here is what its bus is made of and answers:
+    (`HostedBoundedContextMixin`), where it saves what it saves (`BusStoreMixin`) and its cache
+    and idempotency (`BusCachingMixin`). What stays here is what its bus is made of and answers:
     registering, building and executing.
     """
 
@@ -637,8 +637,8 @@ class BoundedContext(
 
             billing.execution_ids(lambda: str(ulid.new()))
 
-        Context: an id given from outside — `billing.context({"execution_id": …})`, a header — still
-        wins for a root execution; the generator only mints the ones nobody gave.
+        Context: an id given from outside — `billing.context({"execution_id": …})`, a header —
+        still wins for a root execution; the generator only mints the ones nobody gave.
         """
         if not callable(generator):
             raise TypeError(

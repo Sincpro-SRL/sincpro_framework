@@ -138,8 +138,8 @@ def authenticate(
     a bounded context with a store of its own is what its next request reads. Every door —
     `security.authenticated_as`, `IdentityMiddleware` — authenticates here, so they agree.
 
-    1. The store: `bounded_context`'s; without one, the first of the `guarded` buses that has one; else
-       the running context's, as it is.
+    1. The store: `bounded_context`'s; without one, the first of the `guarded` buses that has
+       one; else the running context's, as it is.
     2. The providers asked in order, on that store — the identity stamped with the name of the
        provider that answered, even when the provider left `provider` unset: that is the one
        later asked about it.
@@ -200,9 +200,9 @@ def issue_credentials(
 
 
 def find_identity_headers(bounded_context: str) -> dict[str, str]:
-    """The headers a call to the service hosting `bounded_context` carries, so it knows who the call
-    acts for — what the identity's provider issues; empty when nobody is calling or no provider
-    issues any.
+    """The headers a call to the service hosting `bounded_context` carries, so it knows who the
+    call acts for — what the identity's provider issues; empty when nobody is calling or no
+    provider issues any.
 
         # acting as user:42, vouched for by a ServiceTokenProvider
         find_identity_headers("sales")   ->  {"x-sp-service-token": "eyJhbGciOiJIUzI1NiIs…"}

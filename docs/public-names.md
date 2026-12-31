@@ -1710,16 +1710,16 @@ each component says how its names are used: [every page](README.md#every-page).
 | `BoundedContextFailed` | The hosting service raised something this process cannot raise as itself — its class is not imported here. |
 | `BoundedContextOutcomeUnknown` | It may have run: the call was sent and no answer came back. |
 | `BoundedContextTimeout` | The hosting service did not answer before the call's deadline. |
-| `BoundedContextUnavailable` | It did not run: nobody answered where the context is hosted, the service there does not host it, or the address's circuit is open — calls that went on not reaching it stopped for a while. |
+| `BoundedContextUnavailable` | It did not run: nobody answered where the bounded context is hosted, the service there does not host it, or the address's circuit is open — calls that went on not reaching it stopped for a while. |
 | `DTODoesNotFit` | A DTO or an answer does not fit the class that rebuilds it — a required field missing, a value of another type. |
 | `HostTls` | The certificate a gRPC host serves with: PEM files by path, so a host started in a subprocess reads them too. |
 | `HostedAt` | Where a bounded context is hosted: the scheme, `host:port`, each call's deadline, and — when asked for — the circuit breaker that stops calling it while it does not answer. |
 | `InvalidAddress` | An address no wire can reach — it names what was written and what to write instead. |
-| `OpenHost` | A host serving contexts for calling services. |
-| `Scheme` | How a context is reached — the scheme of its address: grpc, grpcs, http or https. `GRPC`, `GRPCS`, `HTTP`, `HTTPS` |
-| `open_host` | The internal door for `contexts` — see `OpenHostDoor`. |
-| `open_host_routes` | The route that hosts `contexts` for calling services, keyed by their names — they run in this process, whatever the context map says. |
-| `serve_bounded_contexts` | Host `contexts` for calling services at `address` — `host:port`, `:0` for any free port — in plaintext, or over TLS with `tls` (callers reach it at `grpcs://`). |
+| `OpenHost` | A host serving bounded contexts for calling services. |
+| `Scheme` | How a bounded context is reached — the scheme of its address: grpc, grpcs, http or https. `GRPC`, `GRPCS`, `HTTP`, `HTTPS` |
+| `open_host` | The internal door for `bounded_contexts` — see `OpenHostDoor`. |
+| `open_host_routes` | The route that hosts `bounded_contexts` for calling services, keyed by their names — they run in this process, whatever the context map says. |
+| `serve_bounded_contexts` | Host `bounded_contexts` for calling services at `address` — `host:port`, `:0` for any free port — in plaintext, or over TLS with `tls` (callers reach it at `grpcs://`). |
 
 ## `sincpro_framework.settings`
 

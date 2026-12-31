@@ -163,8 +163,8 @@ def stage_problems(command: type, handler: type) -> list[str]:
 
 
 def responses_of(bounded_context: BoundedContext) -> dict[type, Any]:
-    """What each handler of `bounded_context` declares it answers, by Command — excluded and internal ones
-    included, since their declarations are validated too."""
+    """What each handler of `bounded_context` declares it answers, by Command — excluded and
+    internal ones included, since their declarations are validated too."""
     described = {
         **inspector.features(bounded_context),
         **inspector.app_services(bounded_context),

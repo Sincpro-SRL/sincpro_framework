@@ -39,14 +39,15 @@ _starting = threading.Lock()
 async def on_async_thread[R](
     bounded_context: Any, function: Callable[..., R], *args: Any, **kwargs: Any
 ) -> R:
-    """`function(*args, **kwargs)` on one of `bounded_context`'s async threads, in a copy of the caller's
-    context.
+    """`function(*args, **kwargs)` on one of `bounded_context`'s async threads, in a copy of the
+    caller's context.
 
         await on_async_thread(route.bus, call_route, route, payload)   ->  (200, {...})
         await on_async_thread(None, dispatch, surface, body)          the process's pool
 
-    1. The pool: `bounded_context`'s own when it declared `async_threads`, started the first time; else the
-       process's — for a bus that declared none, and for a call no bus answers (`None`).
+    1. The pool: `bounded_context`'s own when it declared `async_threads`, started the first
+       time; else the process's — for a bus that declared none, and for a call no bus answers
+       (`None`).
     2. The call's flag, set into the copy of the context the thread runs it in — the caller's
        own context is never written.
     3. Awaited. The caller stops waiting (`CancelledError`): a call still waiting its turn is

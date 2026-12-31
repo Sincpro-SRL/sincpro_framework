@@ -1,5 +1,5 @@
-"""`BusOutcomesMixin`: what a `BoundedContext` mixes in to hear how its use cases ended — a function,
-or a `Publisher` that hands each outcome on."""
+"""`BusOutcomesMixin`: what a `BoundedContext` mixes in to hear how its use cases ended — a
+function, or a `Publisher` that hands each outcome on."""
 
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any

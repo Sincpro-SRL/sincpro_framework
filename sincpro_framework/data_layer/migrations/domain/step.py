@@ -1,4 +1,5 @@
-"""The vocabulary: a chain of steps per (bounded context × store), and where a store stands on it."""
+"""The vocabulary: a chain of steps per (bounded context × store), and where a store stands on
+it."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass

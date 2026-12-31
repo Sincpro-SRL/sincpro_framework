@@ -1,5 +1,5 @@
-"""`BusCachingMixin`: what a `BoundedContext` adds to hold, for its bounded context, a cache and an
-idempotency where it stores its context — `billing.cache`, `billing.idempotency`.
+"""`BusCachingMixin`: what a `BoundedContext` adds to hold, for its bounded context, a cache and
+an idempotency where it stores its context — `billing.cache`, `billing.idempotency`.
 
     @billing.cache.ttl(timedelta(minutes=5))
     def exchange_rate(currency: str) -> Decimal: ...
@@ -11,11 +11,11 @@ idempotency where it stores its context — `billing.cache`, `billing.idempotenc
     billing.cache.queries(QueryBalance)                               a Query's answer
     billing.add_dependency("siat", SiatClient(cache=billing.cache))    an adapter, injected
 
-Context: the facades write to the bus's store for their section (`billing.store(StoreSection.CACHE)`,
-`billing.store(StoreSection.IDEMPOTENCY)` — its own, else the process's, else this process's memory),
-read at every call, so a store set after the facade was taken is the one
-it writes to. Their keys carry the bus's name, so bounded contexts sharing one store never read
-each other's.
+Context: the facades write to the bus's store for their section
+(`billing.store(StoreSection.CACHE)`, `billing.store(StoreSection.IDEMPOTENCY)` — its own, else
+the process's, else this process's memory), read at every call, so a store set after the facade
+was taken is the one it writes to. Their keys carry the bus's name, so bounded contexts sharing
+one store never read each other's.
 """
 
 from functools import partial
@@ -82,8 +82,8 @@ class BusCachingMixin:
         return found
 
     def _idempotency_by_type(self, bus: "FrameworkBus") -> None:
-        """Each handler of `bounded_context` whose Command a `declare_for` names runs once per request —
-        this bus's declarations first, then the service's.
+        """Each handler of `bounded_context` whose Command a `declare_for` names runs once per
+        request — this bus's declarations first, then the service's.
 
         1. A class that already runs once — it declared `@billing.idempotency`, or a base of
            it did, or an earlier build gave it its declaration — is left as it is.

@@ -1,12 +1,13 @@
-"""The gRPC transport of hosted contexts, the caller's side: `/sincpro.Contexts/Execute`, chunks of
-bytes both ways.
+"""The gRPC transport of hosted bounded contexts, the caller's side:
+`/sincpro.Contexts/Execute`, chunks of bytes both ways.
 
     GrpcTransport(HostedAt(Scheme.GRPC, "b:50051")).execute("billing", dto, request)
 
 Context: one generic method rather than one per DTO, because both ends run the same code — the
-context's name rides as metadata, the message (`sincpro_framework.remote_execution.domain.payload`: the DTO's identity,
-its values, the request context) as a stream of 1 MiB chunks each way, so no gRPC message comes
-near its per-message limit. This module imports gRPC — it is imported only when an address names
+bounded context's name rides as metadata, the message
+(`sincpro_framework.remote_execution.domain.payload`: the DTO's identity, its values, the
+request context) as a stream of 1 MiB chunks each way, so no gRPC message comes near its
+per-message limit. This module imports gRPC — it is imported only when an address names
 `grpc://` or `grpcs://`.
 """
 
@@ -48,8 +49,8 @@ def _raised(error: Any, bounded_context: str, hosted_at: HostedAt) -> Exception:
 
     1. No answer in time: `BoundedContextTimeout` — it may have run.
     2. The connection lost: `BoundedContextOutcomeUnknown` once the host accepted the call,
-       `BoundedContextUnavailable` before. Nobody hosting it there: `BoundedContextUnavailable`. Each
-       `unreached` — raised here, what an address's circuit counts.
+       `BoundedContextUnavailable` before. Nobody hosting it there: `BoundedContextUnavailable`.
+       Each `unreached` — raised here, what an address's circuit counts.
     3. Final: the remote exception as itself — see `FailureCodec.rebuilt`.
     """
     code, details = error.code(), error.details() or ""
@@ -78,7 +79,8 @@ def _raised(error: Any, bounded_context: str, hosted_at: HostedAt) -> Exception:
 
 
 class GrpcTransport:
-    """The caller's side for one address: one channel, shared by every context and thread."""
+    """The caller's side for one address: one channel, shared by every bounded context and
+    thread."""
 
     def __init__(self, hosted_at: HostedAt) -> None:
         """The channel opened lazily by gRPC — nothing connects until the first call, so an
@@ -100,7 +102,7 @@ class GrpcTransport:
             <the host raised InvoiceNotFound>   ->  InvoiceNotFound raised here, as itself
 
         1. The message as a stream of chunks — the DTO by its identity, its values, the
-           request context; the context, the trace and who the call acts for as metadata.
+           request context; the bounded context, the trace and who the call acts for as metadata.
         2. One streaming call, with the address's deadline.
         3. Final: the answer's message, or the failure raised as `_raised` says.
         """

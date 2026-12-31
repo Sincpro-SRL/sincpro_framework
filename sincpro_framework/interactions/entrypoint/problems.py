@@ -23,7 +23,8 @@ def registered(bounded_context: "BoundedContext") -> list[type[Interaction[Any]]
 
 
 def find_interaction_problems(bounded_context: "BoundedContext") -> list[str]:
-    """What the interactions `bounded_context` registered declare that will hurt, one sentence each.
+    """What the interactions `bounded_context` registered declare that will hurt, one sentence
+    each.
 
     - `expires` past the lifetime of the store's entries (`entry_ttl`): the entry is gone
       before its deadline, and its `release` never runs.

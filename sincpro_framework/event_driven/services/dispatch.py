@@ -95,14 +95,16 @@ class EventDispatch:
         return declared.from_json(json.loads(event.as_json()))
 
     def heard_already(self, bounded_context: BoundedContext, event: DomainEvent) -> bool:
-        """Whether `bounded_context` already handled this event — a redelivery after another bus failed."""
+        """Whether `bounded_context` already handled this event — a redelivery after another bus
+        failed."""
         return (
             self.receipts is not None
             and self.receipts.get(f"{RECEIPT}:{bounded_context.name}:{event.id}") is not None
         )
 
     def save_receipt(self, bounded_context: BoundedContext, event: DomainEvent) -> None:
-        """Note that `bounded_context` handled this event, for `retain_for` — nothing without `receipts`."""
+        """Note that `bounded_context` handled this event, for `retain_for` — nothing without
+        `receipts`."""
         if self.receipts is not None:
             self.receipts.set(
                 f"{RECEIPT}:{bounded_context.name}:{event.id}", b"1", self.retain_for

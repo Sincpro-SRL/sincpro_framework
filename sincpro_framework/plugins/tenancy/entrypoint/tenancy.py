@@ -18,9 +18,9 @@ block, `self.tenancy` reaches it from a handler — the same use case behind eac
 | a tenant's lifecycle, told | the built-in `PutTenant` | `self.tenancy.put_tenant(tenant)` |
 
 The nearest declaration wins and a use case that declares nothing inherits its caller's; called
-alone, it is what the bus says — `tenancy.on(billing, when_undeclared=...)`: isolated (the default),
-watched or left alone. Nothing here is required by the rest of the framework, and nothing of it
-is required here.
+alone, it is what the bus says — `tenancy.on(billing, when_undeclared=...)`: isolated (the
+default), watched or left alone. Nothing here is required by the rest of the framework, and
+nothing of it is required here.
 """
 
 from collections.abc import Callable, Iterable, Sequence
@@ -587,9 +587,10 @@ class Tenancy:
         bounded_context: "BoundedContext",
         when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE,
     ) -> "Tenancy":
-        """Resolves and validates the tenant context of every execution of `bounded_context`, runs what its
-        use cases declare, and injects this object in its handlers as `self.tenancy`.
-        `when_undeclared` is what a use case that declares nothing gets, called alone:
+        """Resolves and validates the tenant context of every execution of `bounded_context`,
+        runs what its use cases declare, and injects this object in its handlers as
+        `self.tenancy`. `when_undeclared` is what a use case that declares nothing gets, called
+        alone:
 
             tenancy.on(billing)                                        ISOLATE — isolated
             tenancy.on(billing, when_undeclared=WhenUndeclared.WARN)   as written, logged once
@@ -602,14 +603,14 @@ class Tenancy:
     # --- what it says about itself ------------------------------------------------------
     @classmethod
     def of(cls, bounded_context: "BoundedContext") -> "Tenancy | None":
-        """The `Tenancy` on `bounded_context`, or `None` when none is — what a wire asks to publish what each
-        use case decided, as `AccessControl.of(billing)` for auth."""
+        """The `Tenancy` on `bounded_context`, or `None` when none is — what a wire asks to
+        publish what each use case decided, as `AccessControl.of(billing)` for auth."""
         found = tenancies.get(bounded_context)
         return found[0] if found is not None and isinstance(found[0], Tenancy) else None
 
     def decision_of(self, bounded_context: "BoundedContext", command: type) -> str | None:
-        """What it does with `command` on `bounded_context`, in `describe()`'s words — what a wire publishes
-        beside the operation (`x-sincpro-tenancy`).
+        """What it does with `command` on `bounded_context`, in `describe()`'s words — what a
+        wire publishes beside the operation (`x-sincpro-tenancy`).
 
             Tenancy.of(billing).decision_of(billing, CommandIssueInvoice)   ->  "isolated"
         """

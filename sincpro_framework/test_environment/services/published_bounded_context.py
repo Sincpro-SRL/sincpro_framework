@@ -1,5 +1,5 @@
-"""`PublishedBoundedContext`: what tests may ask of a running service, published as a bounded context
-of its own.
+"""`PublishedBoundedContext`: what tests may ask of a running service, published as a bounded
+context of its own.
 
     published = PublishedBoundedContext("payments")             the bounded context `payments_testing`
     published.publish_function("environment", check_readiness)  its arguments and its answer, typed

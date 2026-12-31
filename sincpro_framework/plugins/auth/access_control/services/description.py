@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 def find_declared_use_cases(
     declarations: DeclarationRegistry, bounded_contexts: Iterable["BoundedContext"]
 ) -> dict[str, AccessDeclaration | None]:
-    """What each use case of `bounded_contexts` declared, by its Command's dotted name — `None` for one
-    that declared nothing; a replaced use case answers its replacement's."""
+    """What each use case of `bounded_contexts` declared, by its Command's dotted name — `None`
+    for one that declared nothing; a replaced use case answers its replacement's."""
     declared: dict[str, AccessDeclaration | None] = {}
     for bounded_context in bounded_contexts:
         for command, handler in bounded_context.handlers().items():

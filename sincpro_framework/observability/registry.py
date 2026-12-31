@@ -37,7 +37,8 @@ class ObservabilityRegistry:
         return self._process_identity
 
     def register_tracer_provider(self, bounded_context: str, provider: Any) -> None:
-        """Store the provider built for `bounded_context` — or for the process, under `PROCESS`."""
+        """Store the provider built for `bounded_context` — or for the process, under
+        `PROCESS`."""
         self._tracer_providers[bounded_context] = provider
 
     def tracer_provider(self, bounded_context: str) -> Any | None:

@@ -111,16 +111,17 @@ class Hook(Generic[ContextT]):
 
     Context: everything a Feature of that bounded context has — `self.<name>` is any dependency
     registered on it (another repository, a client), `self.context` the request in play,
-    `self.bounded_context` the bounded context itself — resolved against the one the collection was
-    given, when it is read, so the wiring order does not matter. One instance serves every moment
-    and every request of its repository, like a Feature: state lives in locals, never in `self`.
+    `self.bounded_context` the bounded context itself — resolved against the one the collection
+    was given, when it is read, so the wiring order does not matter. One instance serves every
+    moment and every request of its repository, like a Feature: state lives in locals, never in
+    `self`.
     """
 
     _hooks: "Hooks | None" = None
 
     def _given(self) -> "BoundedContext | None":
-        """The bounded context of the collection that built this instance, `None` before it had one.
-        Read through `object.__getattribute__` so a missing `_hooks` never falls into
+        """The bounded context of the collection that built this instance, `None` before it had
+        one. Read through `object.__getattribute__` so a missing `_hooks` never falls into
         `__getattr__`, which would look it up as a dependency."""
         hooks = object.__getattribute__(self, "_hooks")
         return hooks.bounded_context if hooks is not None else None

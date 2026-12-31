@@ -24,8 +24,8 @@ from sincpro_framework.data_layer.migrations.services.system import MigrationSys
 
 
 class Migrations:
-    """The orchestrator: every registered bounded context's chains as one timeline, read, checked and
-    moved forward or back as one.
+    """The orchestrator: every registered bounded context's chains as one timeline, read,
+    checked and moved forward or back as one.
 
         migrations.status()                 where each store stands, and the timeline
         migrations.upgrade()                every pending step, in timeline order
@@ -34,8 +34,8 @@ class Migrations:
         migrations.check()                  what CI refuses, as sentences
 
     Context: it reads where each store stands from its engine and what the code declares from
-    each bounded context's manifest; a run is refused before anything executes when the code is not
-    intact or a store is ahead or dirty.
+    each bounded context's manifest; a run is refused before anything executes when the code is
+    not intact or a store is ahead or dirty.
     """
 
     def __init__(self, bounded_contexts: Sequence[BoundedContextMigrations]) -> None:
@@ -59,7 +59,8 @@ class Migrations:
         return self.system.bounded_contexts
 
     def chain(self, bounded_context: str, store: str) -> Chain:
-        """The chain of one store of one bounded context, refused when either is not registered."""
+        """The chain of one store of one bounded context, refused when either is not
+        registered."""
         return self.system.chain(bounded_context, store)
 
     def status(self) -> MigrationStatus:
@@ -110,8 +111,8 @@ class Migrations:
 
     def downgrade(self, to: str) -> list[Step]:
         """Put the whole system back to the step `to` — `"base"` for nothing applied — reverting
-        every later applied step, newest first, across every bounded context and store. Refused, before
-        anything runs, as `downgrade_plan` says."""
+        every later applied step, newest first, across every bounded context and store. Refused,
+        before anything runs, as `downgrade_plan` says."""
         return self.moves.downgrade(to)
 
     def revision(

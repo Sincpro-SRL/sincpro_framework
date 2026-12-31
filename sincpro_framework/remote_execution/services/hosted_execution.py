@@ -1,5 +1,5 @@
-"""An execution a calling service asked for, run on the context it named — what both Open Hosts
-call, whatever wire the call arrived by (`entrypoint.grpc`, `entrypoint.http`).
+"""An execution a calling service asked for, run on the bounded context it named — what both
+Open Hosts call, whatever wire the call arrived by (`entrypoint.grpc`, `entrypoint.http`).
 """
 
 import dataclasses

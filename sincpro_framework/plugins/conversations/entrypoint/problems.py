@@ -31,9 +31,9 @@ if TYPE_CHECKING:
 
 
 def _stored(bounded_context: "BoundedContext") -> list[type]:
-    """Every class the conversations of `bounded_context` read and write in its repository: each timeline's
-    message class, and what the events, the inbox, the listing and the deliveries keep — the
-    deliveries once a subscriber tells through a channel."""
+    """Every class the conversations of `bounded_context` read and write in its repository: each
+    timeline's message class, and what the events, the inbox, the listing and the deliveries
+    keep — the deliveries once a subscriber tells through a channel."""
     found: list[type] = []
     for dto, handler in bounded_context.feature_handlers().items():
         held: list[type | None] = []
@@ -58,7 +58,8 @@ def _stored(bounded_context: "BoundedContext") -> list[type]:
 
 
 def find_conversation_problems(bounded_context: "BoundedContext") -> list[str]:
-    """What the conversations `bounded_context` registered leave that will hurt, one sentence each.
+    """What the conversations `bounded_context` registered leave that will hurt, one sentence
+    each.
 
     - A conversation whose `may` is the framework's: whoever reads the record writes and reads
       its internal notes.

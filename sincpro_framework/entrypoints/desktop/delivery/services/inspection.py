@@ -53,7 +53,8 @@ def _migration_problems(migrations: Migrations) -> Iterator[str]:
 
 
 def _folders(migrations: Migrations) -> dict[str, PackedFolder | None]:
-    """The folder of the steps of each bounded context, with where it is found when it is packed."""
+    """The folder of the steps of each bounded context, with where it is found when it is
+    packed."""
     found: dict[str, PackedFolder | None] = {}
     for name, bounded_context in migrations.bounded_contexts.items():
         folder = bounded_context.folder.resolve()

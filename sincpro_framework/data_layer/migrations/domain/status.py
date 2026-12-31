@@ -75,8 +75,8 @@ class ChainStatus(ImmutableDataTransferObject):
 
 
 class MigrationStatus(ImmutableDataTransferObject):
-    """Where the whole system stands: every chain by its key (`bounded_context/store`), and the one
-    timeline every `upgrade` and `downgrade` walks.
+    """Where the whole system stands: every chain by its key (`bounded_context/store`), and the
+    one timeline every `upgrade` and `downgrade` walks.
     """
 
     chains: dict[str, ChainStatus]

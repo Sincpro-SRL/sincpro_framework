@@ -3,9 +3,9 @@
     transport_for(HostedAt(Scheme.GRPC, "10.0.0.5:50051")).execute("billing", dto, {})  → Payload
     circuit_breaker_for(HostedAt.parse("grpc://b:50051?circuit_breaker=on"))  → CircuitBreaker
 
-Context: one transport per address, shared by every context and thread that reaches it. `http`
-is the standard library's; `grpc` is imported only when an address names it, so the core needs no
-extra.
+Context: one transport per address, shared by every bounded context and thread that reaches it.
+`http` is the standard library's; `grpc` is imported only when an address names it, so the core
+needs no extra.
 """
 
 from datetime import timedelta
@@ -27,10 +27,10 @@ def circuit_breaker_for(hosted_at: HostedAt) -> CircuitBreaker | None:
     state where the calling context stores its leases, so every replica sharing that store stops
     calling a service that does not answer. `None` when the address asks for none, as by default.
 
-    It counts only what this process's transport raised (`error.unreached`): the context not
-    reached, or no answer back. Whatever the hosting service raised — even its own
-    `CircuitOpen`, an outcome it does not know, a context it could not reach — is its answer:
-    it is up, and an outage behind it never cuts its callers off.
+    It counts only what this process's transport raised (`error.unreached`): the bounded context
+    not reached, or no answer back. Whatever the hosting service raised — even its own
+    `CircuitOpen`, an outcome it does not know, a bounded context it could not reach — is its
+    answer: it is up, and an outage behind it never cuts its callers off.
     """
     if not hosted_at.circuit_breaker:
         return None

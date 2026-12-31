@@ -1,4 +1,5 @@
-"""The context as a bus holds it: `billing.context(...)`, `self.context`, `billing.current_context()`.
+"""The context as a bus holds it: `billing.context(...)`, `self.context`,
+`billing.current_context()`.
 
     with billing.context({"tenant_id": "acme", "user_id": "ana"}):     a scope for the block
         billing(CommandIssueInvoice(...))                              reads tenant_id, user_id
@@ -30,8 +31,8 @@ if TYPE_CHECKING:
 
 
 class FrameworkContext:
-    """`billing.context(...)`: a scope of the bus for the block — or, with `global_scope`, what the
-    bus publishes for every execution of its own."""
+    """`billing.context(...)`: a scope of the bus for the block — or, with `global_scope`, what
+    the bus publishes for every execution of its own."""
 
     def __init__(
         self,

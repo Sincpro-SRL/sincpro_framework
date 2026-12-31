@@ -8,10 +8,10 @@ of the project's runs through `Depends(bus_call(billing))` — so neither skips 
 Context — the contextvar trap. Identity is a `ContextVar`, and FastAPI runs each synchronous
 dependency in a worker thread with a *copy* of the context: an identity set there is gone in the
 next thread. So the credentials are only read here, in an async dependency with no I/O, and
-authentication and `billing(dto)` run together on one of the bus's async threads (`on_async_thread`).
-The bus is called, never `execute`: the access guard, idempotency, caching, the Feature's span and
-Sentry apply by construction. A FastAPI dependency is never authorization — `AccessControl` inside
-the bus stays the only guard.
+authentication and `billing(dto)` run together on one of the bus's async threads
+(`on_async_thread`). The bus is called, never `execute`: the access guard, idempotency, caching,
+the Feature's span and Sentry apply by construction. A FastAPI dependency is never authorization
+— `AccessControl` inside the bus stays the only guard.
 """
 
 from collections.abc import Awaitable, Callable, Mapping
@@ -150,7 +150,8 @@ def run_on_bus(
     credentials: Credentials | None,
     context: RequestContext,
 ) -> Any:
-    """Run `dto` on `bounded_context` as the request's caller — in the worker thread `call` hands it to.
+    """Run `dto` on `bounded_context` as the request's caller — in the worker thread `call`
+    hands it to.
 
         run_on_bus(billing, CommandIssueInvoice(total=10), creds, context)
         ->  ResponseIssueInvoice(...)
@@ -184,9 +185,9 @@ def run_on_bus(
 
 
 def bus_call(bounded_context: BoundedContext) -> Callable[..., Awaitable[BusCall]]:
-    """A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bounded_context` the way
-    every generated route does — on the bus's async threads: its own (`async_threads=`), or the
-    process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`).
+    """A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bounded_context`
+    the way every generated route does — on the bus's async threads: its own (`async_threads=`),
+    or the process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`).
 
     Context: a hand-written route that called `billing(dto)` itself would run in the event loop,
     and lose the identity to a thread copy; through `call` it is the generated route's path,

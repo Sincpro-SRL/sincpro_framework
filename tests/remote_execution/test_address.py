@@ -128,10 +128,13 @@ def test_an_unknown_option_is_a_warning_and_the_address_still_serves(caplog):
     ("written", "said"),
     [
         ("billing-svc:50051", "names no scheme — write grpc://billing-svc:50051"),
-        ("ftp://b:1", "'ftp' is not a scheme a context is reached by"),
+        ("ftp://b:1", "'ftp' is not a scheme a bounded context is reached by"),
         ("grpc://b", "'grpc://b': 'b' is not <host>:<port>"),
         ("grpc://:1", "':1' is not <host>:<port>"),
-        ("grpc://b:1/billing", "a path (/billing) is not part of a context's address"),
+        (
+            "grpc://b:1/billing",
+            "a path (/billing) is not part of a bounded context's address",
+        ),
         ("http://b:1?timeout=abc", "timeout=abc is not a number of seconds"),
         ("grpc://b:1?timeout=0", "a timeout of 0s never answers"),
         (

@@ -6,9 +6,10 @@
     wiring.guard(billing)                   # what auth.on(billing) does
     wiring.guard(test_bus, replaced=auth)   # what other.on(test_bus, replaces=auth) does
 
-Context: a bus is wired through an extension (`billing.extend`), so a generation `fresh()` makes runs
-the same wiring against itself; the registry of who guards each bus (`guarded_bounded_contexts`) is where
-an entrypoint and another bounded context find the one guarding it.
+Context: a bus is wired through an extension (`billing.extend`), so a generation `fresh()` makes
+runs the same wiring against itself; the registry of who guards each bus
+(`guarded_bounded_contexts`) is where an entrypoint and another bounded context find the one
+guarding it.
 """
 
 import functools
@@ -189,7 +190,8 @@ class GuardRegistry:
         dto: Any,
     ) -> exceptions.AuthError | None:
         """Why `identity` — the one in play when none is given — may not run `command` on
-        `bounded_context`, without running it: the very decision the bus's guard takes. `None` when it may.
+        `bounded_context`, without running it: the very decision the bus's guard takes. `None`
+        when it may.
 
         Context: a bus another `AccessControl` guards is answered by that one, and a bus nobody
         guards runs anything — `None`.

@@ -52,8 +52,8 @@ class ContextExecutions:
         new_id: Callable[[], str] = new_entity_id,
         owner: Any = None,
     ) -> AbstractContextManager[ContextNode]:
-        """The node of one execution of `dto` on `bounded_context`, in play until the block ends — its
-        identity minted by the one rule: continuing the chain of the event it runs, of the
+        """The node of one execution of `dto` on `bounded_context`, in play until the block ends
+        — its identity minted by the one rule: continuing the chain of the event it runs, of the
         execution that called it, or of what its entrance was handed.
 
             with context_executions.opened(CreateInvoice(...), "billing", ContextLevel.FEATURE) as node:

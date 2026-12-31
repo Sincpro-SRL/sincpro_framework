@@ -1,9 +1,9 @@
-"""`MigrationSystem`: the registered bounded contexts, read and checked — what the code declares and
-where each store stands; it moves nothing and writes nothing.
+"""`MigrationSystem`: the registered bounded contexts, read and checked — what the code declares
+and where each store stands; it moves nothing and writes nothing.
 
-Context: what the code declares is read from each bounded context's manifest, fresh on every call — the
-files are the truth, and `revision` / `hash` rewrite them between calls; where a store stands is
-asked of its engine.
+Context: what the code declares is read from each bounded context's manifest, fresh on every
+call — the files are the truth, and `revision` / `hash` rewrite them between calls; where a
+store stands is asked of its engine.
 """
 
 from collections.abc import Sequence
@@ -56,8 +56,8 @@ def _linear_problems(key: str, steps: Sequence[Step]) -> list[str]:
 
 
 class MigrationSystem:
-    """Every registered bounded context's chains: looked up, read from the manifests and the stores,
-    and checked — the part `Moves` and `Authoring` share.
+    """Every registered bounded context's chains: looked up, read from the manifests and the
+    stores, and checked — the part `Moves` and `Authoring` share.
 
         system = MigrationSystem([common_migrations, billing_migrations])
         system.status()                 where each store stands, and the timeline
@@ -117,7 +117,8 @@ class MigrationSystem:
         return self.bounded_contexts[step.bounded_context].engines[step.store]
 
     def chain(self, bounded_context: str, store: str) -> Chain:
-        """The chain of one store of one bounded context, refused when either is not registered."""
+        """The chain of one store of one bounded context, refused when either is not
+        registered."""
         return self.bounded_context(bounded_context).chain(store)
 
     def manifest(self, bounded_context: BoundedContextMigrations) -> Manifest:
@@ -127,8 +128,8 @@ class MigrationSystem:
         return Manifest.read(bounded_context.folder, bounded_context.name)
 
     def chains(self) -> list[tuple[Chain, list[Step]]]:
-        """Every chain of every bounded context — each registered store with the steps its manifest
-        lists, an empty chain for a store that has no step yet.
+        """Every chain of every bounded context — each registered store with the steps its
+        manifest lists, an empty chain for a store that has no step yet.
         """
         chains: list[tuple[Chain, list[Step]]] = []
         for bounded_context in self.bounded_contexts.values():

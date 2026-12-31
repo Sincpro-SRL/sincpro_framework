@@ -222,9 +222,9 @@ def _body_without(command: type, path_fields: Sequence[str]) -> dict[str, Any]:
 
 
 def operation_extra(bounded_context: BoundedContext, command: type) -> dict[str, Any]:
-    """`openapi_extra` of the operation answering `command` on `bounded_context` — its `security`, what it
-    requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the
-    schemes it names, whether it runs once.
+    """`openapi_extra` of the operation answering `command` on `bounded_context` — its
+    `security`, what it requires (`x-sincpro-requires`), what tenancy does with it
+    (`x-sincpro-tenancy`), the schemes it names, whether it runs once.
 
     Context: a hand-written route passes it to `openapi_extra=` so its document says what a
     generated route's says — who may call it and the `Idempotency-Key` it needs.
@@ -276,8 +276,8 @@ def _kind_of_error(error: type) -> exceptions.FailureKind:
 def problem_responses(
     bounded_context: BoundedContext, command: type, errors: Iterable[type] = ()
 ) -> dict[int | str, dict[str, Any]]:
-    """`responses=` of the operation answering `command` on `bounded_context`: every problem it can answer,
-    as `application/problem+json` — `errors` adds the domain errors it declares.
+    """`responses=` of the operation answering `command` on `bounded_context`: every problem it
+    can answer, as `application/problem+json` — `errors` adds the domain errors it declares.
 
     Context: a hand-written route passes it to `responses=` so a client generated from the
     document knows each status it may get, and that every one is a `Problem`.

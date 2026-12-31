@@ -365,6 +365,7 @@ class FrameworkSettings(SincproConfig):
     at once as there are threads; the next ones wait their turn (`docs/core/async.md`)."""
 
     context_map: list[BoundedContextAddress] = []
-    """Where bounded contexts are hosted by another service — `[{bounded_context: billing, at: grpc://…}]`."""
+    """Where bounded contexts are hosted by another service — `[{bounded_context: billing, at:
+    grpc://…}]`."""
     context_map_override: str | None = None
     """`$ENV:SINCPRO_CONTEXT_MAP` — `billing=grpc://host:port?timeout=5,…`, winning per context."""

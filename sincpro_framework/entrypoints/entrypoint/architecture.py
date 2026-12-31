@@ -253,9 +253,9 @@ RESERVED_PAGE_NAMES = re.compile(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)
 
 
 def _page_names(names: Iterable[str]) -> dict[str, str]:
-    """The page name of each bounded context — its own name —, checked before anything is written: one
-    portable path segment, never `index` (the composition's page), and no two equal on a
-    filesystem that ignores case."""
+    """The page name of each bounded context — its own name —, checked before anything is
+    written: one portable path segment, never `index` (the composition's page), and no two equal
+    on a filesystem that ignores case."""
     pages = {name: name for name in names}
     unfit = sorted(
         name
@@ -283,8 +283,9 @@ def export_architecture_view(
 ) -> str:
     """Write the architecture view of `targets` into `directory`: `index.md` and `index.json`
     for the whole composition, `<name>.md` and `<name>.json` for each bounded context — or for
-    `bounded_context` alone — and answer the map's version. What a person opens and what an agent reads
-    come from the same structure; every page name is checked before the first is written.
+    `bounded_context` alone — and answer the map's version. What a person opens and what an
+    agent reads come from the same structure; every page name is checked before the first is
+    written.
 
         export_architecture_view(registry.all(), "docs/architecture")    ->  "4f0a…"
     """

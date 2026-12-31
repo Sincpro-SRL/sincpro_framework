@@ -174,8 +174,8 @@ class BusGuard:
         """`identity` in the tenant this call acts in, with what it holds there — what every
         decision below is taken for.
 
-        1. Something selects the tenants of this bus (`TenantSelection` — `Tenancy.on(billing)`): its
-           answer, or its refusal.
+        1. Something selects the tenants of this bus (`TenantSelection` —
+           `Tenancy.on(billing)`): its answer, or its refusal.
         2. Nothing does: an identity of a tenant in that one alone — `PermissionDenied` when its
            caller names another —, one of no tenant where its caller says.
         Final: resolved in it (`resolved_in`) — what the code enters by itself changes nothing of

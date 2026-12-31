@@ -11,8 +11,9 @@ from sincpro_framework.plugins.tenancy import Tenancy
 
 
 def operation_security(bounded_context: Any, dto: type) -> dict[str, Any]:
-    """`security` and `x-sincpro-requires` of the operation answering `dto` on `bounded_context`, when the
-    bus is guarded — the fragment every OpenAPI host of the REST wire shares.
+    """`security` and `x-sincpro-requires` of the operation answering `dto` on
+    `bounded_context`, when the bus is guarded — the fragment every OpenAPI host of the REST
+    wire shares.
 
         operation_security(billing, CommandIssueInvoice)    # @auth.requires("invoice.issue")
         ->  {"security": [{"static": []}], "x-sincpro-requires": ["invoice.issue"],
@@ -48,9 +49,9 @@ def operation_security(bounded_context: Any, dto: type) -> dict[str, Any]:
 
 
 def operation_tenancy(bounded_context: Any, dto: type) -> dict[str, str]:
-    """`x-sincpro-tenancy` of the operation answering `dto` on `bounded_context` — what tenancy does with it,
-    in `tenancy.describe()`'s words —, when a `Tenancy` is on the bus: a frontend reads whether
-    it must name a tenant; nothing when no `Tenancy` is.
+    """`x-sincpro-tenancy` of the operation answering `dto` on `bounded_context` — what tenancy
+    does with it, in `tenancy.describe()`'s words —, when a `Tenancy` is on the bus: a frontend
+    reads whether it must name a tenant; nothing when no `Tenancy` is.
 
         operation_tenancy(billing, CommandIssueInvoice)   ->  {"x-sincpro-tenancy": "isolated"}
         operation_tenancy(<a bus with no Tenancy>, X)     ->  {}

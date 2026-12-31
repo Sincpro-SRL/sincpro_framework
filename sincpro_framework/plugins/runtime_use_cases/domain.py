@@ -10,8 +10,9 @@ class RuntimeUseCase(ImmutableDataTransferObject):
     """A DTO: it is saved in a store and arrives from outside the process, as an HTTP body."""
 
     name: str
-    """Unique in its bounded context; its module is `sincpro_runtime.<bounded_context>.<name>`. Its
-    Commands are routed by their identity, `<bounded_context>.<Class>`, as the ones in code are."""
+    """Unique in its bounded context; its module is `sincpro_runtime.<bounded_context>.<name>`.
+    Its Commands are routed by their identity, `<bounded_context>.<Class>`, as the ones in code
+    are."""
 
     source: str
     """A Python module: its Commands, its Responses and the one Feature or ApplicationService

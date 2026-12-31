@@ -1,7 +1,8 @@
 """What a call to a bounded context hosted elsewhere raises.
 
     BoundedContextUnavailable     it did not run — nobody answered, the service there does not host
-                           the context, or the address's circuit is open; a retry may succeed
+                           the bounded context, or the address's circuit is open; a retry may
+                           succeed
     BoundedContextOutcomeUnknown  it may have run — the call was sent and no answer came back
     BoundedContextTimeout         the deadline passed after the call was sent: an outcome unknown
     DTODoesNotFit          a DTO or an answer does not fit the class that rebuilds it
@@ -37,9 +38,9 @@ class InvalidAddress(ProgrammingError, ValueError):
 
 
 class Unreachable(Exception):
-    """An error this process's transport raises when the context was not reached or did not
-    answer — `unreached` — and the hosting service may raise too, rebuilt here as its answer:
-    never `unreached`, whatever it says.
+    """An error this process's transport raises when the bounded context was not reached or did
+    not answer — `unreached` — and the hosting service may raise too, rebuilt here as its
+    answer: never `unreached`, whatever it says.
 
         BoundedContextUnavailable("billing at b:50051 is not answering", unreached=True).unreached  ->  True
         <a BoundedContextUnavailable the hosting service raised, rebuilt here>.unreached          ->  False
@@ -56,8 +57,9 @@ class Unreachable(Exception):
 
     @property
     def unreached(self) -> bool:
-        """Whether this process's transport raised it because the context was not reached or did
-        not answer — what an address's circuit counts; never what the hosting service raised.
+        """Whether this process's transport raised it because the bounded context was not
+        reached or did not answer — what an address's circuit counts; never what the hosting
+        service raised.
         """
         return self.__unreached__ is True
 
@@ -78,9 +80,9 @@ class BoundedContextFailed(ExternalServiceError):
 
 
 class BoundedContextUnavailable(Unreachable, ServiceUnavailableError):
-    """It did not run: nobody answered where the context is hosted, the service there does not
-    host it, or the address's circuit is open — calls that went on not reaching it stopped for a
-    while. A retry may succeed."""
+    """It did not run: nobody answered where the bounded context is hosted, the service there
+    does not host it, or the address's circuit is open — calls that went on not reaching it
+    stopped for a while. A retry may succeed."""
 
     retry_after: timedelta | None = None
     """How long to wait before a retry — what is left of an open circuit; a second when unsaid."""

@@ -25,8 +25,9 @@ if TYPE_CHECKING:
 
 
 def decision_of(bounded_context: "BoundedContext", command: type) -> str | None:
-    """What tenancy does with `command` on `bounded_context`, in `describe()`'s words — what a wire publishes
-    beside each operation (`x-sincpro-tenancy`); `None` when no `Tenancy` is on the bus.
+    """What tenancy does with `command` on `bounded_context`, in `describe()`'s words — what a
+    wire publishes beside each operation (`x-sincpro-tenancy`); `None` when no `Tenancy` is on
+    the bus.
 
         decision_of(billing, CommandIssueInvoice)   ->  "isolated"
         decision_of(billing, QueryHealth)           ->  "undeclared: isolated by the bus"

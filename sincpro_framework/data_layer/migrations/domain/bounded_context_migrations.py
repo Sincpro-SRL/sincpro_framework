@@ -5,8 +5,8 @@
     chat_migrations.store("main", AlembicEngine(tables.metadata, database))
     chat_migrations.store("messages", MongoEngine(client))      # an engine the project wrote
 
-Context: the folder holds the bounded context's `meta_migration.json` and one folder of step bodies
-per store — `<folder>/<store>/`.
+Context: the folder holds the bounded context's `meta_migration.json` and one folder of step
+bodies per store — `<folder>/<store>/`.
 """
 
 from collections.abc import Mapping
@@ -33,8 +33,8 @@ class BoundedContextMigrations:
         self._engines: dict[str, MigrationEngine] = {}
 
     def store(self, name: str, engine: MigrationEngine) -> None:
-        """Declares a store of the bounded context and the engine that migrates it; a name declared
-        twice is refused as `ValueError`.
+        """Declares a store of the bounded context and the engine that migrates it; a name
+        declared twice is refused as `ValueError`.
         """
         if name in self._engines:
             raise ValueError(f"'{self.name}' already has a store {name}")
@@ -46,8 +46,9 @@ class BoundedContextMigrations:
         return self._engines
 
     def chain(self, store: str) -> Chain:
-        """The chain of one of the bounded context's stores, its bodies under `<folder>/<store>`; a
-        store not declared is refused as `MigrationRefused` naming the declared ones.
+        """The chain of one of the bounded context's stores, its bodies under
+        `<folder>/<store>`; a store not declared is refused as `MigrationRefused` naming the
+        declared ones.
         """
         if store not in self._engines:
             raise exceptions.MigrationRefused(

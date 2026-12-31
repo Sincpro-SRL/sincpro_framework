@@ -192,8 +192,8 @@ class DeclaredInstrument:
                 ->  ("sincpro.outcome", "sincpro.fault", "error.type")      # a timer, no by=
 
         1. A context already bound answers what it bound.
-        2. The instrument is named `{bounded context}.{use_case}.{attribute}`; a `timer` also carries
-           `sincpro.outcome`, `sincpro.fault` and `error.type` among its label keys.
+        2. The instrument is named `{bounded context}.{use_case}.{attribute}`; a `timer` also
+           carries `sincpro.outcome`, `sincpro.fault` and `error.type` among its label keys.
         Final: the `BoundInstrument`, stored for `bounded_context`.
         """
         known = self._bound.get(bounded_context)

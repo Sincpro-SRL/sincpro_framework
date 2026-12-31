@@ -4,9 +4,9 @@
     serve_bounded_contexts([billing])                       the host: billing answers other services
 
 The caller's transports (`adapters/`), the Open Host that answers them (`entrypoint/`), the
-execution, the wire and the failure codec both sides run (`services/`), where a context is hosted,
-what a call travels as and what a failed one raises (`domain/`). gRPC is the `[grpc]` extra and HTTP the
-`[rpc]` one: `open_host` and `open_host_routes` load them only when asked.
+execution, the wire and the failure codec both sides run (`services/`), where a bounded context
+is hosted, what a call travels as and what a failed one raises (`domain/`). gRPC is the `[grpc]`
+extra and HTTP the `[rpc]` one: `open_host` and `open_host_routes` load them only when asked.
 """
 
 from typing import TYPE_CHECKING, Any

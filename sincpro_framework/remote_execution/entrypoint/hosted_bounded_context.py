@@ -1,5 +1,6 @@
-"""`HostedBoundedContextMixin`: what a `BoundedContext` mixes in to stand for a bounded context another
-service hosts — a reference that forwards every call — or to host its own for other services.
+"""`HostedBoundedContextMixin`: what a `BoundedContext` mixes in to stand for a bounded context
+another service hosts — a reference that forwards every call — or to host its own for other
+services.
 
 Context: the context map (`hosted_by` in the settings) is read when the bus is created; a bus a
 process serves (`run_here`) runs here whatever the map says.
@@ -43,7 +44,7 @@ from sincpro_framework.remote_execution.services.transports import (
 
 
 class HostedBoundedContextMixin:
-    """What a `BoundedContext` adds to be reached where its context is hosted, or to host it."""
+    """What a `BoundedContext` adds to be reached where it is hosted, or to host it."""
 
     _registrations: list[Callable[[Any], Any]]
     handler_of: Callable[[type], "type | None"]
@@ -62,7 +63,7 @@ class HostedBoundedContextMixin:
 
     def _reach_at(self, hosted_at: HostedAt) -> None:
         """Point this bus at the service hosting it — said once in the logs, so a process's start
-        shows every context it reaches elsewhere."""
+        shows every bounded context it reaches elsewhere."""
         self._hosted_at = hosted_at
         self.logger.info(
             f"{self.name} is hosted at {hosted_at}: this bus forwards every call"
@@ -75,7 +76,8 @@ class HostedBoundedContextMixin:
         self._hosted_at: HostedAt | None = None
         """Where another service hosts this bounded context — the context map, or `hosted_by`."""
         self._runs_here: bool = False
-        """Run in this process whatever the map says — it serves the context (`run_here`)."""
+        """Run in this process whatever the map says — it serves the bounded context
+        (`run_here`)."""
         self._circuit_breaker: CircuitBreaker | bool | None = None
         """What `hosted_by(circuit_breaker=...)` said: a circuit breaker of the project's, the address's own one
         (`True`), none (`False`) — or nothing (`None`): the address decides."""
@@ -113,13 +115,14 @@ class HostedBoundedContextMixin:
     def _forwarded(
         self, hosted_at: HostedAt, dto: Any, context: Mapping[str, Any]
     ) -> Payload:
-        """The call sent where the context is hosted — through its circuit breaker, when it has one: while
-        the service goes on not answering, `BoundedContextUnavailable` at once, with the seconds left as
-        its `retry_after`, instead of every call waiting out the deadline.
+        """The call sent where the bounded context is hosted — through its circuit breaker, when
+        it has one: while the service goes on not answering, `BoundedContextUnavailable` at
+        once, with the seconds left as its `retry_after`, instead of every call waiting out the
+        deadline.
 
         Context: admitted apart from the call, so only this circuit's refusal becomes
-        `BoundedContextUnavailable` — a `CircuitOpen` the hosting service raised is its answer, and
-        arrives as itself.
+        `BoundedContextUnavailable` — a `CircuitOpen` the hosting service raised is its answer,
+        and arrives as itself.
         """
         transport = transport_for(hosted_at)
         breaker = self._guarding(hosted_at)
@@ -142,9 +145,9 @@ class HostedBoundedContextMixin:
         return answer
 
     def _executed_where_hosted(self, dto: Any, return_type: Any) -> Any:
-        """The DTO executed by the service hosting this context, answered as `return_type` — or
-        the response its handler here declares, or the class this bus registers under the
-        answer's identity; its JSON values when none of them says.
+        """The DTO executed by the service hosting this bounded context, answered as
+        `return_type` — or the response its handler here declares, or the class this bus
+        registers under the answer's identity; its JSON values when none of them says.
 
         Context: it is handed the flow of the execution calling it (`context_scopes.flow`) —
         caused by that execution and in its flow (`handed_on`). The process, the global and a
@@ -209,14 +212,16 @@ class HostedBoundedContextMixin:
 
     @property
     def is_reference(self) -> bool:
-        """Whether this bus is a reference to a context another service hosts: a client with the
-        face of the bus — never built here, no Feature instantiated, no dependency resolved —
-        that forwards every call. A context this process runs (`run_here`) never is one."""
+        """Whether this bus is a reference to a bounded context another service hosts: a client
+        with the face of the bus — never built here, no Feature instantiated, no dependency
+        resolved — that forwards every call. A bounded context this process runs (`run_here`)
+        never is one."""
         return self._hosted_at is not None and not self._runs_here
 
     def run_here(self) -> None:
-        """Run this context in this process, whatever the context map says — what serving it
-        does (`serve`, an open host), so a service whose map names itself never calls itself.
+        """Run this bounded context in this process, whatever the context map says — what
+        serving it does (`serve`, an open host), so a service whose map names itself never calls
+        itself.
         """
         if not self._runs_here:
             self._runs_here = True
@@ -225,9 +230,9 @@ class HostedBoundedContextMixin:
     def hosted_by(
         self, address: HostedAt | str, circuit_breaker: CircuitBreaker | bool | None = None
     ) -> None:
-        """Execute every DTO of this context on the service at `address` — what the context map
-        says, in code: a URL, or the typed address — and, when `circuit` says, stop calling it
-        while it does not answer.
+        """Execute every DTO of this bounded context on the service at `address` — what the
+        context map says, in code: a URL, or the typed address — and, when `circuit` says, stop
+        calling it while it does not answer.
 
             billing.hosted_by("grpc://10.0.0.5:50051?timeout=5")
             billing.hosted_by(HostedAt(Scheme.HTTPS, "billing-service:443", timeout=5))
