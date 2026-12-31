@@ -68,8 +68,7 @@ sequenceDiagram
 from datetime import timedelta
 
 from sincpro_framework import UseFramework
-from sincpro_framework.context import store_context_in, use_context
-from sincpro_framework.context.domain.sessions import Session
+from sincpro_framework.context import Session, store_context_in, use_context
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 store_context_in(InMemoryKeyValue())                     # RedisKeyValue(redis), with replicas
@@ -95,11 +94,13 @@ with sales.context({"tenant_id": "acme"}):
 ```python
 from datetime import UTC, datetime
 
-from sincpro_framework.context.services.sessions import Sessions
+from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.test_environment.unit import ManualClock
 
 clock = ManualClock(datetime(2027, 1, 4, 8, 0, tzinfo=UTC))      # a Monday, moved by hand
-tills = Sessions(InMemoryKeyValue(now=clock.now), timedelta(hours=8), timedelta(days=7), now=clock.now)
+by_hand = KeyValueContexts(InMemoryKeyValue(now=clock.now))
+tills = use_context().sessions(timedelta(hours=8), at_most=timedelta(days=7), store=by_hand)
+tills.now = clock.now
 
 used, abandoned = tills.open({"user_id": "ana"}), tills.open({"user_id": "luis"})
 for _ in range(27):                                              # every six hours, for 162 hours
