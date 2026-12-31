@@ -1,7 +1,7 @@
 """What the conversations a bus registered leave that will hurt — read at startup, one sentence
 each.
 
-    find_problems(shop)
+    find_conversation_problems(shop)
     ->  ["shop.OrderConversation does not override may: whoever reads an order writes and reads
           its internal notes", …]
 """
@@ -57,7 +57,7 @@ def _stored(bus: "UseFramework") -> list[type]:
     return found
 
 
-def find_problems(bus: "UseFramework") -> list[str]:
+def find_conversation_problems(bus: "UseFramework") -> list[str]:
     """What the conversations `bus` registered leave that will hurt, one sentence each.
 
     - A conversation whose `may` is the framework's: whoever reads the record writes and reads

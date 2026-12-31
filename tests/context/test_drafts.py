@@ -19,14 +19,14 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework, excepti
 from sincpro_framework.common.failures import refined_failure_kind
 from sincpro_framework.context import ContextStore, Draft, Entry, use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
-from sincpro_framework.context.domain import exceptions as context_exceptions
+from sincpro_framework.context.domain.exceptions import DraftConflict
 from sincpro_framework.context.services.drafts import Drafts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import apply_values
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.editing.drafts import refuse_stale
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.exceptions import StaleAggregate
 from sincpro_framework.test_environment.unit import ManualClock
 
 TTL = timedelta(hours=1)
@@ -76,7 +76,7 @@ def test_a_keep_naming_a_version_that_is_gone_is_a_conflict_carrying_the_current
     first = drafted.drafts.save(KEY, {"discount": "10"}, 3, expected=0)
     second = drafted.drafts.save(KEY, {"discount": "20"}, 3, expected=first.version)
 
-    with pytest.raises(context_exceptions.DraftConflict) as raised:
+    with pytest.raises(DraftConflict) as raised:
         drafted.drafts.save(KEY, {"discount": "30"}, 3, expected=first.version)
 
     assert second.version > first.version
@@ -89,7 +89,7 @@ def test_a_keep_naming_a_version_that_is_gone_is_a_conflict_carrying_the_current
 def test_starting_a_draft_over_a_live_one_is_a_conflict(drafted: Drafted):
     first = drafted.drafts.save(KEY, {"discount": "10"}, 3, expected=0)
 
-    with pytest.raises(context_exceptions.DraftConflict) as raised:
+    with pytest.raises(DraftConflict) as raised:
         drafted.drafts.save(KEY, {"discount": "99"}, 3, expected=0)
 
     assert raised.value.current == first.version
@@ -106,7 +106,7 @@ def test_of_many_keeps_naming_the_same_version_exactly_one_wins(drafted: Drafted
         try:
             drafted.drafts.save(KEY, {"n": number}, 3, expected=first.version)
             won.append(number)
-        except context_exceptions.DraftConflict:
+        except DraftConflict:
             lost.append(number)
 
     tabs = [threading.Thread(target=tab, args=(number,)) for number in range(8)]
@@ -152,7 +152,7 @@ def test_after_an_expiry_the_next_draft_starts_from_zero_and_never_repeats_a_ver
     second = drafted.drafts.save(KEY, {"discount": "20"}, 3, expected=first.version)
     drafted.clock.advance(minutes=61)
 
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         drafted.drafts.save(KEY, {"discount": "30"}, 3, expected=second.version)
     fresh = drafted.drafts.save(KEY, {"discount": "30"}, 3, expected=0)
 
@@ -169,7 +169,7 @@ def test_a_tab_holding_a_draft_from_before_an_expiry_never_overwrites_the_new_on
     drafted.clock.advance(minutes=61)
     tab_b = drafted.drafts.save(KEY, {"x": "B"}, 3, expected=0)
 
-    with pytest.raises(context_exceptions.DraftConflict) as raised:
+    with pytest.raises(DraftConflict) as raised:
         drafted.drafts.save(KEY, {"x": "A-stale"}, 3, expected=tab_a.version)
 
     assert tab_b.version != tab_a.version
@@ -187,7 +187,7 @@ def test_a_discarded_draft_is_gone_and_a_tab_holding_it_cannot_bring_it_back(
     drafted.drafts.discard(KEY)
 
     assert drafted.drafts.read(KEY) is None
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         drafted.drafts.save(KEY, {"discount": "stale"}, 3, expected=second.version)
     again = drafted.drafts.save(KEY, {"discount": "40"}, 3, expected=0)
     assert again.version > second.version
@@ -273,7 +273,7 @@ def test_a_keep_that_won_its_slot_but_did_not_move_the_head_is_still_read():
 
     assert drafts.read(KEY) == lagging
     assert kv.get(f"{RAW}:head") == str(lagging.version).encode()
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         drafts.save(KEY, {"discount": "30"}, 3, expected=first.version)
     assert drafts.save(KEY, {"discount": "30"}, 3, expected=lagging.version).version == (
         lagging.version + 1
@@ -308,7 +308,7 @@ def test_a_reader_with_a_stale_head_cannot_take_a_spent_number_or_win(expected: 
 
     kv.meanwhile = two_more_keeps
 
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         drafts.save(KEY, {"x": "R"}, 3, expected=0 if expected == "none" else first.version)
 
     current = drafts.read(KEY)
@@ -334,7 +334,7 @@ def test_under_racing_tabs_every_kept_draft_is_unique_and_the_last_is_what_read_
                     3,
                     expected=0 if seen is None else seen.version,
                 )
-            except context_exceptions.DraftConflict:
+            except DraftConflict:
                 continue
             with lock:
                 won.append(kept)
@@ -383,7 +383,7 @@ def test_every_key_of_a_draft_carries_the_ttl_over_redis():
     assert all(0 < redis.ttl(key) <= 7200 for key in kept)
     assert all(redis.ttl(key) <= 3600 for key in kept if b":listed" not in key)
     assert drafts.read(KEY) is None
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         drafts.save(KEY, {"discount": "30"}, 3, expected=second.version)
 
 
@@ -402,7 +402,7 @@ def test_a_head_the_store_evicted_is_found_again_from_the_chain():
 
     assert drafts.read(KEY) == second
     assert kv.get(f"{RAW}:head") == str(second.version).encode()
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         drafts.save(KEY, {"x": "stale"}, 3, expected=0)
     assert drafts.save(KEY, {"x": "3"}, 3, expected=second.version).version == (
         second.version + 1
@@ -490,7 +490,7 @@ def test_a_process_that_stopped_after_its_mark_and_before_its_slot_holds_the_key
 
     drafts = Drafts(KeyValueContexts(kv, entry_ttl=TTL, now=clock.now), ANA)
     assert drafts.read(KEY) is None
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         drafts.save(KEY, {"x": "2"}, 3, expected=0)
     clock.advance(seconds=11)
     kept = drafts.save(KEY, {"x": "2"}, 3, expected=0)
@@ -508,7 +508,7 @@ def test_with_every_pointer_and_mark_gone_a_new_draft_never_takes_a_living_slot(
 
     assert fresh.version not in (first.version, second.version)
     assert drafts.read(KEY) == fresh
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         drafts.save(KEY, {"x": "stale"}, 3, expected=second.version)
 
 
@@ -560,7 +560,7 @@ def test_two_tabs_edit_one_invoice_and_the_winner_is_saved(drafted: Drafted):
     tab_a = drafted.drafts.save(
         key, {"discount": Decimal("10"), "notes": ["a"]}, invoice.version, expected=0
     )
-    with pytest.raises(context_exceptions.DraftConflict) as conflict:
+    with pytest.raises(DraftConflict) as conflict:
         drafted.drafts.save(
             key,
             {"discount": Decimal("99"), "notes": ["b"]},
@@ -599,7 +599,7 @@ def test_a_draft_of_a_record_someone_saved_meanwhile_is_refused_on_activation(
     meanwhile.partner_id = "p2"
     repository.save(meanwhile)
 
-    with pytest.raises(ddd_exceptions.StaleAggregate, match="changed since draft"):
+    with pytest.raises(StaleAggregate, match="changed since draft"):
         activate(repository, drafted.drafts, key, invoice.id)
     assert drafted.drafts.read(key) is not None
     stored = repository.get(Invoice, invoice.id)
@@ -643,7 +643,7 @@ def test_a_start_judged_stopped_makes_the_slow_keep_lose_and_never_hides_the_oth
         answered["other"] = ahead.save(KEY, {"who": "other"}, 3, expected=0)
 
     kv.meanwhile = another_tab
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         slow.save(KEY, {"who": "slow"}, 3, expected=0)
 
     other = answered["other"]
@@ -673,7 +673,7 @@ def test_racing_tabs_over_a_stopped_start_leave_exactly_one_reachable_winner():
         barrier.wait()
         try:
             won.append(drafts.save(KEY, {"tab": n}, 3, expected=0))
-        except context_exceptions.DraftConflict:
+        except DraftConflict:
             pass
 
     threads = [threading.Thread(target=tab, args=(n,)) for n in range(8)]
@@ -746,7 +746,7 @@ def test_a_number_whose_slot_was_evicted_is_never_handed_out_again():
     fresh = drafts.save(KEY, {"x": "new"}, 3, expected=0)
 
     assert fresh.version > second.version and drafts.read(KEY) == fresh
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         drafts.save(KEY, {"x": "stale"}, 3, expected=second.version)
 
 
@@ -864,7 +864,7 @@ def test_memory_never_repeats_a_version_under_a_frozen_clock_and_a_tiny_ttl():
 
     assert fresh.version not in held
     for stale in held:
-        with pytest.raises(context_exceptions.DraftConflict):
+        with pytest.raises(DraftConflict):
             drafts.save(KEY, {"stale": 1}, 0, expected=stale)
 
 

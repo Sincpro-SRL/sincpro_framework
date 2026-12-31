@@ -93,7 +93,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `TITLE_OF` | The title of each kind of failure, by language — read in the call's (`ContextKey.LANG`), else the default. |
 | `TRACE_ID` | Where the bus that reported a failure leaves, on its error, the trace it failed in. |
 | `declared_retry_after` | What the error itself asks a caller to wait — `None` when it asks nothing that reads as a wait. |
-| `failure_reason` | The stable, UPPER_SNAKE reason a client switches on: the error's class when the caller may read the error (`InvoiceNotFound` → `INVOICE_NOT_FOUND`), the kind otherwise — the class of an inside failure (`OperationalError`) says what runs inside, which is not the caller's. |
+| `failure_reason` | The stable, UPPER_SNAKE reason a client switches on: the error's class when the caller may read the error (`InvoiceNotFound` → `INVOICE_NOT_FOUND`), the kind otherwise — a DTO that did not validate and a `ClientError` nobody named are `INVALID`, and the class of an inside failure (`OperationalError`) says what runs inside, which is not the caller's. |
 | `is_fault` | Whether a failure is a problem of the service — a bug, a service down, an outcome nobody knows — or an answer the caller was meant to get: what something not found, refused or invalid is. |
 | `refined_failure_kind` | The kind every wire answers a failure with: what the error declares (`failure_kind` on its class — every base of `sincpro_framework.exceptions` declares one), a request that did not validate as its DTO, and a crash for anything else. |
 | `retry_after` | How long a caller waits before retrying — `None` when retrying as it is will not help: what the error declares (`declared_retry_after`), a second when it declares nothing. |
@@ -1007,12 +1007,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `desktop_folders` | The folders of this installation. |
 | `desktop_program` | The program the manifest calls `name`. |
 
-## `sincpro_framework.entrypoints.domain.resources`
-
-| Name | What it is |
-|---|---|
-| `resource_route` | Where `dto` is served under `base`: what its handler says for it, else the table by its role, else an action of the resource — each fixed segment renamed by `segments`. |
-
 ## `sincpro_framework.entrypoints.entrypoint.route_table`
 
 | Name | What it is |
@@ -1142,7 +1136,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Sweep` | Whose expired interactions a sweep gives back. `EVERY_OWNER`, `OWNER_IN_PLAY` |
 | `TransitionNotAllowed` | The class's `transitions` do not list this method for the status the state is in. |
 | `Turns` | Whether two writes of one interaction may run at the same time. `ONE_AT_A_TIME`, `CONCURRENT` |
-| `find_problems` | What the interactions `bus` registered declare that will hurt, one sentence each. |
+| `find_interaction_problems` | What the interactions `bus` registered declare that will hurt, one sentence each. |
 
 ## `sincpro_framework.introspection`
 
@@ -1543,7 +1537,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `SubscriptionReason` | Why a person follows a conversation — what a notification says it was sent for, as GitHub's `reason` does. `AUTHOR`, `MENTIONED`, `ASSIGNED`, `MANUAL`, `MEMBER`, `LEFT` |
 | `Timeline` | A record's messages — and its own events when the response names their class — in one page, newest first; the next page is older. |
 | `TimelineEntry` | One entry of a timeline: a message — with what the reader may do with it — or one of the record's events. |
-| `find_problems` | What the conversations `bus` registered leave that will hurt, one sentence each. |
+| `find_conversation_problems` | What the conversations `bus` registered leave that will hurt, one sentence each. |
 
 ## `sincpro_framework.plugins.conversations.adapters.in_memory_channel`
 

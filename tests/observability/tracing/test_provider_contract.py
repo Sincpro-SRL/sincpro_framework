@@ -140,13 +140,13 @@ def test_no_exporter_installed_is_reported_as_failed(monkeypatch):
 
 def test_setup_never_raises_when_the_provider_explodes(monkeypatch):
     """Any unexpected failure degrades to failed:<reason>; the bus keeps working."""
-    import opentelemetry.sdk.trace as sdk_trace
+    from opentelemetry.sdk import trace
 
     def boom(**kwargs):
         raise RuntimeError("provider exploded")
 
     monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(sdk_trace, "TracerProvider", boom)
+    monkeypatch.setattr(trace, "TracerProvider", boom)
 
     assert setup_for("payment") == {
         "active": False,

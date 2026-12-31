@@ -29,7 +29,6 @@ from sincpro_framework.ddd import (
     compute,
     computed,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     Evaluation,
     FromContext,
@@ -44,6 +43,7 @@ from sincpro_framework.ddd.criteria.domain.expression import (
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.declarations import presentation_of
 from sincpro_framework.ddd.entity.entity_meta import Meta
+from sincpro_framework.ddd.exceptions import ConstraintViolation, InvalidCriteria
 from sincpro_framework.ddd.metamodel import StoreFacts, contract_of, description_of
 from sincpro_framework.ddd.reads.reads import states_of
 from sincpro_framework.ddd.repositories import Hook, Hooks
@@ -455,9 +455,7 @@ def test_a_project_that_wants_a_rule_writes_its_hook_and_reads_the_same_conditio
         def before_save(self, invoice: Invoice) -> None:
             for name, condition in presentation_of(Invoice).required_when.items():
                 if Evaluation.matches(invoice, condition) and not getattr(invoice, name):
-                    raise ddd_exceptions.ConstraintViolation(
-                        f"{name} is required for this invoice"
-                    )
+                    raise ConstraintViolation(f"{name} is required for this invoice")
 
     repository = MemoryRepository(hooks=hooks)
 
@@ -465,9 +463,9 @@ def test_a_project_that_wants_a_rule_writes_its_hook_and_reads_the_same_conditio
     repository.save(
         Invoice(partner_id="p1", payment=Payment.CARD, card_reference="**** 4242")
     )
-    with pytest.raises(ddd_exceptions.ConstraintViolation, match="card_reference"):
+    with pytest.raises(ConstraintViolation, match="card_reference"):
         repository.save(Invoice(partner_id="p1", payment=Payment.CARD))
-    with pytest.raises(ddd_exceptions.ConstraintViolation, match="bank_account"):
+    with pytest.raises(ConstraintViolation, match="bank_account"):
         repository.save(Invoice(partner_id="p1", payment=Payment.TRANSFER))
 
 
@@ -519,7 +517,7 @@ def test_a_condition_written_with_a_name_the_entity_lacks_is_refused_even_as_pla
 def test_a_condition_on_takes_a_name_and_nothing_else():
     assert Condition.on("state", Operator.EQ, "x") == Condition(field="state", value="x")
 
-    with pytest.raises(ddd_exceptions.InvalidCriteria, match="read through the entity"):
+    with pytest.raises(InvalidCriteria, match="read through the entity"):
         Condition.on(3, Operator.EQ, "x")
 
 

@@ -34,10 +34,16 @@ from sincpro_framework.ddd import (
     Widget,
     check,
     compute,
+    read_only,
+    recompute,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import read_only, recompute
 from sincpro_framework.ddd.entity.declarations import checks_of, presentation_of
+from sincpro_framework.ddd.exceptions import (
+    ChecksFailed,
+    ClientError,
+    InvalidValue,
+    ProgrammingError,
+)
 
 PRICES = {"desk": Decimal("100"), "chair": Decimal("40")}
 TERMS = {"acme": "30 days", "walk-in": "cash"}
@@ -66,7 +72,7 @@ class SaleLine:
     @check(lambda line: line.qty)
     def sells_something(self) -> None:
         if self.qty < 1:
-            raise ddd_exceptions.InvalidValue("A line sells at least one unit")
+            raise InvalidValue("A line sells at least one unit")
 
 
 @dataclass
@@ -89,14 +95,14 @@ class Sale(Entity):
     @check(lambda s: [s.delivery, s.state])
     def delivery_when_confirmed(self) -> None:
         if self.state == SaleState.CONFIRMED and self.delivery is None:
-            raise ddd_exceptions.InvalidValue("A confirmed sale needs a delivery date")
+            raise InvalidValue("A confirmed sale needs a delivery date")
 
     @check(lambda s: s.lines)
     def each_product_once(self) -> None:
         seen: set[str] = set()
         for position, line in enumerate(self.lines):
             if line.product in seen:
-                raise ddd_exceptions.InvalidValue(
+                raise InvalidValue(
                     f"{line.product} is already on the sale", ("lines", position, "product")
                 )
             seen.add(line.product)
@@ -120,7 +126,7 @@ def confirmed_without_delivery() -> Sale:
 def test_a_save_refuses_every_broken_rule_at_once_each_where_it_points():
     repository = MemoryRepository()
 
-    with pytest.raises(ddd_exceptions.ChecksFailed) as refused:
+    with pytest.raises(ChecksFailed) as refused:
         repository.save(confirmed_without_delivery())
 
     paths = [one.path for one in refused.value.failures]
@@ -129,7 +135,7 @@ def test_a_save_refuses_every_broken_rule_at_once_each_where_it_points():
 
 
 def test_a_failure_with_no_path_points_at_the_first_field_the_check_watches():
-    with pytest.raises(ddd_exceptions.ChecksFailed) as refused:
+    with pytest.raises(ChecksFailed) as refused:
         MemoryRepository().save(Sale(state=SaleState.CONFIRMED))
 
     assert [one.path for one in refused.value.failures] == [("delivery",)]
@@ -137,7 +143,7 @@ def test_a_failure_with_no_path_points_at_the_first_field_the_check_watches():
 
 
 def test_the_refusal_answers_one_field_error_per_failure():
-    with pytest.raises(ddd_exceptions.ChecksFailed) as refused:
+    with pytest.raises(ChecksFailed) as refused:
         MemoryRepository().save(confirmed_without_delivery())
 
     problem = problem_of(refused.value)
@@ -166,7 +172,7 @@ def test_a_sale_that_holds_its_rules_is_saved_with_its_computations():
 
 
 def test_a_checks_failure_is_an_invalid_value_for_whoever_handles_one():
-    with pytest.raises(ddd_exceptions.InvalidValue):
+    with pytest.raises(InvalidValue):
         MemoryRepository().save(Sale(state=SaleState.CONFIRMED))
 
 
@@ -216,12 +222,12 @@ def test_outside_a_preview_a_change_checks_nothing_the_save_checks_them_all():
 
     recompute(sale, ["state", "lines"])
 
-    with pytest.raises(ddd_exceptions.ChecksFailed):
+    with pytest.raises(ChecksFailed):
         MemoryRepository().save(sale)
 
 
 def test_a_path_that_names_no_position_is_refused():
-    with pytest.raises(ddd_exceptions.ClientError, match="lines.2.qty"):
+    with pytest.raises(ClientError, match="lines.2.qty"):
         recompute(Sale(lines=[SaleLine()]), ["lines.qty"])
 
 
@@ -336,7 +342,7 @@ def test_a_check_that_names_no_field_is_refused_when_the_class_is_read():
         def rule(self) -> None:
             pass
 
-    with pytest.raises(ddd_exceptions.ProgrammingError, match="rule's @check names nothing"):
+    with pytest.raises(ProgrammingError, match="rule's @check names nothing"):
         checks_of(Broken)
 
 
@@ -424,7 +430,7 @@ def test_a_draft_is_warned_and_saved_and_its_save_is_refused_until_the_rule_hold
     assert [one.path for one in drafted.warnings] == [("delivery",)]
     assert drafted.sale.payment_term == "30 days"
 
-    with pytest.raises(ddd_exceptions.ChecksFailed), bus.context(who):
+    with pytest.raises(ChecksFailed), bus.context(who):
         bus(
             CommandEditSale(id="S-1", version=drafted.draft.version, action=EditAction.SAVE),
             ResponseEditSale,
@@ -462,7 +468,7 @@ def test_a_warning_of_a_check_names_its_rule_and_says_it_blocks_the_save():
 
 
 def test_a_refusal_names_the_rule_of_each_field_error():
-    with pytest.raises(ddd_exceptions.ChecksFailed) as refused:
+    with pytest.raises(ChecksFailed) as refused:
         MemoryRepository().save(Sale(state=SaleState.CONFIRMED))
 
     assert [one.rule for one in problem_of(refused.value).errors] == [

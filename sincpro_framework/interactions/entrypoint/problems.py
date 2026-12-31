@@ -1,7 +1,7 @@
 """What the interactions a bus registered declare that will hurt — read at startup, one
 sentence each.
 
-    find_problems(sales)  ->  ["sales.Room.cancel takes an interaction's call but is no ..."]
+    find_interaction_problems(sales)  ->  ["sales.Room.cancel takes an interaction's call but is no ..."]
 """
 
 from typing import TYPE_CHECKING, Any
@@ -22,7 +22,7 @@ def registered(bus: "UseFramework") -> list[type[Interaction[Any]]]:
     return found
 
 
-def find_problems(bus: "UseFramework") -> list[str]:
+def find_interaction_problems(bus: "UseFramework") -> list[str]:
     """What the interactions `bus` registered declare that will hurt, one sentence each.
 
     - `expires` past the lifetime of the store's entries (`entry_ttl`): the entry is gone

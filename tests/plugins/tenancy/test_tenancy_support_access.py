@@ -26,7 +26,10 @@ from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
 )
 from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
 from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
-from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import (
+    PermissionDenied,
+    Unauthenticated,
+)
 from sincpro_framework.plugins.tenancy import (
     CloseSupportAccess,
     LeaveTenant,
@@ -242,10 +245,10 @@ def test_a_member_who_leaves_a_tenant_is_signed_out_of_its_sessions_there_only(d
         billing("support-leave", tenancy)(CommandLeave(subject="user:ana", tenant="globex"))
 
     assert set(memberships.tenants_of("user:ana")) == {"acme"}
-    with pytest.raises(auth_exceptions.Unauthenticated, match="session revoked"):
+    with pytest.raises(Unauthenticated, match="session revoked"):
         issuer.refresh(refresh_of(in_globex))
     still = issuer.refresh(refresh_of(in_acme))
-    with pytest.raises(auth_exceptions.PermissionDenied, match="no member of globex"):
+    with pytest.raises(PermissionDenied, match="no member of globex"):
         issuer.refresh(refresh_of(still), tenant="globex")
 
 

@@ -32,7 +32,10 @@ from sincpro_framework.entrypoints.adapters.grpc.wire import (
     scalar_to_struct,
     struct_to_scalar,
 )
-from sincpro_framework.entrypoints.adapters.mcp import auth as mcp_auth
+from sincpro_framework.entrypoints.adapters.mcp.auth import (
+    acting_for_tool_call,
+    token_verifier,
+)
 from sincpro_framework.entrypoints.adapters.mcp.mcp import fastmcp_callable
 from sincpro_framework.entrypoints.adapters.rpc.errors import (
     PERMISSION_DENIED,
@@ -68,7 +71,7 @@ from sincpro_framework.remote_execution.services.hosted_execution import execute
 from sincpro_framework.test_environment.unit import AuthProviderContract
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
     AUDIT = "billing.audit"
 
@@ -90,18 +93,20 @@ class _Challenging(StaticProvider):
         return 'Bearer realm="billing"'
 
 
-ISSUER = Identity.user("user:1", tenant="bo", permissions={Perm.ISSUE})
+ISSUER = Identity.user("user:1", tenant="bo", permissions={BillingPermission.ISSUE})
 CLERK = Identity.user("user:2", tenant="bo")
 
 
-def _guarded(name: str = "wired-billing") -> tuple[UseFramework, AccessControl[Perm]]:
-    auth = AccessControl[Perm](
+def _guarded(
+    name: str = "wired-billing",
+) -> tuple[UseFramework, AccessControl[BillingPermission]]:
+    auth = AccessControl[BillingPermission](
         providers=[_Challenging({"t-issuer": ISSUER, "t-clerk": CLERK})]
     )
     billing = UseFramework(name, log_after_execution=False)
 
     @billing.feature(CommandIssue)
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     class Issue(Feature):
         def execute(self, dto: CommandIssue) -> Issued:
             return Issued(by=security.identity.subject)
@@ -152,7 +157,7 @@ def test_rpc_runs_as_the_token_and_refuses_what_it_lacks(rpc: TestClient) -> Non
     assert refused.status_code == 200
     error = refused.json()["error"]
     assert error["code"] == PERMISSION_DENIED
-    assert error["data"]["requirement"] == Perm.ISSUE
+    assert error["data"]["requirement"] == BillingPermission.ISSUE
 
 
 def test_rpc_answers_a_batch_item_by_item(rpc: TestClient) -> None:
@@ -280,7 +285,7 @@ def test_an_mcp_tool_call_acts_as_whoever_the_request_says(
 def test_fastmcp_verifies_bearers_with_the_buses_providers() -> None:
     pytest.importorskip("fastmcp")
     _, auth = _guarded("verified-billing")
-    verifier = mcp_auth.token_verifier(auth)
+    verifier = token_verifier(auth)
     verified = asyncio.run(verifier.verify_token("t-issuer"))
     assert verified is not None and verified.subject == "user:1"
     assert asyncio.run(verifier.verify_token("stolen")) is None
@@ -294,7 +299,7 @@ def test_an_mcp_tool_call_reads_the_identity_the_verifier_put_in_the_token(
     from fastmcp.server import dependencies  # pyright: ignore[reportMissingImports]
 
     billing, auth = _guarded("token-billing")
-    verified = asyncio.run(mcp_auth.token_verifier(auth).verify_token("t-issuer"))
+    verified = asyncio.run(token_verifier(auth).verify_token("t-issuer"))
     monkeypatch.setattr(dependencies, "get_access_token", lambda: verified)
     assert asyncio.run(_mcp_issue(billing)()) == {"by": "user:1"}
 
@@ -309,14 +314,14 @@ def test_a_verified_mcp_call_keeps_what_arrived_for_the_call(
     from fastmcp.server import dependencies  # pyright: ignore[reportMissingImports]
 
     billing, auth = _guarded("arrived-billing")
-    verified = asyncio.run(mcp_auth.token_verifier(auth).verify_token("t-issuer"))
+    verified = asyncio.run(token_verifier(auth).verify_token("t-issuer"))
     monkeypatch.setattr(dependencies, "get_access_token", lambda: verified)
     monkeypatch.setattr(
         dependencies,
         "get_http_request",
         lambda: _Request({**_bearer("t-issuer"), "host": "acme.app.sincpro.com"}),
     )
-    with mcp_auth.acting_for_tool_call(billing) as identity:
+    with acting_for_tool_call(billing) as identity:
         arrived = security.credentials
         assert identity.subject == "user:1" and security.presented == "t-issuer"
         assert arrived is not None and arrived.headers["host"] == "acme.app.sincpro.com"
@@ -325,7 +330,7 @@ def test_a_verified_mcp_call_keeps_what_arrived_for_the_call(
 # An ASGI app of the project's — FastAPI, Starlette
 
 
-def _project_app(billing: UseFramework, auth: AccessControl[Perm]) -> TestClient:
+def _project_app(billing: UseFramework, auth: AccessControl[BillingPermission]) -> TestClient:
     async def issue(request: Request) -> JSONResponse:
         answer = await asyncio.to_thread(billing, CommandIssue(), Issued)
         assert answer is not None
@@ -344,7 +349,10 @@ def test_a_project_app_acts_as_the_request_and_answers_refusals_by_status() -> N
     assert nobody.status_code == 401
     assert nobody.headers["www-authenticate"] == 'Bearer realm="billing"'
     denied = client.post("/invoices", headers=_bearer("t-clerk"))
-    assert (denied.status_code, denied.json()["error"]["requirement"]) == (403, Perm.ISSUE)
+    assert (denied.status_code, denied.json()["error"]["requirement"]) == (
+        403,
+        BillingPermission.ISSUE,
+    )
     assert client.post("/invoices", headers=_bearer("stolen")).status_code == 401
 
 
@@ -382,7 +390,7 @@ def test_a_project_app_keeps_what_arrived_for_the_call() -> None:
 
 def test_the_identity_crosses_to_another_service_signed_and_nothing_else_does() -> None:
     keys = {"2026-09": "a-secret-both-services-share"}
-    caller_auth = AccessControl[Perm](
+    caller_auth = AccessControl[BillingPermission](
         providers=[StaticProvider({"t-issuer": ISSUER}), ServiceTokenProvider("orders", keys)]
     )
     caller = UseFramework("orders", log_after_execution=False)
@@ -424,7 +432,7 @@ def test_a_call_made_as_the_system_crosses_when_the_tokens_say_so() -> None:
 
     def sent_as_system(tokens: ServiceTokenProvider) -> Mapping[str, str]:
         caller = UseFramework("orders", log_after_execution=False)
-        AccessControl[Perm](providers=[tokens]).on(caller)
+        AccessControl[BillingPermission](providers=[tokens]).on(caller)
         with security.as_system("nightly close"):
             return security.identity_headers("hosted-billing")
 
@@ -451,7 +459,11 @@ def test_a_call_made_as_the_system_crosses_when_the_tokens_say_so() -> None:
 def _keys() -> tuple[InMemoryApiKeys, str]:
     store = InMemoryApiKeys()
     secret = store.issue(
-        ApiKey(subject="apikey:ops-bot", tenant="bo", permissions=frozenset({Perm.AUDIT}))
+        ApiKey(
+            subject="apikey:ops-bot",
+            tenant="bo",
+            permissions=frozenset({BillingPermission.AUDIT}),
+        )
     )
     return store, secret
 
@@ -563,7 +575,7 @@ class TestApiKeyProvider(AuthProviderContract):
         return Credentials(transport="http", headers={"x-api-key": "sk_forged"})
 
     def granted_permission(self) -> str | None:
-        return Perm.AUDIT
+        return BillingPermission.AUDIT
 
 
 class TestServiceTokenProvider(AuthProviderContract):
@@ -584,7 +596,7 @@ class TestServiceTokenProvider(AuthProviderContract):
         return Credentials(transport="service", headers={HEADER: "a.b.c"})
 
     def granted_permission(self) -> str | None:
-        return Perm.ISSUE
+        return BillingPermission.ISSUE
 
 
 def test_every_door_authenticates_on_the_store_of_the_bus_it_guards() -> None:
@@ -603,7 +615,7 @@ def test_every_door_authenticates_on_the_store_of_the_bus_it_guards() -> None:
 
     members = UseFramework("members-middleware-store", log_after_execution=False)
     members.store_context_in(own)
-    auth = AccessControl[Perm](providers=[SeeingStore()])
+    auth = AccessControl[BillingPermission](providers=[SeeingStore()])
     auth.on(members)
 
     async def app(scope: Any, receive: Any, send: Any) -> None:

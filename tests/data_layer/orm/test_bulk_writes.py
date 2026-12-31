@@ -12,8 +12,12 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Re
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure import transaction_hooks
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Increment
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import All, Condition, Criteria, Operator
+from sincpro_framework.ddd.exceptions import (
+    ConstraintViolation,
+    DuplicateAggregate,
+    StaleAggregate,
+)
 from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
 from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
 
@@ -178,10 +182,10 @@ def test_an_upsert_cannot_overwrite_what_the_framework_keeps(ledger, ana):
 
 
 def test_an_upsert_of_a_stored_identity_under_another_key_is_a_duplicate_in_both(ledger, ana):
-    with pytest.raises(ddd_exceptions.DuplicateAggregate):
+    with pytest.raises(DuplicateAggregate):
         ledger.upsert(Owner(id=ana.id, name="someone else"), on=("name",))
     double = MemoryRepository(Owner(id=ana.id, name="ana"))
-    with pytest.raises(ddd_exceptions.DuplicateAggregate):
+    with pytest.raises(DuplicateAggregate):
         double.upsert(Owner(id=ana.id, name="someone else"), on=("name",))
 
 
@@ -229,7 +233,7 @@ def test_update_all_raises_the_version_so_a_stale_copy_is_still_refused(ledger, 
     ledger.update_all(Account, owned_by(ana), {"balance": 6})
 
     stale.balance = 7
-    with pytest.raises(ddd_exceptions.StaleAggregate):
+    with pytest.raises(StaleAggregate):
         ledger.save(stale)
 
 
@@ -361,7 +365,7 @@ def test_remove_all_deletes_every_matching_row(ledger, ana):
 
 def test_remove_all_is_refused_by_a_row_still_pointing_at_it(ledger, ana):
     ledger.save(Account(owner_id=ana.id, balance=1))
-    with pytest.raises(ddd_exceptions.ConstraintViolation):
+    with pytest.raises(ConstraintViolation):
         ledger.remove_all(Owner, Criteria())
 
 

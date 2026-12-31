@@ -34,7 +34,7 @@ from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticP
 fastmcp = pytest.importorskip("fastmcp")
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
 
 
@@ -336,18 +336,18 @@ def test_a_tool_call_answers_what_the_bus_answers() -> None:
     assert through_mcp == through_bus.model_dump(mode="json")
 
 
-ISSUER = Identity.user("user:1", tenant="bo", permissions={Perm.ISSUE})
+ISSUER = Identity.user("user:1", tenant="bo", permissions={BillingPermission.ISSUE})
 CLERK = Identity.user("user:2", tenant="bo")
 
 
 def _guarded() -> UseFramework:
-    auth = AccessControl[Perm](
+    auth = AccessControl[BillingPermission](
         providers=[StaticProvider({"t-issuer": ISSUER, "t-clerk": CLERK})]
     )
     bus = UseFramework("mcp-guarded", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     @mcp(destructive=False)
     class IssueInvoice(Feature):
         def execute(self, dto: CommandIssueInvoice) -> ResponseIssueInvoice:
@@ -390,7 +390,7 @@ def test_a_harmless_hint_never_authorizes_the_bus_still_decides(
 
 
 def test_a_guarded_use_case_bound_for_mcp_that_declares_nothing_is_open() -> None:
-    auth = AccessControl[Perm]()
+    auth = AccessControl[BillingPermission]()
     bus = UseFramework("mcp-undeclared", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)

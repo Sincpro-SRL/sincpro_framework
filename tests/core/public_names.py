@@ -15,8 +15,8 @@ from functools import cache
 from pathlib import Path
 
 import sincpro_framework
-from tests.core.test_exported_names import _answered_lazily as answered_lazily
-from tests.docs.test_doc_imports import _imports as documented_imports
+from tests.core.test_exported_names import answered_lazily
+from tests.docs.test_doc_imports import documented_imports
 from tests.spelled_files import is_there_as_written
 
 PACKAGE = Path(sincpro_framework.__file__).parent

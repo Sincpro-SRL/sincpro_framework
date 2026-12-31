@@ -269,15 +269,15 @@ def test_dataclass_command_rejects_a_bad_payload_as_invalid_params():
 
 
 def test_dataclass_command_becomes_an_mcp_tool_signature():
-    import inspect as inspect_module
+    import inspect
 
     from sincpro_framework.entrypoints.adapters.mcp.mcp import fastmcp_callable
 
     tool = fastmcp_callable(_packed(_instance())["DataclassCommand"])
-    parameters = inspect_module.signature(tool).parameters
+    parameters = inspect.signature(tool).parameters
 
     assert set(parameters) == {"identifier", "retries"}
-    assert parameters["identifier"].default is inspect_module.Parameter.empty
+    assert parameters["identifier"].default is inspect.Parameter.empty
     assert parameters["retries"].default == 3
 
 

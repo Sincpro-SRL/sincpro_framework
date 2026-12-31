@@ -168,7 +168,7 @@ from sincpro_framework.interactions import (
     InteractionCommand,
     InteractionNotFound,
     TransitionNotAllowed,
-    find_problems,
+    find_interaction_problems,
 )
 
 treasury = UseFramework("treasury", log_after_execution=False)
@@ -246,7 +246,7 @@ class PaymentReview(Interaction[ReviewState]):
         self.state.status = "cancelled"
 
 
-assert find_problems(treasury) == []
+assert find_interaction_problems(treasury) == []
 ```
 
 `release` is the method that ends an interaction and gives back what it held; the sweep calls it
@@ -408,7 +408,7 @@ not every entry. With no store set, the interactions live in process memory as l
 process: a sound choice for one replica that may lose its open interactions on a restart; set a
 shared store when replicas share them or they must outlive the process. `release` is needed only
 when an interaction holds something outside its state — seats, stock — to give back on expiry.
-`find_problems(bus)` names a deadline longer than the store keeps an entry, and a public method
+`find_interaction_problems(bus)` names a deadline longer than the store keeps an entry, and a public method
 that takes an interaction's call without the operation mark.
 
 ## What it does not do

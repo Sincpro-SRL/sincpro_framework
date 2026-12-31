@@ -12,8 +12,8 @@ from sincpro_framework import ApplicationService, DataTransferObject, Feature, U
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityID
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.ddd.exceptions import AggregateNotFound, DomainError
 from sincpro_framework.plugins.tenancy import Tenancy
 from sincpro_framework.plugins.tenancy.adapters.memory import (
     InMemoryMemberships,
@@ -74,7 +74,7 @@ def group(tenancy: Tenancy, repository: MemoryRepository) -> UseFramework:
         def execute(self, dto: CommandPostSale) -> ResponsePostSale:
             sale = self.repository.get(Sale, dto.sale_id)
             if sale is None:
-                raise ddd_exceptions.AggregateNotFound(dto.sale_id)
+                raise AggregateNotFound(dto.sale_id)
             sale.posted = True
             self.repository.save(sale)
             return ResponsePostSale(id=sale.id, buyer_company=sale.buyer_company)
@@ -86,7 +86,7 @@ def group(tenancy: Tenancy, repository: MemoryRepository) -> UseFramework:
             purchase = Purchase(number="C-1", source_sale_id=dto.source_sale_id)
             self.repository.save(purchase)
             if dto.fails:
-                raise ddd_exceptions.DomainError("the buyer's purchasing is closed")
+                raise DomainError("the buyer's purchasing is closed")
             return ResponseCreatePurchase(id=purchase.id)
 
     @bus.app_service(CommandConfirmSale)
@@ -144,7 +144,7 @@ def test_a_sale_confirmed_in_one_company_creates_the_purchase_in_the_other(bus, 
 
 
 def test_a_purchase_refused_undoes_the_sale_too(bus, repository):
-    with pytest.raises(ddd_exceptions.DomainError, match="purchasing is closed"):
+    with pytest.raises(DomainError, match="purchasing is closed"):
         sale = _confirm(bus, repository, fails=True)
 
     assert not repository.fetch_all(Purchase, Criteria()).items

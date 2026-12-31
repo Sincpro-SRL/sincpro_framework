@@ -27,12 +27,17 @@ from sincpro_framework import (
 )
 from sincpro_framework.common.failures import refined_failure_kind
 from sincpro_framework.context import requires_context
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.events import DomainEvent
+from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.entrypoints.services.catalog import Catalog
 from sincpro_framework.event_driven import Subscriber
 from sincpro_framework.introspection.operations import operations_of
-from sincpro_framework.remote_execution.domain import exceptions as remote_exceptions
+from sincpro_framework.remote_execution.domain.exceptions import (
+    ContextFailed,
+    ContextTimeout,
+    ContextUnavailable,
+    DTODoesNotFit,
+)
 from sincpro_framework.settings import framework_settings
 from tests.remote_execution.hosting import TRANSPORTS, host_over
 
@@ -95,7 +100,7 @@ class StockPicked(DomainEvent):
     sku: str = ""
 
 
-class OverCredit(ddd_exceptions.DomainError):
+class OverCredit(DomainError):
     """A refusal with fields of its own, and a constructor that takes them."""
 
     def __init__(self, customer: str, limit: Decimal) -> None:
@@ -323,9 +328,7 @@ def test_a_dto_missing_a_required_field_does_not_fit_and_says_which(remote):
     class Broken(DataTransferObject):
         quantity: int
 
-    with pytest.raises(
-        remote_exceptions.DTODoesNotFit, match="sku: Field required"
-    ) as refused:
+    with pytest.raises(DTODoesNotFit, match="sku: Field required") as refused:
         remote.shop(_same_name_as(CommandQuote, Broken)(quantity=1))
 
     assert refused.value.fields == ["sku: Field required"]
@@ -337,9 +340,7 @@ def test_an_answer_missing_a_field_the_caller_needs_does_not_fit_and_says_which(
         total: Decimal
         discount: Decimal
 
-    with pytest.raises(
-        remote_exceptions.DTODoesNotFit, match="the answer of contract-shop .* discount"
-    ):
+    with pytest.raises(DTODoesNotFit, match="the answer of contract-shop .* discount"):
         remote.shop(CommandQuote(sku="P-1"), ResponseQuoteNewer)
 
 
@@ -478,9 +479,7 @@ def test_an_error_arrives_as_itself_with_its_attributes(service):
 
 
 def test_an_error_whose_class_only_the_host_knows_is_context_failed(remote):
-    with pytest.raises(
-        remote_exceptions.ContextFailed, match="raised where it runs"
-    ) as failed:
+    with pytest.raises(ContextFailed, match="raised where it runs") as failed:
         remote.shop(CommandFail(how="only-here"))
 
     assert failed.value.kind.endswith("OnlyHere")
@@ -496,7 +495,7 @@ def test_a_host_that_is_down_did_not_run_it(scheme):
     shop = _shop("A", Heard(), engine=providers.Singleton(Exploding))
     shop.hosted_by(f"{scheme}://127.0.0.1:9?timeout=1")
 
-    with pytest.raises(remote_exceptions.ContextUnavailable) as unavailable:
+    with pytest.raises(ContextUnavailable) as unavailable:
         shop(CommandQuote(sku="P-1"))
 
     assert refined_failure_kind(unavailable.value) == exceptions.FailureKind.UNAVAILABLE
@@ -505,7 +504,7 @@ def test_a_host_that_is_down_did_not_run_it(scheme):
 def test_a_deadline_passed_after_the_call_was_sent_may_have_run(remote):
     remote.shop.hosted_by(f"{remote.shop.hosted_at}".replace("timeout=5", "timeout=0.2"))
 
-    with pytest.raises(remote_exceptions.ContextTimeout, match="within 0.2s") as late:
+    with pytest.raises(ContextTimeout, match="within 0.2s") as late:
         remote.shop(CommandSlow(seconds=0.4))  # past the 0.2 s deadline
 
     assert refined_failure_kind(late.value) == exceptions.FailureKind.UNKNOWN_OUTCOME

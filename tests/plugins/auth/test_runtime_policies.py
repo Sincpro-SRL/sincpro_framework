@@ -35,7 +35,7 @@ from sincpro_framework.plugins.auth.access_control.domain.access_policies import
 from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
-class P(Permission):
+class PaymentPermission(Permission):
     READ = "billing.invoice.read"
     APPROVE = "billing.payment.approve"
 
@@ -71,12 +71,12 @@ class Recorder:
 APPROVE = f"{__name__}.CommandApprovePayment"
 
 
-def billing(auth: AccessControl[P]) -> UseFramework:
+def billing(auth: AccessControl[PaymentPermission]) -> UseFramework:
     """A bus whose approval requires reading, in code — and nothing more."""
     bus = UseFramework("billing", log_after_execution=False)
 
     @bus.feature(CommandApprovePayment)
-    @auth.requires(P.READ)
+    @auth.requires(PaymentPermission.READ)
     class Approve(Feature):
         def execute(self, dto: CommandApprovePayment) -> Answer:
             return Answer(by=security.identity.subject)
@@ -90,16 +90,21 @@ def billing(auth: AccessControl[P]) -> UseFramework:
     return bus
 
 
-ANA = Identity.user("user:ana", tenant="bo", permissions={P.READ})
-BEA = Identity.user("user:bea", tenant="pe", permissions={P.READ})
+ANA = Identity.user("user:ana", tenant="bo", permissions={PaymentPermission.READ})
+BEA = Identity.user("user:bea", tenant="pe", permissions={PaymentPermission.READ})
 CARLA = Identity.user(
-    "user:carla", tenant="bo", roles={"cash.supervisor@bo"}, permissions={P.READ, P.APPROVE}
+    "user:carla",
+    tenant="bo",
+    roles={"cash.supervisor@bo"},
+    permissions={PaymentPermission.READ, PaymentPermission.APPROVE},
 )
 
 
-def guarded(store: Any = None, **options: Any) -> AccessControl[P]:
+def guarded(store: Any = None, **options: Any) -> AccessControl[PaymentPermission]:
     """An `AccessControl` that requires at runtime — on `store`, in memory when not given."""
-    return AccessControl[P](policies=store or InMemoryAccessPolicies(), **options)
+    return AccessControl[PaymentPermission](
+        policies=store or InMemoryAccessPolicies(), **options
+    )
 
 
 def run(bus: UseFramework, dto: Any, identity: Identity) -> Answer:
@@ -115,7 +120,7 @@ def test_a_requirement_added_for_every_tenant_holds_on_every_call() -> None:
     bus = billing(auth)
     assert run(bus, CommandApprovePayment(number="F-1"), ANA).by == "user:ana"
     with security.as_system("the platform"):
-        auth.policies.require(CommandApprovePayment, P.APPROVE)
+        auth.policies.require(CommandApprovePayment, PaymentPermission.APPROVE)
     with pytest.raises(PermissionDenied, match="billing.payment.approve"):
         run(bus, CommandApprovePayment(number="F-1"), ANA)
     assert run(bus, CommandApprovePayment(number="F-1"), CARLA).by == "user:carla"
@@ -149,7 +154,7 @@ def test_a_tenants_requirement_holds_for_that_tenant_alone_and_only_adds() -> No
         "user:root-bo",
         tenant="bo",
         roles={"cash.supervisor@bo"},
-        permissions={P.READ, P.APPROVE},
+        permissions={PaymentPermission.READ, PaymentPermission.APPROVE},
     )
     with security.as_identity(bo_admin):
         auth.policies.require(APPROVE, auth.role("cash.supervisor@bo"), tenant="bo")
@@ -170,11 +175,11 @@ def test_changing_them_is_bounded_by_who_administers() -> None:
     bo_admin = Identity.user("user:root-bo", tenant="bo")
     with security.as_identity(bo_admin):
         with pytest.raises(PermissionDenied, match="every tenant"):
-            auth.policies.require(APPROVE, P.APPROVE)
+            auth.policies.require(APPROVE, PaymentPermission.APPROVE)
         with pytest.raises(PermissionDenied, match="in tenant pe, not bo"):
-            auth.policies.require(APPROVE, P.APPROVE, tenant="pe")
+            auth.policies.require(APPROVE, PaymentPermission.APPROVE, tenant="pe")
     with pytest.raises(Unauthenticated):
-        auth.policies.require(APPROVE, P.APPROVE, tenant="bo")
+        auth.policies.require(APPROVE, PaymentPermission.APPROVE, tenant="bo")
 
 
 def test_what_cannot_hold_is_refused() -> None:
@@ -182,7 +187,7 @@ def test_what_cannot_hold_is_refused() -> None:
     billing(auth)
     with security.as_system("the platform"):
         with pytest.raises(InvalidGrant, match="is not a use case"):
-            auth.policies.require("billing.CommandGhost", P.APPROVE)
+            auth.policies.require("billing.CommandGhost", PaymentPermission.APPROVE)
         with pytest.raises(InvalidGrant, match="no code declares"):
             auth.policies.require(APPROVE, "billing.everything")
         with pytest.raises(InvalidGrant, match="name a permission or a role"):
@@ -192,7 +197,9 @@ def test_what_cannot_hold_is_refused() -> None:
         with pytest.raises(InvalidGrant, match="only permissions and auth.role"):
             auth.policies.require(APPROVE, cast(Any, auth.rule("mine", lambda call: True)))
     with pytest.raises(ProgrammingError, match="policies=True"):
-        AccessControl[P]().policies.require(APPROVE, P.APPROVE)
+        AccessControl[PaymentPermission]().policies.require(
+            APPROVE, PaymentPermission.APPROVE
+        )
 
 
 def test_two_contexts_with_a_command_of_one_name_never_share_what_is_added() -> None:
@@ -210,20 +217,20 @@ def test_two_contexts_with_a_command_of_one_name_never_share_what_is_added() -> 
 
     auth.on(payroll)
     with security.as_system("the platform"):
-        auth.policies.require(APPROVE, P.APPROVE)  # billing's
+        auth.policies.require(APPROVE, PaymentPermission.APPROVE)  # billing's
     assert run(payroll, CommandApprovePayment(number="S-1"), ANA).by == "user:ana"
 
 
 def test_another_replica_holds_it_once_it_checks_again() -> None:
     store, clock = InMemoryKeyValue(), Clock()
-    here, there = guarded(KeyValueAccessPolicies(store)), AccessControl[P]()
+    here, there = guarded(KeyValueAccessPolicies(store)), AccessControl[PaymentPermission]()
     billing(here)
     there_bus = billing(there)
     reader = RuntimePolicies(there, KeyValueAccessPolicies(store), clock=clock)
     there.every_call(reader.check, name="access policies")
     assert run(there_bus, CommandApprovePayment(number="F-1"), ANA).by == "user:ana"
     with security.as_system("the platform"):
-        here.policies.require(APPROVE, P.APPROVE)
+        here.policies.require(APPROVE, PaymentPermission.APPROVE)
     assert run(there_bus, CommandApprovePayment(number="F-1"), ANA).by == "user:ana"
     clock.now += 1.0
     with pytest.raises(PermissionDenied):
@@ -242,12 +249,16 @@ def test_a_weaker_administrator_never_shuts_out_a_stronger_one() -> None:
     billing(auth)
     with security.as_identity(CARLA):  # bo: holds the supervisor role and approves
         auth.policies.require(APPROVE, auth.role("cash.supervisor@bo"), tenant="bo")
-    reader_admin = Identity.user("user:reader", tenant="bo", permissions={P.READ})
+    reader_admin = Identity.user(
+        "user:reader", tenant="bo", permissions={PaymentPermission.READ}
+    )
     with security.as_identity(reader_admin):
         with pytest.raises(PermissionDenied, match="needs billing.payment.approve"):
-            auth.policies.require(CommandReadInvoice, P.APPROVE, tenant="bo")
+            auth.policies.require(CommandReadInvoice, PaymentPermission.APPROVE, tenant="bo")
         with pytest.raises(PermissionDenied, match="needs cash.supervisor@bo"):
-            auth.policies.require(APPROVE, P.READ, tenant="bo")  # what it replaces
+            auth.policies.require(
+                APPROVE, PaymentPermission.READ, tenant="bo"
+            )  # what it replaces
         with pytest.raises(PermissionDenied, match="needs cash.supervisor@bo"):
             auth.policies.release(APPROVE, tenant="bo")
 
@@ -287,7 +298,11 @@ def test_the_platform_releases_what_shut_an_administrator_out() -> None:
     bus = billing(auth)
     with security.as_identity(CARLA):
         auth.policies.require(APPROVE, auth.role("cash.supervisor@bo"), tenant="bo")
-    other_admin = Identity.user("user:root-bo", tenant="bo", permissions={P.READ, P.APPROVE})
+    other_admin = Identity.user(
+        "user:root-bo",
+        tenant="bo",
+        permissions={PaymentPermission.READ, PaymentPermission.APPROVE},
+    )
     with pytest.raises(PermissionDenied, match="holds no cash.supervisor@bo"):
         run(bus, CommandApprovePayment(number="F-1"), other_admin)
     with security.as_system("support"):
@@ -299,9 +314,11 @@ def test_a_copy_for_a_test_judges_what_is_added_with_its_own_providers() -> None
     auth = guarded()
     bus = billing(auth)
     with security.as_system("the platform"):
-        auth.policies.require(APPROVE, P.APPROVE)
+        auth.policies.require(APPROVE, PaymentPermission.APPROVE)
     test = bus.fresh()
-    tester = Identity.user("user:tester", permissions={P.READ, P.APPROVE})
+    tester = Identity.user(
+        "user:tester", permissions={PaymentPermission.READ, PaymentPermission.APPROVE}
+    )
     test_auth = auth.using(providers=[StaticProvider({"t": tester})])
     test_auth.on(test, replaces=auth)
     credentials = Credentials(transport="http", headers={"authorization": "Bearer t"})

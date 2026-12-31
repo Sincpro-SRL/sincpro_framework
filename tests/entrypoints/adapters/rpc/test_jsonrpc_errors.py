@@ -15,11 +15,17 @@ import pytest
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.common.failures import GUIDANCE_OF
 from sincpro_framework.common.naming import upper_snake
-from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
+from sincpro_framework.data_layer.caching.domain.exceptions import (
+    AlreadyInProgress,
+    KeyReused,
+)
 from sincpro_framework.ddd import Query
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError, DuplicateAggregate, StaleAggregate
 from sincpro_framework.entrypoints import RpcGateway, rpc
-from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import (
+    PermissionDenied,
+    Unauthenticated,
+)
 
 META_SCHEMA = Path(__file__).parent / "fixtures_openrpc_schema.json"
 
@@ -31,13 +37,13 @@ class HsmDown(Exception):
 
 
 RAISED: dict[str, Exception] = {
-    "domain": ddd_exceptions.DomainError("an invoice has to balance"),
-    "stale": ddd_exceptions.StaleAggregate("invoice F-1 was written by someone else"),
-    "duplicate": ddd_exceptions.DuplicateAggregate("invoice F-1 already exists"),
-    "in_progress": caching_exceptions.AlreadyInProgress("key k-1 is running"),
-    "key_reused": caching_exceptions.KeyReused("key k-1 was used for another payload"),
-    "unauthenticated": auth_exceptions.Unauthenticated("token expired"),
-    "permission_denied": auth_exceptions.PermissionDenied("user:1", "invoices.issue"),
+    "domain": DomainError("an invoice has to balance"),
+    "stale": StaleAggregate("invoice F-1 was written by someone else"),
+    "duplicate": DuplicateAggregate("invoice F-1 already exists"),
+    "in_progress": AlreadyInProgress("key k-1 is running"),
+    "key_reused": KeyReused("key k-1 was used for another payload"),
+    "unauthenticated": Unauthenticated("token expired"),
+    "permission_denied": PermissionDenied("user:1", "invoices.issue"),
     "internal": RuntimeError("postgres://admin:hunter2@db"),
     "unavailable": HsmDown("postgres://admin:hunter2@hsm"),
 }

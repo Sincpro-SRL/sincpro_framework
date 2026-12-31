@@ -10,7 +10,7 @@ import pytest
 
 from sincpro_framework import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import StaleAggregate
 
 from .contexts import lines_of
 from .ledger import Account, Entry
@@ -86,7 +86,7 @@ def test_the_second_of_two_writers_in_one_process_is_stale(
     first.name = "renamed by the first"
     ledger.save(first)
     second.name = "renamed by the second"
-    with pytest.raises(ddd_exceptions.StaleAggregate):
+    with pytest.raises(StaleAggregate):
         ledger.save(second)
 
     stored = ledger.get(Account, account_id)

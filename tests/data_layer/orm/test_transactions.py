@@ -11,10 +11,10 @@ from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Isola
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure import transaction_opening
 from sincpro_framework.data_layer.orm.sqlalchemy.services.workflows import (
-    unit_of_work as unit_of_work_module,
+    unit_of_work,
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import ConstraintViolation, DuplicateAggregate, TimedOut
 
 from .engines import fresh
 from .ledger_models import Account, Owner, account_table, bank, declare
@@ -48,18 +48,18 @@ def setting(unit: Repository, name: str) -> str:
 
 def test_a_second_owner_with_the_same_name_is_a_duplicate(ledger):
     ledger.save(Owner(name="ana"))
-    with pytest.raises(ddd_exceptions.DuplicateAggregate):
+    with pytest.raises(DuplicateAggregate):
         ledger.save(Owner(name="ana"))
 
 
 def test_an_account_of_an_owner_that_does_not_exist_is_a_constraint_violation(ledger):
-    with pytest.raises(ddd_exceptions.ConstraintViolation, match="a foreign key"):
+    with pytest.raises(ConstraintViolation, match="a foreign key"):
         ledger.save(Account(owner_id="nobody", balance=1))
 
 
 def test_an_overdraft_the_table_forbids_is_a_constraint_violation(ledger, opened):
     opened.withdraw(500)
-    with pytest.raises(ddd_exceptions.ConstraintViolation, match="a rule the table holds"):
+    with pytest.raises(ConstraintViolation, match="a rule the table holds"):
         ledger.save(opened)
 
 
@@ -73,7 +73,7 @@ def test_a_constraint_violation_is_not_retried(ledger, opened):
             account.withdraw(500)
             unit.save(account)
 
-    with pytest.raises(ddd_exceptions.ConstraintViolation):
+    with pytest.raises(ConstraintViolation):
         ledger.retrying(overdraw)
     assert len(attempts) == 1
 
@@ -179,7 +179,7 @@ class Heard:
 @pytest.fixture
 def heard(monkeypatch) -> Heard:
     listening = Heard()
-    monkeypatch.setattr(unit_of_work_module, "logger", listening)
+    monkeypatch.setattr(unit_of_work, "logger", listening)
     return listening
 
 
@@ -287,7 +287,7 @@ def test_nowait_on_a_held_row_stops_at_once_and_is_not_retried(ledger, opened):
         holder.get(Account, opened.id, for_update=True)
         # Another process: on this thread, other would join the unit of work in play.
         with ThreadPoolExecutor(max_workers=1) as elsewhere:
-            with pytest.raises(ddd_exceptions.TimedOut, match="told not to wait"):
+            with pytest.raises(TimedOut, match="told not to wait"):
                 elsewhere.submit(other.retrying, take).result()
     assert len(attempts) == 1
 
@@ -295,7 +295,7 @@ def test_nowait_on_a_held_row_stops_at_once_and_is_not_retried(ledger, opened):
 def test_a_statement_past_its_timeout_stops(ledger, opened):
     if not on_postgres(ledger):
         pytest.skip("only Postgres bounds a statement")
-    with pytest.raises(ddd_exceptions.TimedOut):
+    with pytest.raises(TimedOut):
         with ledger.context(timeout=0.05) as unit:
             unit.session.execute(text("SELECT pg_sleep(1)"))
 

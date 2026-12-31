@@ -86,8 +86,7 @@ def test_the_trace_rides_beside_the_event_across_the_process_boundary():
     configured once per process and belongs to another suite, and what is under test here is
     the carrier, not the SDK.
     """
-    from opentelemetry import context as otel_context
-    from opentelemetry import trace
+    from opentelemetry import context, trace
     from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
 
     from sincpro_framework.observability.tracing.propagation import (
@@ -96,7 +95,7 @@ def test_the_trace_rides_beside_the_event_across_the_process_boundary():
     )
 
     published_under = 0x4BF92F3577B34DA6A3CE929D0E0E4736
-    token = otel_context.attach(
+    token = context.attach(
         trace.set_span_in_context(
             NonRecordingSpan(
                 SpanContext(
@@ -111,7 +110,7 @@ def test_the_trace_rides_beside_the_event_across_the_process_boundary():
     try:
         carrier = trace_carrier()  # what `put` sends beside the payload
     finally:
-        otel_context.detach(token)
+        context.detach(token)
 
     assert carrier["traceparent"].startswith("00-4bf92f3577b34da6a3ce929d0e0e4736-")
 
@@ -138,11 +137,10 @@ def test_put_is_what_actually_sends_the_trace(background_queue):
     """What `put` hands over, read straight off the inbox: two parts, and the second is
     the trace. Asserting on the helpers alone would not catch a `put` that stopped calling
     them."""
-    from opentelemetry import context as otel_context
-    from opentelemetry import trace
+    from opentelemetry import context, trace
     from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
 
-    token = otel_context.attach(
+    token = context.attach(
         trace.set_span_in_context(
             NonRecordingSpan(
                 SpanContext(
@@ -157,7 +155,7 @@ def test_put_is_what_actually_sends_the_trace(background_queue):
     try:
         background_queue.put(TicketClosed(reason="traced"))
     finally:
-        otel_context.detach(token)
+        context.detach(token)
 
     raw, carrier = background_queue.inbox.get(timeout=30)
     written = json.loads(raw)

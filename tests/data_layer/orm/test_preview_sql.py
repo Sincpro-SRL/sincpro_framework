@@ -44,11 +44,11 @@ from sincpro_framework.ddd import (
     Specification,
     apply_values,
     compute,
+    read_only,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import read_only
 from sincpro_framework.ddd.editing.drafts import refuse_stale
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.exceptions import StaleAggregate
 
 
 @dataclass
@@ -239,7 +239,7 @@ def test_a_draft_is_activated_over_the_stored_sale_and_refused_once_someone_else
     with store.context() as repository:
         stored = repository.get(Sale, sale.id)
         assert stored is not None
-        with pytest.raises(ddd_exceptions.StaleAggregate, match="changed since draft"):
+        with pytest.raises(StaleAggregate, match="changed since draft"):
             refuse_stale(late, stored)
         assert stored.discount == Decimal("1.00")
 

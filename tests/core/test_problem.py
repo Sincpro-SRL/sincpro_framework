@@ -16,7 +16,7 @@ from sincpro_framework import (
 )
 from sincpro_framework.common.failures import GUIDANCE_OF, NEXT_STEP_OF, TITLE_OF
 from sincpro_framework.context import ContextKey, use_context
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError, DuplicateAggregate, StaleAggregate
 from sincpro_framework.plugins.auth.common.domain.exceptions import (
     PermissionDenied,
     Unauthenticated,
@@ -41,7 +41,7 @@ class TaxAuthorityDown(exceptions.ServiceUnavailableError):
     retry_after = 30
 
 
-class OverCreditLimit(ddd_exceptions.DomainError):
+class OverCreditLimit(DomainError):
     def __init__(self, limit: int) -> None:
         super().__init__(f"the customer's credit limit is {limit}")
         self.limit = limit
@@ -147,8 +147,8 @@ def test_an_error_refines_anything_else_of_its_problem():
 
 
 def test_a_duplicate_says_not_to_write_it_again_unlike_a_stale_write():
-    duplicate = problem_of(ddd_exceptions.DuplicateAggregate("invoice F-1 already exists"))
-    stale = problem_of(ddd_exceptions.StaleAggregate("invoice F-1 was written by someone"))
+    duplicate = problem_of(DuplicateAggregate("invoice F-1 already exists"))
+    stale = problem_of(StaleAggregate("invoice F-1 was written by someone"))
 
     assert (duplicate.next_step, duplicate.retryable) == (NextStep.DO_NOT_RETRY, False)
     assert (stale.next_step, stale.retryable) == (NextStep.REFRESH_AND_RETRY, True)
@@ -192,7 +192,8 @@ def test_the_title_is_read_in_the_language_of_the_call():
 
 def test_an_error_of_the_project_is_told_by_its_name_whatever_its_kind():
     """What a client switches on: the name of the error the project wrote. A DTO that does not
-    validate has none, and is told by its kind."""
+    validate and an error of the framework's own base have none, and are told by their kind.
+    """
     refused = problem_of(TaxNumberMistyped("the tax number has 12 digits"))
     with pytest.raises(ValidationError) as mistyped:
         CommandIssueInvoice.model_validate({"total": "ten"})
@@ -202,3 +203,4 @@ def test_an_error_of_the_project_is_told_by_its_name_whatever_its_kind():
         "TAX_NUMBER_MISTYPED",
     )
     assert problem_of(mistyped.value).reason == "INVALID"
+    assert problem_of(exceptions.ClientError("name at least one topic")).reason == "INVALID"

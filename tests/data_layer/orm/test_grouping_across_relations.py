@@ -22,14 +22,13 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework.context import ContextKey
 from sincpro_framework.context.entrypoint.facade import carrying
-from sincpro_framework.data_layer import exceptions as data_exceptions
+from sincpro_framework.data_layer.exceptions import InvalidCriteria, ProgrammingError
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
     archive_columns,
     entity_table,
 )
 from sincpro_framework.data_layer.repositories.memory_repository import MemoryRepository
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     Bucket,
     Condition,
@@ -45,6 +44,7 @@ from sincpro_framework.ddd.criteria import (
     Sort,
 )
 from sincpro_framework.ddd.entity import ArchivableMixin, Entity
+from sincpro_framework.ddd.exceptions import InvalidCriteria
 from sincpro_framework.ddd.money import Money
 from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
 
@@ -330,29 +330,27 @@ def test_the_order_of_a_customer_the_caller_may_not_read_is_in_the_empty_group(s
 
 
 def test_a_to_many_relation_is_never_crossed(store):
-    with pytest.raises(data_exceptions.InvalidCriteria, match="Order.lines is a to-many"):
+    with pytest.raises(InvalidCriteria, match="Order.lines is a to-many"):
         grouped(store, "lines.qty")
 
 
 def test_a_step_that_is_no_relation_is_refused_by_name(store):
-    with pytest.raises(
-        data_exceptions.InvalidCriteria, match="Order.number is not a relation"
-    ):
+    with pytest.raises(InvalidCriteria, match="Order.number is not a relation"):
         grouped(store, "number.length")
 
 
 def test_a_field_the_record_reached_does_not_have_is_refused(store):
-    with pytest.raises(ddd_exceptions.InvalidCriteria, match="'nope': no such field"):
+    with pytest.raises(InvalidCriteria, match="'nope': no such field"):
         grouped(store, "customer.nope")
 
 
 def test_a_path_with_an_empty_step_is_not_a_path():
-    with pytest.raises(ddd_exceptions.InvalidCriteria, match="not a path of fields"):
+    with pytest.raises(InvalidCriteria, match="not a path of fields"):
         GroupingLevel(field="customer..country")
 
 
 def test_the_memory_store_refuses_a_path_instead_of_guessing_it():
-    with pytest.raises(data_exceptions.ProgrammingError, match="across a relation"):
+    with pytest.raises(ProgrammingError, match="across a relation"):
         MemoryRepository().group_by_levels(
             Order, Criteria(grouping=Grouping(group_by=(GroupingLevel(field="customer"),)))
         )
@@ -361,7 +359,7 @@ def test_the_memory_store_refuses_a_path_instead_of_guessing_it():
 def test_money_is_never_summed_across_currencies(store):
     """A `Money` holds its currency with its amount: its type folds nothing, so a sum over it is
     refused instead of adding bolivianos to dollars."""
-    with pytest.raises(ddd_exceptions.InvalidCriteria, match="'sum' does not fold 'price'"):
+    with pytest.raises(InvalidCriteria, match="'sum' does not fold 'price'"):
         grouped(
             store,
             "number",

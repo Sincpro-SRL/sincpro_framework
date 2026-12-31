@@ -9,7 +9,7 @@ every project would be tied to it, and importing the module would load what most
 """
 
 from tests.core.public_names import defined_in, exported_names
-from tests.docs.test_doc_imports import _imports as documented_imports
+from tests.docs.test_doc_imports import documented_imports
 
 INSIDE = {"services", "adapters", "infrastructure"}
 EXPORTED_FROM_INSIDE = {"sincpro_framework.data_layer.orm.Database"}

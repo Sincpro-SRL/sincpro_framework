@@ -8,7 +8,7 @@ import pytest
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
 from sincpro_framework.context.adapters.stores import InMemoryContexts
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.ddd.reads.reads import named_in_type
 from sincpro_framework.exceptions import FailureKind
 from sincpro_framework.infrastructure.retry import Retry
@@ -24,7 +24,10 @@ from sincpro_framework.plugins.pipelines import (
     ResponseRuns,
     StepStatus,
 )
-from sincpro_framework.plugins.pipelines.domain import exceptions as pipelines_exceptions
+from sincpro_framework.plugins.pipelines.domain.exceptions import (
+    ProgrammingError,
+    RunNotFound,
+)
 
 
 class CommandRunIssue(DataTransferObject):
@@ -129,9 +132,9 @@ def test_retries_run_out_and_the_run_fails_with_the_last_error():
 
 
 def test_a_rule_of_the_business_is_never_retried():
-    bus, did = forge(fails=[ddd_exceptions.DomainError("no credit")], retry=Retry())
+    bus, did = forge(fails=[DomainError("no credit")], retry=Retry())
 
-    with pytest.raises(ddd_exceptions.DomainError):
+    with pytest.raises(DomainError):
         bus(CommandRunIssue(run_id="i-3"))
 
     assert did == ["close ok=False"]
@@ -220,7 +223,7 @@ def test_one_run_is_read_by_its_id():
 def test_a_run_not_kept_is_not_found():
     bus, _ = forge()
 
-    with pytest.raises(pipelines_exceptions.RunNotFound) as raised:
+    with pytest.raises(RunNotFound) as raised:
         bus(QueryIssueRun(run_id="never"))
 
     assert raised.value.failure_kind is FailureKind.NOT_FOUND
@@ -294,9 +297,7 @@ def test_a_run_read_bound_as_get_answers_the_run_read_from_the_url():
 def test_a_read_that_names_no_pipeline_says_how():
     class QueryWrong(GetRun): ...
 
-    with pytest.raises(
-        pipelines_exceptions.ProgrammingError, match=r"GetRun\[CommandRunNightly\]"
-    ):
+    with pytest.raises(ProgrammingError, match=r"GetRun\[CommandRunNightly\]"):
         QueryWrong.pipeline_command()
 
 
@@ -312,7 +313,7 @@ def test_an_await_its_input_cannot_answer_is_a_programming_error():
 
     bus.app_service(CommandRun)(Waits)
 
-    with pytest.raises(pipelines_exceptions.ProgrammingError, match="no field 'approval'"):
+    with pytest.raises(ProgrammingError, match="no field 'approval'"):
         bus(CommandRun(run_id="w-1"))
 
 

@@ -11,7 +11,7 @@ import pytest
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.common.failures import GUIDANCE_OF, TITLE_OF
 from sincpro_framework.context import ContextKey, context_propagation, use_context
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.entrypoints import rest
 from sincpro_framework.exceptions import FailureKind
 
@@ -52,7 +52,7 @@ def desk(lang_provider: bool = False) -> UseFramework:
     @rest.post("/closings")
     class Close(Feature):
         def execute(self, dto: CommandClose) -> None:
-            raise ddd_exceptions.DomainError(f"{dto.month} is already closed")
+            raise DomainError(f"{dto.month} is already closed")
 
     return bus
 

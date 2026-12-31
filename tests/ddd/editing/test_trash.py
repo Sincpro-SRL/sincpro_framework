@@ -27,9 +27,9 @@ from sincpro_framework.ddd import (
     ResponseRecords,
     Restore,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import Condition, Criteria, Operator
 from sincpro_framework.ddd.entity.entity import utc_now
+from sincpro_framework.ddd.exceptions import AggregateNotFound, DomainError
 from sincpro_framework.sincpro_abstractions import Preview
 
 
@@ -133,7 +133,7 @@ def site() -> Site:
 
         def archiving(self, banner: Banner, dto, /) -> None:
             if banner.title == "pinned":
-                raise ddd_exceptions.DomainError("a pinned banner stays")
+                raise DomainError("a pinned banner stays")
 
     return Site(bus, repository, files_deleted)
 
@@ -187,7 +187,7 @@ def test_a_dry_run_of_each_step_says_what_it_would_do_and_does_nothing(site: Sit
 def test_restoring_a_record_that_is_not_in_the_trash_is_not_found(site: Site):
     banner = a_banner(site, "summer")
 
-    with pytest.raises(ddd_exceptions.AggregateNotFound, match="is not archived"):
+    with pytest.raises(AggregateNotFound, match="is not archived"):
         site(CommandRestoreBanner(id=banner.id))
 
 
@@ -206,7 +206,7 @@ def test_a_purge_deletes_what_stayed_archived_long_enough_and_keeps_the_rest(sit
 def test_the_domain_may_refuse_a_record_the_trash(site: Site):
     pinned = a_banner(site, "pinned")
 
-    with pytest.raises(ddd_exceptions.DomainError, match="stays"):
+    with pytest.raises(DomainError, match="stays"):
         site(CommandTrashBanner(id=pinned.id))
 
     assert site.repository.get(Banner, pinned.id) is not None

@@ -123,10 +123,10 @@ def is_fault(
 def failure_reason(error: Exception, kind: exceptions.FailureKind) -> str:
     """The stable, UPPER_SNAKE reason a client switches on: the error's class when the caller may
     read the error (`InvoiceNotFound` → `INVOICE_NOT_FOUND`), the kind otherwise — a DTO that did
-    not validate is `INVALID`, and the class of an inside failure (`OperationalError`) says what
-    runs inside, which is not the caller's.
+    not validate and a `ClientError` nobody named are `INVALID`, and the class of an inside
+    failure (`OperationalError`) says what runs inside, which is not the caller's.
     """
-    if said_to_the_caller(error) is None:
+    if said_to_the_caller(error) is None or type(error) is exceptions.ClientError:
         return kind.value.upper()
     return upper_snake(type(error).__name__)
 

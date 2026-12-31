@@ -19,9 +19,9 @@ import pytest
 
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, check, compute
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_meta import FieldType
+from sincpro_framework.ddd.exceptions import InvalidValue, ProgrammingError
 from sincpro_framework.ddd.metamodel import (
     StoreFacts,
     contract_of,
@@ -89,7 +89,7 @@ def test_the_fingerprint_changes_when_what_the_entity_declares_changes():
         @check(lambda s: s.customer)
         def named_customer(self) -> None:
             if not self.customer:
-                raise ddd_exceptions.InvalidValue("A sale names its customer")
+                raise InvalidValue("A sale names its customer")
 
     assert model_of(StrictSale).fingerprint != model_of(Sale).fingerprint
 
@@ -236,7 +236,7 @@ def test_a_declaration_that_names_no_field_fails_when_it_is_compiled():
         def total_of(self) -> Decimal:
             return self.total
 
-    with pytest.raises(ddd_exceptions.ProgrammingError, match="names totl"):
+    with pytest.raises(ProgrammingError, match="names totl"):
         model_of(Broken)
 
 

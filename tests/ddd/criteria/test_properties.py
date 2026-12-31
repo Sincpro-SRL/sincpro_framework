@@ -15,8 +15,7 @@ moves the page boundary without anybody noticing.
 from dataclasses import dataclass
 from datetime import datetime
 
-from hypothesis import given
-from hypothesis import strategies as st
+from hypothesis import given, strategies
 
 from sincpro_framework.ddd.criteria import (
     Condition,
@@ -33,21 +32,21 @@ class Row:
     row_id: str
 
 
-IDS = st.lists(st.text(min_size=1, max_size=3), max_size=8, unique=True)
+IDS = strategies.lists(strategies.text(min_size=1, max_size=3), max_size=8, unique=True)
 
-KEYS = st.lists(
-    st.one_of(
-        st.text(max_size=8),
-        st.integers(),
-        st.booleans(),
-        st.none(),
-        st.datetimes(),
+KEYS = strategies.lists(
+    strategies.one_of(
+        strategies.text(max_size=8),
+        strategies.integers(),
+        strategies.booleans(),
+        strategies.none(),
+        strategies.datetimes(),
     ),
     max_size=4,
 )
 
 
-@st.composite
+@strategies.composite
 def collections(draw) -> EntityCollection[Row]:
     ids = draw(IDS)
     return EntityCollection(items=tuple(Row(row_id=one) for one in ids))
@@ -96,14 +95,14 @@ def test_every_set_operation_returns_something_that_is_not_a_page(left, right):
         assert derived.count is None
 
 
-@given(st.integers(min_value=1, max_value=200), st.booleans())
+@given(strategies.integers(min_value=1, max_value=200), strategies.booleans())
 def test_a_count_is_partial_exactly_when_it_does_not_cover_what_is_held(value, exact):
     held = EntityCollection(items=(Row("a"), Row("b")), count=Count(value=value, exact=exact))
 
     assert held.is_partial == (not exact or value > 2)
 
 
-@given(KEYS, st.text(max_size=12))
+@given(KEYS, strategies.text(max_size=12))
 def test_a_cursor_round_trips_whatever_it_was_given(keys, signature):
     assert CursorKeys.read(
         CursorKeys(keys=tuple(keys), ordering=signature).token(), signature
@@ -119,7 +118,7 @@ def test_a_cursor_keeps_the_type_of_every_key(keys):
     assert [type(key) for key in restored] == [type(key) for key in keys]
 
 
-@given(st.lists(st.text(min_size=1, max_size=4), max_size=5, unique=True))
+@given(strategies.lists(strategies.text(min_size=1, max_size=4), max_size=5, unique=True))
 def test_merging_criteria_keeps_every_condition(names):
     merged = Criteria()
     for name in names:
@@ -129,7 +128,7 @@ def test_merging_criteria_keeps_every_condition(names):
     assert ([leaf.field for leaf in where.conditions()] if where else []) == names
 
 
-@given(st.datetimes())
+@given(strategies.datetimes())
 def test_a_datetime_key_survives_with_its_microseconds(moment: datetime):
     assert CursorKeys.read(
         CursorKeys(keys=(moment,), ordering="-at").token(), "-at"

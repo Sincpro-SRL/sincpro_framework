@@ -30,7 +30,7 @@ from sincpro_framework.ddd import (
     ResponseImport,
     check,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError, ImportRefused, InvalidValue
 from sincpro_framework.ddd.repositories import Hook, Hooks
 
 WORKBOOK = Path(__file__).parent / "partners.xlsx"
@@ -58,7 +58,7 @@ class Partner(Entity):
     @check(lambda partner: partner.credit)
     def credit_is_not_negative(self) -> None:
         if self.credit < 0:
-            raise ddd_exceptions.InvalidValue("credit cannot be negative")
+            raise InvalidValue("credit cannot be negative")
 
 
 @dataclass
@@ -79,7 +79,7 @@ class InvoiceLine(Entity):
     @check(lambda line: line.quantity)
     def sells_something(self) -> None:
         if self.quantity < 1:
-            raise ddd_exceptions.InvalidValue("a line sells at least one unit")
+            raise InvalidValue("a line sells at least one unit")
 
 
 @dataclass
@@ -211,7 +211,7 @@ p-2,ACME Santa Cruz,p-1
 p-1,ACME SRL,
 """)
 
-    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+    with pytest.raises(ImportRefused) as refused:
         bus_with(MemoryRepository())(
             CommandImportPartners(content=content, format=ImportFormat.CSV)
         )
@@ -232,7 +232,7 @@ Andes Ltda,XX,0
 Sur SA,BO,-5
 """)
 
-    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+    with pytest.raises(ImportRefused) as refused:
         bus_with(repository)(
             CommandImportPartners(content=content, format=ImportFormat.CSV, batch_size=1)
         )
@@ -334,7 +334,7 @@ def test_a_child_that_breaks_a_rule_points_at_its_own_cell():
     repository = MemoryRepository().add(Product(code="SKU-7"))
     content = b'[{"number": "F-1", "lines": [{"product_id": "SKU-7", "quantity": 2}, {"product_id": "SKU-7", "quantity": 0}]}]'
 
-    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+    with pytest.raises(ImportRefused) as refused:
         bus_with(repository)(CommandImportInvoices(content=content, format=ImportFormat.JSON))
 
     assert [one.pointer for one in problem_of(refused.value).errors] == [
@@ -404,7 +404,7 @@ def test_an_excel_sheet_reads_its_numbers_dates_and_texts_as_the_fields_take_the
 
 
 def test_a_workbook_without_the_sheet_named_says_which_sheets_it_has():
-    with pytest.raises(ddd_exceptions.InvalidValue, match="it has Notes, Partners"):
+    with pytest.raises(InvalidValue, match="it has Notes, Partners"):
         bus_with(MemoryRepository())(
             CommandImportPartners(
                 content=WORKBOOK.read_bytes(), format=ImportFormat.EXCEL, sheet="Clientes"
@@ -476,7 +476,7 @@ name,country_id
 ACME SRL,XX
 """)
 
-    with pytest.raises(ddd_exceptions.ImportRefused):
+    with pytest.raises(ImportRefused):
         bus_with(MemoryRepository())(
             CommandImportPartners(content=content, format=ImportFormat.CSV, dry_run=True)
         )
@@ -491,15 +491,13 @@ p-1,ACME SRL
 """)
     bus(CommandImportPartners(content=content, format=ImportFormat.CSV))
 
-    with pytest.raises(
-        ddd_exceptions.ImportRefused, match="a Partner with @key 'p-1' exists already"
-    ):
+    with pytest.raises(ImportRefused, match="a Partner with @key 'p-1' exists already"):
         bus(
             CommandImportPartners(
                 content=content, format=ImportFormat.CSV, mode=ImportMode.CREATE
             )
         )
-    with pytest.raises(ddd_exceptions.ImportRefused, match="no Partner has @key 'p-9'"):
+    with pytest.raises(ImportRefused, match="no Partner has @key 'p-9'"):
         bus(
             CommandImportPartners(
                 content=content.replace(b"p-1", b"p-9"),
@@ -570,7 +568,7 @@ def test_two_keys_of_one_row_naming_two_records_are_refused():
     other = Partner(name="Andes Ltda")
     repository.add(other)
 
-    with pytest.raises(ddd_exceptions.ImportRefused, match="names one Partner, and id"):
+    with pytest.raises(ImportRefused, match="names one Partner, and id"):
         bus(
             CommandImportPartners(
                 content=f"@key,id,name\np-1,{other.id},ACME SRL\n".encode(),
@@ -629,7 +627,7 @@ class Album(Entity):
     @check(lambda album: album.year)
     def not_protected(self) -> None:
         if self.year == 2025:
-            raise ddd_exceptions.DomainError("2025 is protected")
+            raise DomainError("2025 is protected")
 
 
 class CommandImportAlbums(Import[Album, ResponseImport]):
@@ -651,7 +649,7 @@ def test_a_domain_error_of_one_record_fails_at_its_row_and_the_rest_is_judged():
     repository = MemoryRepository()
     content = b"name,year\nA,2024\nB,2025\nC,2025\n"
 
-    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+    with pytest.raises(ImportRefused) as refused:
         albums_bus(repository)(CommandImportAlbums(content=content, format=ImportFormat.CSV))
     skipped = albums_bus(repository)(
         CommandImportAlbums(content=content, format=ImportFormat.CSV, skip_invalid=True),
@@ -778,7 +776,7 @@ def test_a_spreadsheet_a_person_keeps_is_read_as_a_person_reads_it():
 
 
 def test_an_encoding_the_import_names_is_the_only_one_tried():
-    with pytest.raises(ddd_exceptions.InvalidValue, match="not utf-8 text"):
+    with pytest.raises(InvalidValue, match="not utf-8 text"):
         associates_bus(MemoryRepository())(
             CommandImportAssociates(
                 content=SPREADSHEET.encode("cp1252"),
@@ -796,7 +794,7 @@ def test_a_save_hook_that_refuses_a_record_refuses_it_at_its_row():
     class NoDrafts(Hook):
         def before_save(self, album: Album) -> None:
             if album.name.startswith("draft"):
-                raise ddd_exceptions.InvalidValue("a draft is not published", ("name",))
+                raise InvalidValue("a draft is not published", ("name",))
 
     repository = MemoryRepository(hooks=hooks)
     bus.add_dependency("repository", repository)

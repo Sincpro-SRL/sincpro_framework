@@ -23,7 +23,7 @@ from sincpro_framework.ddd import (
     Reference,
     apply_values,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import InvalidValue, ProgrammingError
 from sincpro_framework.ddd.metamodel import StoreFacts, contract_of, description_of
 
 
@@ -238,7 +238,7 @@ def test_a_form_keeps_a_contexts_own_key_and_refuses_an_id_that_is_no_uuid_v7():
 
     apply_values(issue, {"owner_id": "ana@acme.com", "partner_id": "7"})
     assert (issue.owner_id, issue.partner_id) == ("ana@acme.com", 7)
-    with pytest.raises(ddd_exceptions.InvalidValue):
+    with pytest.raises(InvalidValue):
         apply_values(issue, {"project_id": uuid.uuid4().hex})
     apply_values(issue, {"project_id": _dashed(minted)})
     assert issue.project_id == minted
@@ -250,24 +250,24 @@ def test_a_form_keeps_a_contexts_own_key_and_refuses_an_id_that_is_no_uuid_v7():
 
 
 def test_a_key_of_something_that_is_no_entity_is_refused_when_the_command_is_declared():
-    with pytest.raises(ddd_exceptions.ProgrammingError, match="names <class 'int'>"):
+    with pytest.raises(ProgrammingError, match="names <class 'int'>"):
 
         class CommandWrong(DataTransferObject):
             amount: EntityID[int]
 
-    with pytest.raises(ddd_exceptions.ProgrammingError, match="holds <class 'float'>"):
+    with pytest.raises(ProgrammingError, match="holds <class 'float'>"):
 
         class CommandWorse(DataTransferObject):
             share: EntityKey[Project, float]
 
-    with pytest.raises(ddd_exceptions.ProgrammingError, match="UUID v7 alone"):
+    with pytest.raises(ProgrammingError, match="UUID v7 alone"):
 
         class CommandNumberedId(DataTransferObject):
             partner: EntityID[Partner, int]
 
 
 def test_a_reference_that_names_no_context_is_refused():
-    with pytest.raises(ddd_exceptions.ProgrammingError, match="name that bounded context"):
+    with pytest.raises(ProgrammingError, match="name that bounded context"):
 
         class Orphan(Reference):
             pass

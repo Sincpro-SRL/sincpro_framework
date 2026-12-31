@@ -21,8 +21,8 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.data_layer.caching.domain.exceptions import AlreadyInProgress
+from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.observability.field_paths import field_path
 from sincpro_framework.observability.metrics import Recorder, metrics
 from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
@@ -53,7 +53,7 @@ class ResponseIssueInvoice(DataTransferObject):
     lines: int
 
 
-class InvoiceRefused(ddd_exceptions.DomainError):
+class InvoiceRefused(DomainError):
     pass
 
 
@@ -433,7 +433,7 @@ def test_a_failure_is_named_by_the_kind_its_class_declares(recorder):
     """`failure_kind = NOT_FOUND` on an error is what its callers already read on every wire:
     a dashboard that says `domain` for it hides the one kind it is looking for."""
 
-    class InvoiceNotFound(ddd_exceptions.DomainError):
+    class InvoiceNotFound(DomainError):
         failure_kind = exceptions.FailureKind.NOT_FOUND
 
     outcome = _outcome_of_a_run(_failing(InvoiceNotFound("F-9")), recorder)
@@ -447,9 +447,7 @@ def test_a_failure_is_named_by_the_kind_its_class_declares(recorder):
 
 def test_a_duplicate_that_did_not_wait_is_in_progress_not_internal(recorder):
 
-    outcome = _outcome_of_a_run(
-        _failing(caching_exceptions.AlreadyInProgress("still running")), recorder
-    )
+    outcome = _outcome_of_a_run(_failing(AlreadyInProgress("still running")), recorder)
 
     assert outcome["sincpro.outcome"] == "in_progress"
 

@@ -336,14 +336,16 @@ def test_a_port_of_the_projects_derives_the_names() -> None:
 # --- the document ---------------------------------------------------------------------------
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
 
 
 def _guarded() -> UseFramework:
-    auth = AccessControl[Perm](
+    auth = AccessControl[BillingPermission](
         providers=[
-            StaticProvider({"t-issuer": Identity.user("user:1", permissions={Perm.ISSUE})})
+            StaticProvider(
+                {"t-issuer": Identity.user("user:1", permissions={BillingPermission.ISSUE})}
+            )
         ]
     )
     idempotency = Idempotency(InMemoryKeyValue())
@@ -352,7 +354,7 @@ def _guarded() -> UseFramework:
 
     @bus.feature(CommandIssueInvoice)
     @once
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     @rpc()
     class IssueInvoice(Feature):
         def execute(self, dto: CommandIssueInvoice) -> Issued:
@@ -414,15 +416,17 @@ def _own_app(gateway: RpcGateway) -> Starlette:
 
 
 def _parity_bus() -> UseFramework:
-    auth = AccessControl[Perm](
+    auth = AccessControl[BillingPermission](
         providers=[
-            StaticProvider({"t-issuer": Identity.user("user:1", permissions={Perm.ISSUE})})
+            StaticProvider(
+                {"t-issuer": Identity.user("user:1", permissions={BillingPermission.ISSUE})}
+            )
         ]
     )
     bus = UseFramework("parity-billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     @rpc()
     class IssueInvoice(Feature):
         def execute(self, dto: CommandIssueInvoice) -> Issued:

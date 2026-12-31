@@ -1,6 +1,6 @@
 """Sentry/GlitchTip auto-instrumentation — silent when SDK or DSN is absent."""
 
-from importlib.metadata import version as installed_version
+from importlib import metadata
 from typing import Any, Dict, List
 
 import pytest
@@ -12,13 +12,13 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.observability import ObservabilityIdentity
 from sincpro_framework.observability.domain import (
     framework_identity,
+    installed_version,
+    resolve_identity,
 )
-from sincpro_framework.observability.domain import installed_version as dist_version
-from sincpro_framework.observability.domain import resolve_identity
 from sincpro_framework.observability.errors.record_error import ErrorKind, record_error
 from sincpro_framework.observability.errors.setup import setup_errors
 from sincpro_framework.observability.registry import observability_registry
@@ -50,7 +50,7 @@ class CaptureState:
 
 
 def _install_fake_sentry(monkeypatch, state: CaptureState) -> None:
-    from sincpro_framework.observability.errors import setup as sentry_mod
+    from sincpro_framework.observability.errors import setup
 
     class FakeScope:
         def __enter__(self):
@@ -96,18 +96,18 @@ def _install_fake_sentry(monkeypatch, state: CaptureState) -> None:
             state.errors.append(error)
 
     observability_registry.reset()
-    monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
+    monkeypatch.setattr(setup, "SDK_AVAILABLE", True)
     monkeypatch.setattr(
-        sentry_mod.framework_settings, "sentry_dsn", "https://key@glitchtip.example/1"
+        setup.framework_settings, "sentry_dsn", "https://key@glitchtip.example/1"
     )
     monkeypatch.setitem(__import__("sys").modules, "sentry_sdk", FakeSentry)
 
 
 def test_setup_sentry_silent_without_dsn(monkeypatch):
-    from sincpro_framework.observability.errors import setup as sentry_mod
+    from sincpro_framework.observability.errors import setup
 
-    monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
-    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", None)
+    monkeypatch.setattr(setup, "SDK_AVAILABLE", True)
+    monkeypatch.setattr(setup.framework_settings, "sentry_dsn", None)
     status = setup_errors(resolve_identity("test-bc"))
     assert status.state == "off"
     assert status.reason == "dsn_missing"
@@ -133,9 +133,9 @@ def test_record_sentry_without_dsn_does_not_capture(monkeypatch):
     """Without conf DSN the framework does not piggyback the host client."""
     state = CaptureState()
     _install_fake_sentry(monkeypatch, state)
-    from sincpro_framework.observability.errors import setup as sentry_mod
+    from sincpro_framework.observability.errors import setup
 
-    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", None)
+    monkeypatch.setattr(setup.framework_settings, "sentry_dsn", None)
     observability_registry.reset()
 
     record_error(
@@ -183,13 +183,13 @@ def test_record_sentry_captures_when_dsn_configured(monkeypatch):
 
 
 def test_package_version_of_installed_framework():
-    assert dist_version("sincpro-framework") == installed_version("sincpro-framework")
-    assert dist_version("this-dist-does-not-exist") == ""
+    assert installed_version("sincpro-framework") == metadata.version("sincpro-framework")
+    assert installed_version("this-dist-does-not-exist") == ""
 
 
 def test_framework_release_uses_package_version():
     assert framework_identity().release == (
-        f"sincpro-framework:{installed_version('sincpro-framework')}"
+        f"sincpro-framework:{metadata.version('sincpro-framework')}"
     )
 
 
@@ -400,9 +400,9 @@ def test_framework_runs_without_otel_or_sentry_packages(monkeypatch):
 
 
 def test_status_is_off_without_the_sentry_sdk(monkeypatch):
-    from sincpro_framework.observability.errors import setup as sentry_mod
+    from sincpro_framework.observability.errors import setup
 
-    monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", False)
+    monkeypatch.setattr(setup, "SDK_AVAILABLE", False)
 
     app = UseFramework("payment-cybersource", log_after_execution=False)
 
@@ -438,7 +438,7 @@ def test_status_is_on_when_conf_has_a_dsn(monkeypatch):
 
 
 def test_client_failure_does_not_break_the_bus(monkeypatch):
-    from sincpro_framework.observability.errors import setup as sentry_mod
+    from sincpro_framework.observability.errors import setup
 
     class BoomClient:
         def __init__(self, **kwargs: Any) -> None:
@@ -455,9 +455,9 @@ def test_client_failure_does_not_break_the_bus(monkeypatch):
         def capture_exception(error: Exception) -> None:
             raise AssertionError("should not capture")
 
-    monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
+    monkeypatch.setattr(setup, "SDK_AVAILABLE", True)
     observability_registry.reset()
-    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", "https://key@host/1")
+    monkeypatch.setattr(setup.framework_settings, "sentry_dsn", "https://key@host/1")
     monkeypatch.setitem(__import__("sys").modules, "sentry_sdk", BoomSentry)
 
     app = UseFramework("payment-cybersource", log_after_execution=False)
@@ -475,10 +475,10 @@ def test_client_failure_does_not_break_the_bus(monkeypatch):
 
 
 def test_setup_sentry_reports_dsn_missing(monkeypatch):
-    from sincpro_framework.observability.errors import setup as sentry_mod
+    from sincpro_framework.observability.errors import setup
 
-    monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
-    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", None)
+    monkeypatch.setattr(setup, "SDK_AVAILABLE", True)
+    monkeypatch.setattr(setup.framework_settings, "sentry_dsn", None)
 
     status = setup_errors(resolve_identity("test-bc"))
     assert status.active is False
@@ -494,10 +494,10 @@ def test_status_before_build_is_not_built():
 
 
 def test_unusable_dsn_is_dsn_missing(monkeypatch):
-    from sincpro_framework.observability.errors import setup as sentry_mod
+    from sincpro_framework.observability.errors import setup
 
-    monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
-    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", "not-a-dsn")
+    monkeypatch.setattr(setup, "SDK_AVAILABLE", True)
+    monkeypatch.setattr(setup.framework_settings, "sentry_dsn", "not-a-dsn")
 
     status = setup_errors(resolve_identity("test-bc"))
     assert status.reason == "dsn_missing"
@@ -591,7 +591,7 @@ class InvoiceNotFound(exceptions.ClientError):
     pass
 
 
-class NotEnoughCredit(ddd_exceptions.DomainError):
+class NotEnoughCredit(DomainError):
     pass
 
 

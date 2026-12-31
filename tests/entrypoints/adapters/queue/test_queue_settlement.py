@@ -27,7 +27,7 @@ from sincpro_framework.data_layer.caching import IdempotencyRecord, RecordState
 from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import StaleAggregate
 from sincpro_framework.entrypoints import QueueGateway, queue
 from sincpro_framework.entrypoints.adapters.queue import (
     DEAD_LETTER_FROM,
@@ -262,7 +262,7 @@ def test_a_conflict_is_retried():
         class IssueInvoice(Feature):
             def execute(self, dto: CommandIssueInvoice) -> None:
                 ran.append("tried")
-                raise ddd_exceptions.StaleAggregate("a newer invoice was saved")
+                raise StaleAggregate("a newer invoice was saved")
 
         return [bus]
 

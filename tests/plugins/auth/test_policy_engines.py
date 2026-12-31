@@ -40,7 +40,7 @@ class Invoice:
     total: int = 0
 
 
-class P(Permission):
+class BillingPermission(Permission):
     APPROVE = "billing.invoice.approve"
 
 
@@ -57,8 +57,8 @@ def test_authzen_asks_subject_action_resource_and_context() -> None:
         }
     )
     engine = AuthZenEngine(PDP, http=http, headers={"authorization": "Bearer pdp-token"})
-    assert engine.decide(ANA, P.APPROVE, Invoice("F-1"), {"ip": "10.0.0.1"})
-    assert not engine.decide(ANA, P.APPROVE, Invoice("F-2"))
+    assert engine.decide(ANA, BillingPermission.APPROVE, Invoice("F-1"), {"ip": "10.0.0.1"})
+    assert not engine.decide(ANA, BillingPermission.APPROVE, Invoice("F-2"))
     asked = body(http.sent[0])
     assert asked == {
         "subject": {
@@ -87,17 +87,21 @@ def test_authzen_answers_a_batch_in_one_call() -> None:
         }
     )
     assert AuthZenEngine(PDP, http=http).decide_many(
-        ANA, P.APPROVE, [Invoice("F-1"), Invoice("F-2")]
+        ANA, BillingPermission.APPROVE, [Invoice("F-1"), Invoice("F-2")]
     ) == [True, False]
     assert http.count(f"{PDP}/access/v1/evaluations") == 1
 
 
 def test_opa_allows_on_a_true_result_only() -> None:
     http = ScriptedHttp({f"POST {PDP}/v1/data/billing/allow": {"result": True}})
-    assert OpaEngine(PDP, "billing/allow", http=http).decide(ANA, P.APPROVE, Invoice("F-1"))
+    assert OpaEngine(PDP, "billing/allow", http=http).decide(
+        ANA, BillingPermission.APPROVE, Invoice("F-1")
+    )
     assert body(http.sent[0])["input"]["action"] == "billing.invoice.approve"
     undefined = ScriptedHttp({f"POST {PDP}/v1/data/billing/allow": {"decision_id": "d-1"}})
-    assert not OpaEngine(PDP, "billing/allow", http=undefined).decide(ANA, P.APPROVE)
+    assert not OpaEngine(PDP, "billing/allow", http=undefined).decide(
+        ANA, BillingPermission.APPROVE
+    )
 
 
 def test_openfga_checks_relations_and_lists_what_may_be_read() -> None:
@@ -122,17 +126,19 @@ def test_openfga_checks_relations_and_lists_what_may_be_read() -> None:
         PDP,
         "01H",
         model_id="m-1",
-        relations={P.APPROVE: "approver"},
+        relations={BillingPermission.APPROVE: "approver"},
         types={Invoice: "invoice"},
         http=http,
     )
-    assert engine.decide(ANA, P.APPROVE, Invoice("F-1"))
+    assert engine.decide(ANA, BillingPermission.APPROVE, Invoice("F-1"))
     assert body(http.sent[0])["tuple_key"] == {
         "user": "user:ana",
         "relation": "approver",
         "object": "invoice:F-1",
     }
-    assert engine.decide_many(ANA, P.APPROVE, [Invoice("F-1"), Invoice("F-2")]) == [
+    assert engine.decide_many(
+        ANA, BillingPermission.APPROVE, [Invoice("F-1"), Invoice("F-2")]
+    ) == [
         True,
         False,
     ]
@@ -147,12 +153,12 @@ def test_an_engine_that_does_not_answer_is_unavailable_never_a_refusal() -> None
         {f"POST {PDP}/access/v1/evaluation": ScriptedHttp.answer({}, status=503)}
     )
     with pytest.raises(EndpointUnavailable):
-        AuthZenEngine(PDP, http=down).decide(ANA, P.APPROVE)
+        AuthZenEngine(PDP, http=down).decide(ANA, BillingPermission.APPROVE)
     misconfigured = ScriptedHttp(
         {f"POST {PDP}/v1/data/x": ScriptedHttp.answer({"code": "unauthorized"}, status=401)}
     )
     with pytest.raises(EndpointUnavailable):
-        OpaEngine(PDP, "x", http=misconfigured).decide(ANA, P.APPROVE)
+        OpaEngine(PDP, "x", http=misconfigured).decide(ANA, BillingPermission.APPROVE)
 
 
 class CommandApprove(DataTransferObject):
@@ -175,11 +181,11 @@ def test_an_engine_decides_beside_the_provider_whose_identities_it_judges() -> N
         StaticProvider({"ana": ANA, "bea": Identity.user("user:bea")}, name="sessions"),
         AuthZenEngine(PDP, http=http),
     )
-    auth = AccessControl[P](providers=[provider])
+    auth = AccessControl[BillingPermission](providers=[provider])
     billing = UseFramework("engine-billing", log_after_execution=False)
 
     @billing.feature(CommandApprove)
-    @auth.requires(P.APPROVE)
+    @auth.requires(BillingPermission.APPROVE)
     class Approve(Feature):
         def execute(self, dto: CommandApprove) -> Approved:
             return Approved(by=security.identity.subject)

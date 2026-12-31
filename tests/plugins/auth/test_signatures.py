@@ -40,7 +40,7 @@ SECRET = "a webhook secret"
 NOW = 1_900_000_000
 
 
-class P(Permission):
+class PaymentsPermission(Permission):
     NOTIFY = "payments.payment.notify"
 
 
@@ -56,7 +56,7 @@ def webhook(**options) -> SignatureProvider:
         {"2026-09": SECRET},
         TimestampedSignature("x-gateway-signature"),
         subject="service:gateway",
-        permissions={P.NOTIFY},
+        permissions={PaymentsPermission.NOTIFY},
         clock=lambda: NOW,
         **options,
     )
@@ -79,7 +79,7 @@ def test_what_the_signer_signs_the_provider_verifies() -> None:
     assert (identity.subject, identity.kind, identity.permissions) == (
         "service:gateway",
         IdentityKind.SERVICE,
-        {P.NOTIFY},
+        {PaymentsPermission.NOTIFY},
     )
 
 
@@ -138,12 +138,12 @@ class Notified(DataTransferObject):
     paid: int
 
 
-def guarded() -> tuple[UseFramework, AccessControl[P]]:
-    auth = AccessControl[P](providers=[webhook()])
+def guarded() -> tuple[UseFramework, AccessControl[PaymentsPermission]]:
+    auth = AccessControl[PaymentsPermission](providers=[webhook()])
     payments = UseFramework("signed-payments", log_after_execution=False)
 
     @payments.feature(CommandNotify)
-    @auth.requires(P.NOTIFY)
+    @auth.requires(PaymentsPermission.NOTIFY)
     class Notify(Feature):
         def execute(self, dto: CommandNotify) -> Notified:
             return Notified(by=security.identity.subject, paid=dto.paid)
@@ -203,7 +203,7 @@ class TestSignatureProviderContract(AuthProviderContract):
         return signed(b"{}", secret="forged")
 
     def granted_permission(self) -> str | None:
-        return P.NOTIFY
+        return PaymentsPermission.NOTIFY
 
 
 def test_a_signer_never_shows_its_secret() -> None:

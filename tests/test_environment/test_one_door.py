@@ -5,7 +5,7 @@ import os
 import re
 import sys
 
-import sincpro_framework.test_environment as door
+from sincpro_framework import test_environment
 from sincpro_framework.test_environment.__main__ import main
 from sincpro_framework.test_environment.adapters.service_process import ServiceProcess
 
@@ -30,4 +30,4 @@ def test_the_guide_uses_only_names_that_exist(capsys):
         r"from sincpro_framework\.test_environment import (\([^)]*\)|[^\n]*)", guide
     )
     names = {name for line in imported for name in re.findall(r"\w+", line)}
-    assert names and names <= set(door.__all__)
+    assert names and names <= set(test_environment.__all__)

@@ -23,7 +23,7 @@ from sincpro_framework.plugins.auth import (
 from sincpro_framework.plugins.auth.grants import Category, GrantCatalog, Privilege, Role
 
 
-class P(Permission):
+class BillingPermission(Permission):
     READ = "billing.invoice.read"
     APPROVE = "billing.invoice.approve"
 
@@ -50,15 +50,19 @@ class Answer(DataTransferObject):
     may_approve: bool = False
 
 
-ANA = Identity.user("user:ana", tenant="bo", roles={"billing.manager"}, permissions={P.READ})
-BEA = Identity.user("user:bea", tenant="pe", roles={"billing.clerk"}, permissions={P.READ})
+ANA = Identity.user(
+    "user:ana", tenant="bo", roles={"billing.manager"}, permissions={BillingPermission.READ}
+)
+BEA = Identity.user(
+    "user:bea", tenant="pe", roles={"billing.clerk"}, permissions={BillingPermission.READ}
+)
 SUSPENDED = {"pe"}
 
 
-def billing() -> tuple[UseFramework, AccessControl[P]]:
+def billing() -> tuple[UseFramework, AccessControl[BillingPermission]]:
     """A billing context: health open, an invoice read by its owner, an approval for managers,
     a review asking `self.auth` by hand — and an interceptor refusing suspended tenants."""
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     bus = UseFramework("open-billing", log_after_execution=False)
     own_invoice = auth.rule(
         "its own invoice", lambda call: call.dto.owner == call.identity.subject
@@ -74,7 +78,7 @@ def billing() -> tuple[UseFramework, AccessControl[P]]:
             return Answer(by=security.identity.subject)
 
     @bus.feature(QueryInvoice)
-    @auth.requires(P.READ, own_invoice)
+    @auth.requires(BillingPermission.READ, own_invoice)
     class ReadInvoice(Feature):
         def execute(self, dto: QueryInvoice) -> Answer:
             return Answer(by=security.identity.subject)
@@ -88,7 +92,7 @@ def billing() -> tuple[UseFramework, AccessControl[P]]:
     @bus.app_service(CommandReview)
     @auth.authenticated
     class Review(ApplicationService):
-        auth: AccessControl[P]
+        auth: AccessControl[BillingPermission]
 
         def execute(self, dto: CommandReview) -> Answer:
             return Answer(
@@ -142,12 +146,18 @@ def test_a_role_is_met_by_one_of_those_named() -> None:
 
 def test_a_role_is_read_off_the_closure_a_catalog_gives() -> None:
     invoicing = Privilege("invoicing", "Invoicing", category=Category("billing", "Billing"))
-    clerk = Role("billing.clerk", "Clerk", grants={P.READ}, privilege=invoicing, sequence=10)
+    clerk = Role(
+        "billing.clerk",
+        "Clerk",
+        grants={BillingPermission.READ},
+        privilege=invoicing,
+        sequence=10,
+    )
     manager = Role(
         "billing.manager", "Manager", implies=(clerk,), privilege=invoicing, sequence=20
     )
     held = GrantCatalog([manager]).closure({"billing.manager"})
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     with security.as_identity(Identity.user("user:ana", roles=held)):
         assert auth.has_role("billing.clerk")
     with security.as_identity(Identity.user("user:bea", roles={"billing.clerk"})):
@@ -165,7 +175,7 @@ def test_every_call_intercepts_open_and_declared_use_cases_alike() -> None:
 
 
 def test_a_check_may_answer_with_a_refusal_of_its_own() -> None:
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     bus = UseFramework("step-billing", log_after_execution=False)
 
     def recent(call: AccessCall) -> bool:
@@ -190,7 +200,7 @@ def test_a_handler_asks_self_auth_in_the_same_terms() -> None:
     assert not run(bus, CommandReview(number="F-1"), BEA, tenant="bo").may_approve
     with security.as_identity(ANA):
         assert auth.allows(auth.role("billing.manager"))
-        auth.check(P.READ)
+        auth.check(BillingPermission.READ)
         with pytest.raises(PermissionDenied):
             auth.check(auth.rule("never", lambda call: False))
 
@@ -204,7 +214,7 @@ def test_a_catalog_lists_only_what_every_call_lets_through() -> None:
 
 
 def test_every_call_takes_a_name_and_answers_the_check_as_given() -> None:
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
 
     def maintenance(call: AccessCall) -> bool:
         return True
@@ -214,7 +224,7 @@ def test_every_call_takes_a_name_and_answers_the_check_as_given() -> None:
 
 
 def test_any_of_mixes_a_rule_and_a_role_its_owner_or_an_admin() -> None:
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     bus = UseFramework("owner-or-admin", log_after_execution=False)
     owner_or_admin = auth.any_of(
         auth.rule("its owner", lambda call: call.dto.owner == call.identity.subject),
@@ -246,12 +256,12 @@ def test_a_rule_asked_with_no_command_is_refused_never_a_crash() -> None:
 
 
 def test_every_call_is_raised_even_where_the_declaration_says_skip() -> None:
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     bus = UseFramework("skip-billing", log_after_execution=False)
     auth.every_call(lambda call: call.context.get("tenant_id") != "pe", name="tenant_active")
 
     @bus.feature(QueryHealth)
-    @auth.requires(P.READ, when_denied=WhenDenied.SKIP)
+    @auth.requires(BillingPermission.READ, when_denied=WhenDenied.SKIP)
     class Health(Feature):
         def execute(self, dto: QueryHealth) -> Answer:
             return Answer(by="ran")
@@ -262,9 +272,9 @@ def test_every_call_is_raised_even_where_the_declaration_says_skip() -> None:
 
 
 def test_any_of_answers_a_step_up_when_one_would_meet_it() -> None:
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     with security.as_identity(BEA), pytest.raises(Unauthenticated) as refused:
-        auth.check(auth.any_of(auth.assurance(methods={"mfa"}), P.APPROVE))
+        auth.check(auth.any_of(auth.assurance(methods={"mfa"}), BillingPermission.APPROVE))
     assert refused.value.step_up == "mfa"
 
 
@@ -275,20 +285,22 @@ def test_a_refusal_of_the_projects_own_without_a_reason_is_still_worded() -> Non
     def closed(call: AccessCall) -> bool:
         raise Closed("the ledger is closed")
 
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     with security.as_identity(BEA), pytest.raises(PermissionDenied, match="ledger is closed"):
-        auth.check(auth.any_of(auth.rule("open ledger", closed), P.APPROVE))
+        auth.check(auth.any_of(auth.rule("open ledger", closed), BillingPermission.APPROVE))
 
 
 def test_by_field_with_no_command_keeps_roles_and_rules_among_its_options() -> None:
-    auth = AccessControl[P]()
-    chosen = auth.by_field("number", {"in": auth.role("billing.clerk"), "out": P.APPROVE})
+    auth = AccessControl[BillingPermission]()
+    chosen = auth.by_field(
+        "number", {"in": auth.role("billing.clerk"), "out": BillingPermission.APPROVE}
+    )
     with security.as_identity(BEA):
         assert auth.allows(chosen)
 
 
 def test_a_rule_named_open_is_made_with_a_warning_and_a_test_copy_never_adds_checks() -> None:
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     with capture_logs() as logs:
         assert auth.rule("open", lambda call: True).name == "open"
     assert any("reads as a use case that declares nothing" in line["event"] for line in logs)
@@ -298,7 +310,7 @@ def test_a_rule_named_open_is_made_with_a_warning_and_a_test_copy_never_adds_che
 
 
 def test_by_field_hands_the_command_to_the_rule_it_chooses() -> None:
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     bus = UseFramework("by-field-rule", log_after_execution=False)
     own_invoice = auth.rule(
         "its own invoice", lambda call: call.dto.owner == call.identity.subject
@@ -323,7 +335,7 @@ def test_nobody_meets_no_requirement_by_hand_as_the_guard_decides() -> None:
     class Invoice:
         pass
 
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     always = auth.rule("always", lambda call: True)
     assert not auth.allows(always)
     with pytest.raises(Unauthenticated) as refused:
@@ -337,11 +349,13 @@ def test_nobody_meets_no_requirement_by_hand_as_the_guard_decides() -> None:
 def test_access_control_turned_off_positionally_says_so() -> None:
     """`enabled` is the second parameter: turning it off — by name or by position — checks
     nothing, and `verify()` says it first."""
-    assert AccessControl[P]((), False).verify() == ["access control is disabled"]
+    assert AccessControl[BillingPermission]((), False).verify() == [
+        "access control is disabled"
+    ]
 
 
 def test_any_of_grants_at_the_first_member_that_holds_and_asks_none_after() -> None:
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     bus = UseFramework("first-holds", log_after_execution=False)
 
     def owner(call: AccessCall) -> bool:
@@ -359,7 +373,7 @@ def test_any_of_grants_at_the_first_member_that_holds_and_asks_none_after() -> N
 
 
 def test_by_field_with_no_command_keeps_two_rules_of_one_name() -> None:
-    auth = AccessControl[P]()
+    auth = AccessControl[BillingPermission]()
     payer = auth.rule("its party", lambda call: call.identity.subject == "user:ana")
     payee = auth.rule("its party", lambda call: call.identity.subject == "user:bea")
     chosen = auth.by_field("number", {"in": payer, "out": payee})

@@ -19,7 +19,6 @@ from sincpro_framework import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     Condition,
     Criteria,
@@ -29,6 +28,7 @@ from sincpro_framework.ddd.criteria import (
     Sort,
     Specification,
 )
+from sincpro_framework.ddd.exceptions import RelationNotResolved
 
 from .event_relation_models import World, same_database, two_databases
 
@@ -286,9 +286,9 @@ def test_outside_a_unit_of_work_touching_a_relation_refuses(world: World):
     invoice = world.invoices.get(world.invoice, world.records["F-2"].id)
     assert invoice is not None
 
-    with pytest.raises(ddd_exceptions.RelationNotResolved):
+    with pytest.raises(RelationNotResolved):
         invoice.events  # noqa: B018
-    with pytest.raises(ddd_exceptions.RelationNotResolved):
+    with pytest.raises(RelationNotResolved):
         invoice.lines  # noqa: B018
 
 

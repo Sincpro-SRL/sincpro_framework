@@ -12,11 +12,11 @@ import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import Condition, Criteria
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.entity_collection import EntityCollection
 from sincpro_framework.ddd.events import ChangeTrackingMixin, EntityUpdated
+from sincpro_framework.ddd.exceptions import AggregateNotFound, DomainError, TimedOut
 from sincpro_framework.ddd.repositories import Hook, Hooks
 
 
@@ -476,7 +476,7 @@ def test_skip_locked_passes_over_and_nowait_refuses():
             open_seats = unit.search(Seats, Criteria(), for_update=True, skip_locked=True)
             assert [one.code for one in open_seats] == [free.code]
             assert unit.get(Seat, held_by_other.id, for_update=True, skip_locked=True) is None
-            with pytest.raises(ddd_exceptions.TimedOut):
+            with pytest.raises(TimedOut):
                 unit.get(Seat, held_by_other.id, for_update=True, nowait=True)
     finally:
         done.set()
@@ -492,7 +492,7 @@ def test_one_and_get_by_claim_and_answer_not_found_as_the_engine():
             unit.one(Seat, Criteria(selection=Condition(field="code", value="A1")), True)
             is seat
         )
-        with pytest.raises(ddd_exceptions.AggregateNotFound):
+        with pytest.raises(AggregateNotFound):
             unit.one(Seat, Criteria(selection=Condition(field="code", value="Z9")))
 
 
@@ -501,7 +501,7 @@ class CommandTakeSeat(DataTransferObject):
     holder: str
 
 
-class TakenElsewhere(ddd_exceptions.DomainError):
+class TakenElsewhere(DomainError):
     pass
 
 

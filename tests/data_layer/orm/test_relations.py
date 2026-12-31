@@ -565,7 +565,7 @@ def test_a_relation_that_resolves_to_nothing_says_so_instead_of_raising_a_key_er
     caller has no way to connect to the line they wrote."""
     from dataclasses import dataclass
 
-    import sqlalchemy as sa
+    import sqlalchemy
     from sqlalchemy.orm import registry
 
     from sincpro_framework.data_layer.orm import TableRelation, map_aggregates
@@ -585,10 +585,12 @@ def test_a_relation_that_resolves_to_nothing_says_so_instead_of_raising_a_key_er
     class Tail(Entity):
         head_id: str = ""
 
-    metadata = sa.MetaData()
+    metadata = sqlalchemy.MetaData()
     head_table = entity_table("rel_head", metadata)
     tail_table = entity_table(
-        "rel_tail", metadata, sa.Column("head_id", sa.String, sa.ForeignKey("rel_head.id"))
+        "rel_tail",
+        metadata,
+        sqlalchemy.Column("head_id", sqlalchemy.String, sqlalchemy.ForeignKey("rel_head.id")),
     )
     map_aggregates(
         registry(),

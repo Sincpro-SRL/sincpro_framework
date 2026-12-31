@@ -21,7 +21,7 @@ from sqlalchemy.orm import aliased, registry
 
 from sincpro_framework import UseFramework
 from sincpro_framework.context.adapters.stores import InMemoryContexts
-from sincpro_framework.data_layer import exceptions as data_exceptions
+from sincpro_framework.data_layer.exceptions import ProgrammingError
 from sincpro_framework.data_layer.orm import (
     Consolidated,
     Orphans,
@@ -381,7 +381,7 @@ def test_a_part_of_one_module_is_saved_before_another_goes_on_with_the_order(sto
     with store.context() as unit:
         delivery = unit.get(OrderDelivery, "1")
         delivery.stops = delivery.stops.append(Stop(id="second"))
-        with pytest.raises(data_exceptions.ProgrammingError, match="stops.*save it first"):
+        with pytest.raises(ProgrammingError, match="stops.*save it first"):
             unit.extend(delivery, OrderFiscal)
 
         unit.save(delivery)
@@ -627,7 +627,5 @@ def test_a_record_in_hand_that_a_write_by_criteria_removed_is_not_answered_again
 
 @pytest.mark.parametrize("entity", [OrderDelivery, OrderWhole])
 def test_one_insert_cannot_upsert_a_record_of_several_tables(store, entity):
-    with pytest.raises(
-        data_exceptions.ProgrammingError, match="fields are in several tables"
-    ):
+    with pytest.raises(ProgrammingError, match="fields are in several tables"):
         store.upsert(entity(id="1", route="north"), on=("id",))

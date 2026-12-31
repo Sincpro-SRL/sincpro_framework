@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 import pytest
 
 from sincpro_framework.ddd import apply_values
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.editing.editing import form_values
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.exceptions import InvalidValue
 
 
 @dataclass
@@ -76,7 +76,7 @@ def test_a_whole_collection_a_form_edited_is_written_though_its_count_is_the_one
 def test_a_page_of_it_is_refused_naming_the_field(page):
     order = Order(number="O-1", lines=[Line(product="harina", qty=1)])
 
-    with pytest.raises(ddd_exceptions.InvalidValue) as refused:
+    with pytest.raises(InvalidValue) as refused:
         apply_values(order, {"lines": page})
 
     assert "Order.lines was sent as a page" in str(refused.value)

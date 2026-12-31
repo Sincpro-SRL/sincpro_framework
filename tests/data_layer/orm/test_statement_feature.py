@@ -16,7 +16,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Re
 from sincpro_framework.ddd import Criteria, Query, ResponsePaginatedQuery
 from sincpro_framework.ddd.criteria import Pagination
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
-from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import PermissionDenied
 
 from .engines import fresh
 from .models import EPOCH, ROW_COUNT, Things, mapper_registry, thing_table
@@ -146,7 +146,7 @@ def test_a_caller_without_the_declared_permission_is_refused(billing):
     query = QueryLabelledThings(criteria=Criteria(pagination=Pagination(limit=4)))
 
     with security.as_identity(Identity.user("user:9")), pytest.raises(
-        auth_exceptions.PermissionDenied
+        PermissionDenied
     ) as refused:
         billing(query, ResponseLabelledThings)
     assert refused.value.requirement == LabelPermission.READ

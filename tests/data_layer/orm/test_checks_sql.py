@@ -25,10 +25,10 @@ from sincpro_framework.ddd import (
     Specification,
     check,
     computed,
+    violations_of,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import violations_of
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.exceptions import ChecksFailed, InvalidValue, ProgrammingError
 from sincpro_framework.test_environment.unit import (
     ComputedFieldsContract,
 )
@@ -47,7 +47,7 @@ class SaleLine(Entity):
     @check(lambda line: line.qty)
     def sells_something(self) -> None:
         if self.qty < 1:
-            raise ddd_exceptions.InvalidValue("A line sells at least one unit")
+            raise InvalidValue("A line sells at least one unit")
 
 
 @dataclass
@@ -65,14 +65,14 @@ class Sale(Entity):
     @check(lambda s: [s.delivery, s.state])
     def delivery_when_confirmed(self) -> None:
         if needs_delivery(self):
-            raise ddd_exceptions.InvalidValue("A confirmed sale needs a delivery date")
+            raise InvalidValue("A confirmed sale needs a delivery date")
 
     @check(lambda s: s.lines)
     def each_product_once(self) -> None:
         seen: set[str] = set()
         for line in self.lines:
             if line.product in seen:
-                raise ddd_exceptions.InvalidValue(
+                raise InvalidValue(
                     f"{line.product} is already on the sale", ("lines", line.id, "product")
                 )
             seen.add(line.product)
@@ -133,7 +133,7 @@ def test_a_broken_rule_refuses_the_save_before_a_row_is_written(store):
         lines=[SaleLine(product="desk"), empty],
     )
 
-    with pytest.raises(ddd_exceptions.ChecksFailed) as refused:
+    with pytest.raises(ChecksFailed) as refused:
         store.save(sale)
 
     assert [one.path for one in refused.value.failures] == [
@@ -192,7 +192,7 @@ def test_the_rows_stored_before_a_rule_are_found(store):
 
 
 def test_violations_of_refuses_what_is_not_a_check_of_the_entity(store):
-    with pytest.raises(ddd_exceptions.ProgrammingError, match="has no @check"):
+    with pytest.raises(ProgrammingError, match="has no @check"):
         violations_of(store, Sale, needs_delivery)
 
 
@@ -240,7 +240,7 @@ class Tag(Entity):
     @check(lambda t: t.name)
     def lowercase(self) -> None:
         if self.name != self.name.lower():
-            raise ddd_exceptions.InvalidValue("A tag is written in lowercase")
+            raise InvalidValue("A tag is written in lowercase")
 
 
 @dataclass
@@ -251,7 +251,7 @@ class Note(Entity):
     @check(lambda n: n.tags)
     def at_most_three_tags(self) -> None:
         if len(self.tags) > 3:
-            raise ddd_exceptions.InvalidValue("A note has at most three tags")
+            raise InvalidValue("A note has at most three tags")
 
     @classmethod
     def DEFAULT_READING(cls) -> Specification:
@@ -294,5 +294,5 @@ def test_a_record_saved_with_a_tag_that_breaks_the_tags_rule_is_not_refused_for_
     note = Note(title="printer", tags=[read_tag])
     store.save(note)
 
-    with pytest.raises(ddd_exceptions.ChecksFailed):
+    with pytest.raises(ChecksFailed):
         store.save(Note(title="too many", tags=[read_tag] * 4))

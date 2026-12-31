@@ -29,7 +29,7 @@ from sincpro_framework.plugins.auth import AccessControl, Identity, Permission
 from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
 
 
@@ -72,11 +72,11 @@ class CommandReconcile(DataTransferObject):
     """Never declared for REST — it stays off the resource profile."""
 
 
-def _billing(auth: AccessControl[Perm] | None = None) -> UseFramework:
+def _billing(auth: AccessControl[BillingPermission] | None = None) -> UseFramework:
     bus = UseFramework("billing", log_after_execution=False)
 
     def access(cls: type) -> type:
-        return auth.requires(Perm.ISSUE)(cls) if auth else cls
+        return auth.requires(BillingPermission.ISSUE)(cls) if auth else cls
 
     @bus.feature(CommandIssueInvoice)
     @access
@@ -401,8 +401,12 @@ def _operation_ids(document: dict[str, Any]) -> list[str]:
 
 
 def _guarded_api() -> FastApiGateway:
-    auth = AccessControl[Perm](
-        providers=[StaticProvider({"t-1": Identity.user("user:1", permissions={Perm.ISSUE})})]
+    auth = AccessControl[BillingPermission](
+        providers=[
+            StaticProvider(
+                {"t-1": Identity.user("user:1", permissions={BillingPermission.ISSUE})}
+            )
+        ]
     )
     api = FastApiGateway([_billing(auth)])
     api.group("billing", version="v1")

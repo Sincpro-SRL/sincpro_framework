@@ -49,7 +49,7 @@ def test_every_exported_name_resolves(package: str) -> None:
 PACKAGE = Path(sincpro_framework.__file__).parent
 
 
-def _answered_lazily(module: ast.Module) -> set[str]:
+def answered_lazily(module: ast.Module) -> set[str]:
     """The names a package's `__getattr__` answers: the texts it compares the name with, and the
     keys of its `_LAZY` map."""
     names: set[str] = set()
@@ -96,6 +96,6 @@ def _imported_for_a_type_checker(module: ast.Module) -> set[str]:
 )
 def test_a_name_loaded_lazily_has_its_type(package: str) -> None:
     module = ast.parse((PACKAGE.parent / package).read_text())
-    names = _answered_lazily(module)
+    names = answered_lazily(module)
     assert names
     assert names - _imported_for_a_type_checker(module) == set()

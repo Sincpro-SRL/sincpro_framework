@@ -41,7 +41,6 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
 from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import clause_over
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     All,
     Any_,
@@ -65,6 +64,7 @@ from sincpro_framework.ddd.criteria import (
     Today,
 )
 from sincpro_framework.ddd.entity.entity_collection import Count
+from sincpro_framework.ddd.exceptions import InvalidCriteria
 from sincpro_framework.ddd.metamodel import description_of
 from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
 
@@ -248,7 +248,7 @@ def test_a_field_that_holds_no_date_is_cut_to_no_month(store, name, cut):
     holding(store, [{"id": "t1", "amount": Decimal("99.99"), "visits": 3, "settled": True}])
     by_month = Grouping(group_by=(GroupingLevel(field=name, **cut),))
 
-    with pytest.raises(ddd_exceptions.InvalidCriteria, match=f"'{name}' holds .*no date"):
+    with pytest.raises(InvalidCriteria, match=f"'{name}' holds .*no date"):
         store.group_by_levels(Ticket, Criteria(grouping=by_month))
 
 

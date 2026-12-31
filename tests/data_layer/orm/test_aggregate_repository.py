@@ -23,7 +23,7 @@ from sincpro_framework.ddd import (
     WritesAggregates,
     WritesInBulk,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import StaleAggregate
 
 from .engines import fresh
 from .ledger_models import Account, Owner, account_table, bank, declare
@@ -135,7 +135,7 @@ def test_a_stale_save_through_the_view_is_refused_like_any_other(ledger, ana):
     first.withdraw(1)
     accounts.save(first)
     second.withdraw(2)
-    with pytest.raises(ddd_exceptions.StaleAggregate):
+    with pytest.raises(StaleAggregate):
         accounts.save(second)
 
 

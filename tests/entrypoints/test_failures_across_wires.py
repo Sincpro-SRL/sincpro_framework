@@ -28,8 +28,11 @@ from sincpro_framework import (
     problem_of,
 )
 from sincpro_framework.common.failures import GUIDANCE_OF, refined_failure_kind
-from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.data_layer.caching.domain.exceptions import (
+    AlreadyInProgress,
+    KeyReused,
+)
+from sincpro_framework.ddd.exceptions import DomainError, DuplicateAggregate, StaleAggregate
 from sincpro_framework.entrypoints import (
     FastApiGateway,
     GrpcGateway,
@@ -49,9 +52,9 @@ from sincpro_framework.entrypoints.domain.surface import Exposure, Profile
 from sincpro_framework.entrypoints.infrastructure import json_schema
 
 RAISED = {
-    "domain": ddd_exceptions.DomainError("an invoice has to balance"),
-    "stale": ddd_exceptions.StaleAggregate("invoice F-1 was written by someone else"),
-    "duplicate": ddd_exceptions.DuplicateAggregate("invoice F-1 already exists"),
+    "domain": DomainError("an invoice has to balance"),
+    "stale": StaleAggregate("invoice F-1 was written by someone else"),
+    "duplicate": DuplicateAggregate("invoice F-1 already exists"),
     "internal": RuntimeError("postgres://admin:hunter2@db"),
 }
 
@@ -84,7 +87,7 @@ def test_each_failure_is_one_kind() -> None:
     ]
 
 
-class InvoiceNotFound(ddd_exceptions.DomainError):
+class InvoiceNotFound(DomainError):
     failure_kind = exceptions.FailureKind.NOT_FOUND
 
 
@@ -101,8 +104,8 @@ def test_every_base_says_its_own_kind_and_a_subclass_may_say_another() -> None:
         exceptions.ClientError("a request that does not validate"),
         exceptions.ServiceUnavailableError("the database did not answer"),
         exceptions.OutcomeUnknownError("sent, and no answer came back"),
-        caching_exceptions.AlreadyInProgress("k"),
-        caching_exceptions.KeyReused("k"),
+        AlreadyInProgress("k"),
+        KeyReused("k"),
         InvoiceNotFound("F-9"),
         ZeroDivisionError("a crash"),
     ]

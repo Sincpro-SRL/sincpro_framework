@@ -18,12 +18,12 @@ and the discipline that keeps a context out of another's tables is now yours, no
 """
 
 import pytest
-import sqlalchemy as sa
+import sqlalchemy
 from sqlalchemy.exc import IntegrityError
 
 from sincpro_framework import exceptions
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import Condition, Criteria, Sort
+from sincpro_framework.ddd.exceptions import RelationNotResolved
 
 from ..shop import billing, inventory, notifications, orders
 from ..shop.contracts import InvoiceIssued, OrderPlaced, StockRejected, StockReserved
@@ -83,7 +83,7 @@ def test_outside_a_unit_of_work_a_relation_refuses_rather_than_reading_wide(
     order = one_database.store("orders").get(orders.Order, placed.order_id)
     assert order is not None
 
-    with pytest.raises(ddd_exceptions.RelationNotResolved, match="was not asked for"):
+    with pytest.raises(RelationNotResolved, match="was not asked for"):
         order.lines  # noqa: B018
 
 
@@ -92,10 +92,10 @@ def test_the_engine_refuses_a_line_pointing_at_an_order_that_does_not_exist(
 ):
     """What a foreign key buys and a reference across contexts cannot: the database says no."""
     with one_database.store("orders").database.session() as session:
-        session.execute(sa.text("PRAGMA foreign_keys=ON"))
+        session.execute(sqlalchemy.text("PRAGMA foreign_keys=ON"))
         with pytest.raises(IntegrityError):
             session.execute(
-                sa.text(
+                sqlalchemy.text(
                     "INSERT INTO shop_order_line"
                     " (id, created_at, version, order_id, sku, quantity, price)"
                     " VALUES ('x', '2026-01-01', 1, 'nobody', 'MUG', 1, 1)"
@@ -112,7 +112,7 @@ def test_one_database_can_answer_across_two_contexts_in_one_query(one_database: 
 
     with one_database.store("orders").database.session() as session:
         answered = session.execute(
-            sa.text(
+            sqlalchemy.text(
                 "SELECT o.customer, s.sku, s.on_hand"
                 " FROM shop_order o JOIN shop_order_line l ON l.order_id = o.id"
                 " JOIN shop_stock s ON s.sku = l.sku"
@@ -288,18 +288,20 @@ def test_the_same_facts_can_be_kept_as_a_materialised_view(one_database: Shop):
     folded = notifications.timeline_of(store, placed.order_id)
     with store.database.session() as session:
         session.execute(
-            sa.text(
+            sqlalchemy.text(
                 "CREATE TABLE IF NOT EXISTS order_status"
                 " (order_id TEXT PRIMARY KEY, status TEXT, steps INTEGER)"
             )
         )
         session.execute(
-            sa.text("INSERT OR REPLACE INTO order_status VALUES (:o, :s, :n)"),
+            sqlalchemy.text("INSERT OR REPLACE INTO order_status VALUES (:o, :s, :n)"),
             {"o": folded.order_id, "s": folded.status, "n": folded.steps},
         )
 
     with store.database.session() as session:
-        [row] = session.execute(sa.text("SELECT status, steps FROM order_status")).all()
+        [row] = session.execute(
+            sqlalchemy.text("SELECT status, steps FROM order_status")
+        ).all()
     assert row == ("invoiced", 3)
 
 

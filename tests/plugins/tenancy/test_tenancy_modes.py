@@ -585,17 +585,17 @@ def test_a_member_s_role_in_a_tenant_is_its_role_there_and_a_branch_inherits_it(
     from sincpro_framework.plugins.auth import Identity
     from sincpro_framework.plugins.auth.grants import GrantResolver
     from sincpro_framework.plugins.tenancy.adapters.grants import MembershipRoles
-    from tests.plugins.auth.test_grants import P as GrantP
-    from tests.plugins.auth.test_grants import catalog as grants
+    from tests.plugins.auth.test_grants import BillingPermission, catalog
 
     memberships = InMemoryMemberships({"user:ana": {"acme": "billing.manager"}})
     tenants = InMemoryTenantCatalog(Tenant("acme"), Tenant("acme-sur", parent="acme"))
-    resolver = GrantResolver(grants, MembershipRoles(memberships, tenants))
+    resolver = GrantResolver(catalog, MembershipRoles(memberships, tenants))
     assert (
-        GrantP.ISSUE in resolver.resolve(Identity.user("user:ana", tenant="acme")).permissions
+        BillingPermission.ISSUE
+        in resolver.resolve(Identity.user("user:ana", tenant="acme")).permissions
     )
     assert (
-        GrantP.ISSUE
+        BillingPermission.ISSUE
         in resolver.resolve(Identity.user("user:ana", tenant="acme-sur")).permissions
     )
     assert (

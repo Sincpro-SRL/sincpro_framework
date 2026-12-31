@@ -21,8 +21,8 @@ from sincpro_framework.ddd import (
     ResponseRecords,
     Specification,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.entity import EntityRef
+from sincpro_framework.ddd.exceptions import AggregateNotFound
 from sincpro_framework.ddd.references import (
     EntityRefResolution,
     EntityRefs,
@@ -30,7 +30,7 @@ from sincpro_framework.ddd.references import (
     ResponseResolve,
 )
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
-from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import PermissionDenied
 
 
 class BillingPermission(Permission):
@@ -290,7 +290,7 @@ def test_a_ref_to_a_record_a_module_extended_is_read_with_the_get_of_what_it_ext
         QueryGetTrackedShipment,
         QueryGetShipment,
     ]
-    with pytest.raises(ddd_exceptions.AggregateNotFound, match="reads no Parcel by a Get"):
+    with pytest.raises(AggregateNotFound, match="reads no Parcel by a Get"):
         references.resolve(EntityRef("stock", "Parcel", tracked.id))
 
 
@@ -316,7 +316,7 @@ def test_a_ref_is_not_read_as_another_record_that_happens_to_have_its_key():
     repository.save(Shipment(id="D-7", number="S-7"))
 
     for name in ("Declared", "Insured"):
-        with pytest.raises(ddd_exceptions.AggregateNotFound, match=f"reads no {name} by a"):
+        with pytest.raises(AggregateNotFound, match=f"reads no {name} by a"):
             EntityRefs([stock]).resolve(EntityRef("stock", name, "D-7"))
 
 
@@ -324,15 +324,15 @@ def test_resolving_never_lends_a_permission_the_caller_lacks(world: World):
     invoice = EntityRef("billing", "Invoice", world.invoice.id)
     secret = EntityRef("vault", "Secret", world.secret.id)
 
-    with security.as_identity(SIGNED_IN), pytest.raises(auth_exceptions.PermissionDenied):
+    with security.as_identity(SIGNED_IN), pytest.raises(PermissionDenied):
         world.platform(QueryResolve(refs=[invoice]))  # the resolution runs; the Get refuses
     assert world.refs.resolve(secret) is not None  # declares nothing: open, as from outside
 
 
 def test_a_ref_nothing_here_reads_is_not_found_naming_why(world: World):
-    with pytest.raises(ddd_exceptions.AggregateNotFound, match="no bounded context 'sales'"):
+    with pytest.raises(AggregateNotFound, match="no bounded context 'sales'"):
         world.refs.resolve(EntityRef("sales", "Order", "1"))
-    with pytest.raises(ddd_exceptions.AggregateNotFound, match="reads no Payment by a Get"):
+    with pytest.raises(AggregateNotFound, match="reads no Payment by a Get"):
         world.refs.resolve(EntityRef("billing", "Payment", "1"))
 
 

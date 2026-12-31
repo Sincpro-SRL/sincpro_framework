@@ -99,7 +99,7 @@ Timeline, …, ConversationEvents, NotificationInbox, ConversationListing`.
 - Limits (`body_max`, `files_max`, `blocks_max`, `mentions_max` on the message class) are in the
   contract as `maxLength`/`maxItems` on `PostMessage`/`EditMessage`.
 - Refusals are told in the caller's language (`lang` / `Accept-Language`; en, es).
-- `conversations.find_problems(bus)`: default `may` (notes open to every reader), no
+- `find_conversation_problems(bus)`: default `may` (notes open to every reader), no
   `ConversationEvents`, a message class whose events nobody hears (`event_class` left as
   `MessageEvent`), a message event that is not deliverable, a class the repository does not map.
 - A message event's `partition_key()` is its conversation: Kafka's key (`keyed_by_partition`)

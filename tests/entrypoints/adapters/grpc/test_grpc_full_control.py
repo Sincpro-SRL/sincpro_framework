@@ -41,7 +41,7 @@ GENERATED = "/parity.v1.ParityService/IssueInvoice"
 HAND_WRITTEN = "/parity.v1.HandService/IssueInvoice"
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "parity.invoice.issue"
 
 
@@ -59,12 +59,12 @@ ran: list[int] = []
 
 
 def _parity() -> UseFramework:
-    issuer = Identity.user("user:1", permissions={Perm.ISSUE})
-    auth = AccessControl[Perm](providers=[StaticProvider({"t-issuer": issuer})])
+    issuer = Identity.user("user:1", permissions={BillingPermission.ISSUE})
+    auth = AccessControl[BillingPermission](providers=[StaticProvider({"t-issuer": issuer})])
     bus = UseFramework("parity", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     @entrypoints.grpc()
     class IssueInvoice(Feature):
         def execute(self, dto: CommandIssueInvoice) -> Issued:

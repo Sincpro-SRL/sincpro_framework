@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-import sincpro_framework.ddd.criteria as package
+from sincpro_framework.ddd import criteria
 
-ROOT = Path(package.__file__).parent
+ROOT = Path(criteria.__file__).parent
 PREFIX = "sincpro_framework.ddd.criteria."
 ABOVE = {
     "domain": ("services", "entrypoint"),

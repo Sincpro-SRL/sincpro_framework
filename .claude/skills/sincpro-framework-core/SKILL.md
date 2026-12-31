@@ -271,7 +271,7 @@ lists the runs whose worker died. Depth: `docs/application_components/pipelines.
 each read and write a piece of the same process — a purchase on a phone and a desktop, an assistant a
 team fills — write one `class BuyTicket(Interaction[PurchaseState])` registered with `@bus.interaction`: each
 method marked `@bus.interaction.operation` taking an `InteractionCommand` (writes) or `InteractionQuery`
-(reads) is an operation — an unmarked public method is the class's own, and `find_problems(bus)` names
+(reads) is an operation — an unmarked public method is the class's own, and `find_interaction_problems(bus)` names
 one that takes an interaction's call —, `self.state`
 is stored in the context store when it changed, and `start`, `read`, `heartbeat`, `presence`, `list`
 are methods of the base `Interaction`, answered for a class that does not write them, each with a
@@ -290,7 +290,7 @@ webhook (a named id two owners opened: signal it inside the owner's context — 
 for one), reading only what each owner's index says is due — `interaction_sweeps(bus)`
 (`entrypoints.adapters.cron`) is that cron, one per class. Stored in the `interactions` section
 (`store_context_in(store, interactions=KeyValueContexts(…, entry_ttl=timedelta(days=90)))`); an entry
-lasts the store's `entry_ttl` after its last write. `find_problems(bus)` names interactions on the
+lasts the store's `entry_ttl` after its last write. `find_interaction_problems(bus)` names interactions on the
 process memory with no store set, one that expires with no `release`, and a deadline past `entry_ttl`. `on_event(self, event)`
 gets an `InteractionEvent` per stored write (STARTED/CHANGED/SIGNALED/RELEASED, `fields`) after the
 call answered; `history = N` adds a generated `history` operation. Every answer carries its
