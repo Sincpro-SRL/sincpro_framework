@@ -66,10 +66,11 @@ Look-alikes: `bus.context(...)` **opens** a context; `self.context` **reads** it
 use_bus.py         UseFramework: registration, build (lazy, once, under a lock), context, error chains
 bus.py             FrameworkBus → FeatureBus / ApplicationServiceBus: dispatch by DTO class,
                    run_around(interceptors), then the scope's error handler
-interceptors.py    CallNext, the chain and its class contract
 error_handler.py   ErrorHandler and the chain (first registered runs first)
-ordering.py        one order for every extension point: before/after, sequence, registration
-context/           the context component — a tree of nodes over a ContextVar
+bus_pipeline/      interceptors/ (CallNext, the chain and its class contract: control) · incomes/ and
+                   outcomes/ (a use case begins, a use case ends: observation) · listeners.py
+common/ordering.py one order for every extension point: before/after, sequence, registration
+context/           the memory of what is running and the store of what outlives a call
                    (`sincpro-framework-context`)
 aio/               AsyncBus
 ```

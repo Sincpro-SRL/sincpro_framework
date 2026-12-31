@@ -70,7 +70,8 @@ class ContextKey(StrEnum):
     due — what a listing and a sweep read."""
     SKIP_CHECKS = "skip_checks"
     """Why the saves of this call skip the entities' `@check` rules — an import, a migration —
-    as a sentence that is logged with who asked: `bus.context(skip_checks="legacy import")`.
+    as a sentence that is logged with who asked:
+    `bus.context({ContextKey.SKIP_CHECKS: "legacy import"})`.
     Computations still run; only the rules are not judged."""
 
 

@@ -1,8 +1,8 @@
 """The contract suites a caching strategy of a project's passes — the same the built-ins pass.
 
     class TestMyCodec(CodecContract):
-        def make_codec(self): return MsgpackCodec(Tenant)
-        def samples(self): return [Tenant(name="acme", version="v1")]
+        def make_codec(self): return MsgpackCodec(Contract)
+        def samples(self): return [Contract(name="acme", version="v1")]
 
     class TestMyFreshness(FreshnessContract):
         def make_freshness(self): return BusinessHours(ttl=timedelta(minutes=5))

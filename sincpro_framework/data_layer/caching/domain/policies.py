@@ -4,7 +4,8 @@ Context: frozen DTOs a composition builds once and hands every call. `CachePolic
 answers by — one strategy per question (`Freshness`, `Validation`, `FailurePolicy`) — `QueryCachePolicy`
 what `QueryCaching` does (a Query's ttl, what it varies by, what it depends on),
 `IdempotencyPolicy` what `Idempotency` does. A field one of them does not have is refused, never
-ignored: `CachePolicy(ttl=...)` — a `QueryCachePolicy`'s field — would otherwise cache a value forever.
+ignored: the `ttl` of a `QueryCachePolicy`, given to a `CachePolicy`, would otherwise cache a value
+forever.
 """
 
 from collections.abc import Sequence

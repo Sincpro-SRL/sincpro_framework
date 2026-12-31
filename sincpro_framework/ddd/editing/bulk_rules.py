@@ -255,7 +255,7 @@ def keep_or_skip(entity: type, verb: str, unjudged: Sequence[Unjudged], remedy: 
         keep_or_skip(Sale, "update_all", found, "Save the records instead")
             ->  ProgrammingError("update_all of Sale cannot judge its rules: Sale.delivery_when_
                 confirmed watches state. Save the records instead, or skip the checks …")
-        # inside bus.context(skip_checks="nightly close")
+        # inside bus.context({ContextKey.SKIP_CHECKS: "nightly close"})
         keep_or_skip(Sale, "update_all", found, "…")
             ->  None; warning: "Sale written by update_all past its rules — Sale.delivery_
                 when_confirmed watches state: nightly close (asked by ana)"

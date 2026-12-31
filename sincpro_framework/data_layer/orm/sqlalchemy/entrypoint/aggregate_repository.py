@@ -9,7 +9,7 @@ capability the database repository has, with the aggregate already given.
             return self.group_by(["customer_id"], Criteria(selection=…))
 
         def aged(self, today: date) -> EntityCollection[Invoice]:
-            asked = Criteria(order_by=["due"])
+            asked = Criteria(order=Sort.parse("due"))
             statement = self.statement(asked).where(InvoiceRow.due < today - timedelta(days=90))
             return self.run(statement, asked)            the door underneath, same envelope
 

@@ -159,7 +159,7 @@ class BusContextMixin:
 
         - `global_scope=True` writes this bus's own node — every execution of this bus reads
           it, running ones included — and the block's end puts back what was there.
-        - `kind` names the entrance that opened the flow (`HTTP`, `QUEUE`, `CRON`, …);
+        - `kind` names the entrance that opened the flow (`REST`, `QUEUE`, `CRON`, …);
           `DIRECT` when unsaid. Only the first scope of a flow is an entrypoint; a scope
           inside another is its child.
 
