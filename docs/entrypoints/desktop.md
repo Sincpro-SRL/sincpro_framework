@@ -129,6 +129,11 @@ folder, and drives the real window over that same packed program with the projec
 refuses what was not tested, or changed afterwards. The tests, pytest and the tools of a delivery never
 travel to a customer.
 
+**It carries what the project asks for.** That is what `pyproject.toml` declares, what was loaded with the
+project, and what each of them needs. Whatever else is installed on the machine that builds stays there. A
+package that the project's code imports and does not declare stops `build`, which says its name and who
+imports it: found by a customer, it would stop a sale.
+
 ### The day something goes wrong
 
 | What happened | What the person sees | What is done |
@@ -728,7 +733,7 @@ sentence for each reason.
 |---|---|---|
 | `run` | `--data-folder`, `--port`, `--use-copy`, `--restore <backup>`, `--no-browser`, `--screens <address>` | The address, with the key of this start |
 | `check` | | A sentence for each problem: a model without its migration, one edited after it was sealed, a missing tool, a path with nothing in it, a packed file that asks for a newer system |
-| `build` | `--draft` | The files of `dist/desktop/packages/<version>/` |
+| `build` | `--draft` | The files of `dist/desktop/packages/<version>/`, or the package that is used and not declared |
 | `test` | `<pytest arguments>` | What pytest says |
 | `release` | `--channel`, `--version`, `--notes <file>`, `--untested` | The files to upload, in order |
 

@@ -148,6 +148,9 @@ releases of GitHub: a tag for each version, and one called `channels`.
 - **Opening the database with `Database`, or beside the program.** Updating replaces the program whole, and
   SQLite answers a moment with no zone: the screens show another hour. Use `DesktopDatabase`.
 - **Changing `identifier`.** It is another program, with no data.
+- **Importing a package that `pyproject.toml` does not declare.** What travels is what it declares, what was
+  loaded with the project and what each one needs, never what happens to be installed. `build` refuses and
+  names it: add it to the dependencies. An import inside `try`/`except ImportError` is an option and passes.
 - **Creating the tables with `metadata.create_all`.** The start runs `migrations.upgrade()`; without
   migrations the customer has no tables.
 - **A frontend that needs Node to run.** Its build must write static files with an `index.html`; it speaks to

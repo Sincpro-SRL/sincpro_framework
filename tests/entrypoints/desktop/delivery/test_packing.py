@@ -12,9 +12,13 @@ from sincpro_framework.entrypoints.desktop.delivery.adapters.packed_backend impo
     FRAMEWORK_FILES,
     LEFT_OUT,
     is_left_out,
+    used_and_not_declared,
 )
 from sincpro_framework.entrypoints.desktop.delivery.adapters.packed_files import (
     files_for_a_newer_system,
+)
+from sincpro_framework.entrypoints.desktop.delivery.infrastructure.installed_packages import (
+    not_needed,
 )
 
 FRAMEWORK = Path(sincpro_framework.__file__).parent
@@ -67,6 +71,38 @@ def test_what_builds_and_tests_is_still_called_as_it_is_left_out():
 )
 def test_a_test_is_left_out_wherever_the_project_has_it(shop, module, is_left):
     assert is_left_out(module, shop / "backend") is is_left
+
+
+def test_what_is_installed_and_the_project_does_not_ask_for_is_not_needed():
+    """`pytest` is installed wherever this runs, and no customer needs it."""
+    others = not_needed(["sincpro-framework[desktop]"], ["shop.sales"])
+
+    assert {"pytest", "_pytest", "pluggy"} <= {*others}
+    assert {"sincpro_framework", "fastapi", "sqlalchemy", "pydantic", "anyio"}.isdisjoint(
+        others
+    )
+
+
+def test_what_was_loaded_with_the_project_is_needed_with_all_it_needs():
+    others = not_needed(["sincpro-framework[desktop]"], ["shop.sales", "_pytest.fixtures"])
+
+    assert {"pytest", "_pytest", "pluggy"}.isdisjoint(others)
+
+
+def test_what_the_project_uses_and_does_not_declare_is_told_when_it_is_packed(shop):
+    report = """
+excluded module named polars - imported by shop.sales (delayed, optional)
+excluded module named pandas - imported by shop.sales (delayed), shop.backups (top-level)
+excluded module named numpy - imported by google.protobuf.internal.containers (delayed)
+missing module named winreg - imported by shop.sales (delayed)
+"""
+    others = ["numpy", "pandas", "polars"]
+
+    assert used_and_not_declared(report, others, shop / "backend") == [
+        "shop.sales imports pandas",
+        "shop.backups imports pandas",
+    ]
+    assert used_and_not_declared(report, ["numpy"], shop / "backend") == []
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="only macOS says it in each file")

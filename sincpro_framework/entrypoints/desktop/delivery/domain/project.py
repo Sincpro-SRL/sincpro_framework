@@ -22,6 +22,9 @@ class Project(ImmutableDataTransferObject):
     manifest: Manifest
     version: str
     """As installers write it: `4.0.0-rc.1`."""
+    requirements: tuple[str, ...] = ()
+    """The packages its `pyproject.toml` asks for. None when it does not say: what is installed is
+    packed."""
 
     def path(self, written: Path) -> Path:
         """Where a path of the manifest is."""

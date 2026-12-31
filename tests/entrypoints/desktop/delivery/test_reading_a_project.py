@@ -46,6 +46,37 @@ def test_the_version_is_the_one_of_the_python_project_as_installers_write_it(
 
 
 @pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("", ()),
+        (
+            'dependencies = ["httpx>=0.28", "shop-core[pdf]"]\n',
+            ("httpx>=0.28", "shop-core[pdf]"),
+        ),
+        (
+            'dependencies = ["httpx"]\n[project.optional-dependencies]\nscale = ["pyserial"]\n'
+            '[dependency-groups]\ndev = ["pytest"]\n',
+            ("httpx", "pyserial"),
+        ),
+        (
+            '[tool.poetry.dependencies]\npython = "^3.12"\nhttpx = "^0.28"\n'
+            'shop-core = {version = "^2.0", extras = ["pdf", "excel"]}\n'
+            '[tool.poetry.group.dev.dependencies]\npytest = "^9.0"\n',
+            ("httpx", "shop-core[pdf,excel]"),
+        ),
+    ],
+)
+def test_what_a_project_asks_for_is_what_its_pyproject_says_but_for_who_develops(
+    shop, written, expected
+):
+    (shop / "backend" / "pyproject.toml").write_text(
+        f'[project]\nname = "shop"\nversion = "4.0.0"\n{written}'
+    )
+
+    assert read_project(shop).requirements == expected
+
+
+@pytest.mark.parametrize(
     ("name", "expected"),
     [("Facturación Fácil", "facturacion-facil"), ("Caja 24", "caja-24"), ("会計", "shop")],
 )

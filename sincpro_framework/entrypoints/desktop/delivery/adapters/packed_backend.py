@@ -3,18 +3,23 @@
 Context: PyInstaller reads the code to know what it imports. What it does not see is a module that
 is imported by a name made up at runtime, and a file that is read. The first ones come from the
 inspection, which imported the project for real; the files are the migrations, the ones of the
-manifest and the two the framework reads.
+manifest and the two the framework reads. It also packs whatever it finds installed, so it is told
+what the project does not need.
 """
 
+import re
 import shutil
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from pathlib import Path
 
 import sincpro_framework
 from sincpro_framework.entrypoints.desktop.delivery.domain import exceptions
 from sincpro_framework.entrypoints.desktop.delivery.domain.inspection import Inspection
 from sincpro_framework.entrypoints.desktop.delivery.domain.project import Project
+from sincpro_framework.entrypoints.desktop.delivery.infrastructure.installed_packages import (
+    not_needed,
+)
 from sincpro_framework.entrypoints.desktop.delivery.infrastructure.tools import run_tool
 
 START = """\
@@ -52,19 +57,44 @@ LEFT_OUT = (
 )
 """What builds, what tests and the console of who programs: no customer has it."""
 
+EXCLUDED = re.compile(r"^excluded module named '?([\w.]+)'? - imported by (.+)$", re.M)
+"""What PyInstaller writes of a module it was told to leave out: its name, and who imports it."""
+IMPORTER = re.compile(r"([\w.]+) \(([^)]*)\)")
+"""Each one who imports it, with how: `shop.sales (delayed, optional)`."""
+
+
+def _is_of_the_project(module: str, backend: Path) -> bool:
+    """Whether the code of a module is in the folder of the project's own, `backend`."""
+    first = module.partition(".")[0]
+    return any((backend / f"{first}{ending}").exists() for ending in ("", ".py"))
+
 
 def is_left_out(module: str, backend: Path) -> bool:
     """Whether a module builds or tests: one of those above, or a test the project has among its
     own modules, in `backend`."""
     if any(module == name or module.startswith(f"{name}.") for name in LEFT_OUT):
         return True
-    parts = module.split(".")
-    is_of_the_project = any(
-        (backend / f"{parts[0]}{ending}").exists() for ending in ("", ".py")
+    return _is_of_the_project(module, backend) and any(
+        part in ("tests", "conftest") or part.startswith("test_")
+        for part in module.split(".")
     )
-    return is_of_the_project and any(
-        part in ("tests", "conftest") or part.startswith("test_") for part in parts
-    )
+
+
+def used_and_not_declared(report: str, others: Collection[str], backend: Path) -> list[str]:
+    """What the project imports of `others`, the packages it does not declare, by what PyInstaller
+    reports. An import inside a `try` is an option: that code goes on without it.
+
+    excluded module named pandas - imported by shop.sales (delayed)            ->  "shop.sales imports pandas"
+    excluded module named polars - imported by shop.sales (delayed, optional)  ->  nothing
+    """
+    return [
+        f"{importer} imports {module}"
+        for module, importers in EXCLUDED.findall(report)
+        for importer, how in IMPORTER.findall(importers)
+        if module.partition(".")[0] in others
+        and "optional" not in how
+        and _is_of_the_project(importer, backend)
+    ]
 
 
 def _repeated(option: str, values: Iterable[str]) -> Iterator[str]:
@@ -103,7 +133,9 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     1. What it is, beside it: its facts, and the template of `desktop.yml`.
     2. What the inspection saw, in a hook of PyInstaller: they are hundreds of modules, and a
        command of Windows has a limit of 32,767 characters.
-    3. PyInstaller, with nothing that builds or tests.
+    3. PyInstaller, with nothing that builds or tests, nor what is installed and the project does not
+       ask for. One that its code imports and it does not declare is refused: a customer would find
+       out.
     4. What this machine had compiled, left out: it says the folders of who built it.
     5. The names of what was packed, read back: one that tests is refused.
     Final: the folder of before is replaced whole.
@@ -120,6 +152,11 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     hooks.mkdir(exist_ok=True)
     (hooks / f"hook-{START_IMPORTS}.py").write_text(f"hiddenimports = {seen}\n", "utf-8")
 
+    collected = project.manifest.collected_packages
+    others = (
+        not_needed(project.requirements, [*seen, *collected]) if project.requirements else []
+    )
+
     # What loads its parts by their name.
     uses_auth = any(module.startswith("sincpro_framework.plugins.auth") for module in seen)
     by_name = ["sincpro_framework.plugins.auth"] if uses_auth else []
@@ -130,12 +167,20 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
         *("--specpath", str(work), "--paths", str(modules)),
         *("--additional-hooks-dir", str(hooks)),
         *_repeated("--collect-submodules", by_name),
-        *_repeated("--collect-all", project.manifest.collected_packages),
-        *_repeated("--exclude-module", LEFT_OUT),
+        *_repeated("--collect-all", collected),
+        *_repeated("--exclude-module", [*LEFT_OUT, *others]),
         *_repeated("--add-data", _files(project, inspection, facts)),
     ]
     command = [sys.executable, "-m", "PyInstaller", *options, str(start)]
     run_tool(command, project.folder, project.work / "logs" / "backend.log")
+
+    report = work / "analysis" / project.backend_name / f"warn-{project.backend_name}.txt"
+    undeclared = used_and_not_declared(report.read_text(encoding="utf-8"), others, modules)
+    if undeclared:
+        raise exceptions.DeliveryRefused(
+            f"the program would not have what its own code uses: {', '.join(undeclared)}. Add it to "
+            "the dependencies of `pyproject.toml`; what is not there is not packed"
+        )
 
     backend = project.program / "backend"
     shutil.rmtree(backend, ignore_errors=True)
