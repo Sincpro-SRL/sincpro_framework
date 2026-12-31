@@ -480,7 +480,7 @@ A path of `None` serves nothing there. Any other option goes to `FastAPI(…)`.
 | The body of `POST`, `PUT`, `PATCH` | The rest of the DTO, as a JSON object |
 | The query string of `GET`, `DELETE` | Each field of the DTO. One that is not plain, as JSON |
 | `Authorization`, cookies, `X-Api-Key` | The credentials the providers of the bus read: [identity](../application_components/identity/README.md) |
-| `Idempotency-Key` | Required when the use case runs [once](../application_components/reliability/cache-idempotency.md) and its Command does not identify itself |
+| `Idempotency-Key` | Required when the use case runs [once](../application_components/reliability/idempotency.md) and its Command does not identify itself |
 | `X-Correlation-Id`, `X-Causation-Id`, `X-Execution-Id`, `traceparent`, `baggage`, `sincpro-context` | The [context](../core/context.md#propagation) of the call |
 | `Accept-Language` | The language of the call, when nothing else says it |
 

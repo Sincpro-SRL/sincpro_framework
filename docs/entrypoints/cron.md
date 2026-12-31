@@ -260,7 +260,7 @@ A deployment that is only crons calls `CronGateway(…).run()`, with no other pr
   [message](queue.md), or a use case that finds what is still pending, as the example does.
 - **`once` is at most once.** A step that fails after being claimed is not repeated by the same tick. The
   effect itself is protected by its own
-  [idempotency](../application_components/reliability/cache-idempotency.md).
+  [idempotency](../application_components/reliability/idempotency.md).
 - **It has no seconds.** The clock looks every five; for a loop that never rests, use a
   [worker](workers.md).
 - **It is not edited from a screen.** The schedule is code, and moves with a deployment. A sequence of

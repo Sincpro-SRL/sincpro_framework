@@ -53,7 +53,7 @@ that succeeded is still undone when the enclosing unit it joined rolls back. See
 **What may another system observe?** An HTTP client can lose the response after commit.
 A subscriber can receive a published fact more than once. Both situations concern the same
 posting, but the client needs a way to recover its result and the subscriber needs a way to
-recognize a repeated delivery. Follow [idempotency](../application_components/reliability/cache-idempotency.md)
+recognize a repeated delivery. Follow [idempotency](../application_components/reliability/idempotency.md)
 for the caller and [event delivery](../application_components/events.md#record-and-publish)
 for the subscriber.
 

@@ -154,7 +154,7 @@ roll back with its unit of work and the retry makes them once. Under `AFTER_THE_
 commit and the retry, after the claim expires, runs again. A run abandoned while its mark is
 being written commits the mark and the writes together, and the retry is replayed.
 
-The inbox keys the **delivery** on the wire. [`@idempotency.once`](../application_components/reliability/cache-idempotency.md)
+The inbox keys the **delivery** on the wire. [`@idempotency.once`](../application_components/reliability/idempotency.md)
 keys the **business request** on the bus. Both stand on the same port, at two stages.
 
 <a id="identify-and-complete-a-delivery"></a>

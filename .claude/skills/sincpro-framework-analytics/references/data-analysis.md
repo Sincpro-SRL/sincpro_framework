@@ -99,5 +99,5 @@ To a client, a frame travels as Parquet or as an Arrow IPC stream
 | `invalidate_on_commit(database, cache, *aggregates)` | `sincpro_framework.data_layer.orm` |
 | `repository.fingerprint(target, criteria)` | the key of a read |
 
-`bus.cache.queries` (`docs/application_components/reliability/cache-idempotency.md`) is a different thing: it caches a **bus Query's answer**
+`bus.cache.queries` (`docs/application_components/reliability/cache.md`) is a different thing: it caches a **bus Query's answer**
 across replicas.

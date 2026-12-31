@@ -31,7 +31,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Attach messages and activity to a record | [Record conversations](application_components/conversations.md), [record operations](application_components/records.md) |
 | Authenticate callers, authorize operations, isolate tenants | [Authentication and authorization](application_components/identity/README.md), [tenancy](application_components/identity/tenancy.md) |
 | Call another service over HTTP | [HTTP client](application_components/reliability/http-client.md), [Python client of a Sincpro service](entrypoints/python-client.md) |
-| Survive retries, duplicates and failing dependencies | [Cache and idempotency](application_components/reliability/cache-idempotency.md), [circuit breakers](application_components/reliability/circuit-breaker.md), [rate limits](application_components/reliability/rate-limits.md), [leases](application_components/reliability/leases.md) |
+| Survive retries, duplicates and failing dependencies | [Idempotency](application_components/reliability/idempotency.md), [circuit breakers](application_components/reliability/circuit-breaker.md), [rate limits](application_components/reliability/rate-limits.md), [leases](application_components/reliability/leases.md) |
 | See what a service does in production | [Observability](application_components/observability.md), [metrics](application_components/metrics.md), [execution signals](core/signals.md) |
 | Move a bounded context to its own service | [Remote bounded contexts](entrypoints/remote-contexts.md), [deploy a service](entrypoints/deployment.md) |
 | Install the application on the customer's own machine, with or without internet | [Desktop](entrypoints/desktop.md) |
@@ -257,7 +257,8 @@ implementations selected at composition time.
 | [How callers stay signed in, and in which tenant](application_components/identity/choosing.md) | Which tokens and which tenant choice fit my case? |
 | [Sessions](application_components/identity/sessions.md) | How does a client present the same opaque session on later calls? |
 | [Tenancy](application_components/identity/tenancy.md) | Which tenant operates in a call, and how are records scoped to it? |
-| [Cache and idempotency](application_components/reliability/cache-idempotency.md) | How is a result reused, and how does a retried write keep one effect? |
+| [Cache](application_components/reliability/cache.md) | How is an answer reused, and what lets go of it when the data changes? |
+| [Idempotency](application_components/reliability/idempotency.md) | How does a write that is sent twice run once? |
 | [Call another service over HTTP](application_components/reliability/http-client.md) | What does a failed call mean, and when is it sent again? |
 | [Circuit breakers](application_components/reliability/circuit-breaker.md) | When does the service stop calling a failing dependency? |
 | [Rate limiting](application_components/reliability/rate-limits.md) | How are inbound requests bounded and outbound calls paced? |

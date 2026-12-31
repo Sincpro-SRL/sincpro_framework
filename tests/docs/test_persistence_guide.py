@@ -47,7 +47,8 @@ EXTENSIONS_EXAMPLE = ROOT / "docs" / "core" / "persistence" / "extension-example
 DATA_ANALYSIS = ROOT / "docs" / "application_components" / "analytics.md"
 RUNTIME_USE_CASES = ROOT / "docs" / "application_components" / "runtime-use-cases.md"
 BROKERS = ROOT / "docs" / "application_components" / "brokers.md"
-CACHING = ROOT / "docs" / "application_components" / "reliability" / "cache-idempotency.md"
+CACHE = ROOT / "docs" / "application_components" / "reliability" / "cache.md"
+IDEMPOTENCY = ROOT / "docs" / "application_components" / "reliability" / "idempotency.md"
 OBJECT_STORAGE = ROOT / "docs" / "application_components" / "object-storage.md"
 MONEY = ROOT / "docs" / "core" / "money.md"
 BY_TENANT = ROOT / "docs" / "core" / "by-tenant.md"
@@ -121,7 +122,8 @@ def _failing_line(error: Exception, path: Path) -> int:
         DATA_ANALYSIS,
         RUNTIME_USE_CASES,
         BROKERS,
-        CACHING,
+        CACHE,
+        IDEMPOTENCY,
         OBJECT_STORAGE,
         MONEY,
         BY_TENANT,
