@@ -42,9 +42,9 @@ def execute_hosted(
                        b'{"type":"billing.CommandPay","data":{"amount":10}}', {}, None)
         ->  b'{"type":"billing.ResponsePay","data":{"paid":true}}'
         execute_hosted({"billing": billing}, "sales", body, {}, None)
-        ->  LookupError: this service does not host 'sales' — it hosts billing
+        ->  BoundedContextNotHosted: this service does not host 'sales' — it hosts billing
 
-    1. The context, by name — `LookupError` when this service does not host it.
+    1. The context, by name — `BoundedContextNotHosted` when this service does not host it.
     2. The message read; the DTO by its identity in that context — `UnknownDTOToExecute` when
        the context answers none of it here — rebuilt from its values: `DTODoesNotFit` naming
        the fields when they do not fit it.
@@ -54,7 +54,7 @@ def execute_hosted(
     """
     bus = contexts.get(context_name)
     if bus is None:
-        raise LookupError(
+        raise exceptions.BoundedContextNotHosted(
             f"this service does not host {context_name!r} — it hosts "
             f"{', '.join(sorted(contexts)) or 'no context'}"
         )

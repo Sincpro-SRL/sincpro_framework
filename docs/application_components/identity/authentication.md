@@ -1,16 +1,65 @@
-# Inbound authentication
+# Authentication
 
-Compose the provider that verifies a credential and produces the caller identity. The transport hands the credential to that provider. The application chooses which claims, credentials and issuers are trusted and which operation policy uses the resulting identity.
+A call brings something that says who it is: a token of an identity provider, an API key, a signature, the
+certificate of a machine. A **provider** verifies it and answers an `Identity`. Several of them live together,
+and a use case never knows which one answered.
 
-## From evidence to an actor
+## The problem: four ways to say who you are
 
-A request arrives with a credential. The provider verifies it under the configured trust policy and supplies an identity for application checks. A successfully identified caller can still lack permission to edit a particular invoice. Exercise invalid credentials and denied operations separately so each failure leads to the right owner.
+A billing service is called by people who signed in at the company's identity provider, by the script of a
+customer with a key, by the payment gateway with a signed notice, and by the sales service. Each one arrives
+in another header. When every route looks at its own, one of them forgets to check who the token was issued
+for, and a token of another application opens this one. When a key is taken back, nobody is sure that all the
+places heard.
 
-Test missing credentials, invalid credentials, valid identity without permission and valid identity with narrowly scoped permission. Each case should exercise the deployed entrypoint.
+## The engineering concept
 
-## Executable examples
+- A signed token ([JWT](https://www.rfc-editor.org/rfc/rfc7519)) is verified with the public key of who issued
+  it, and nobody is asked. It has to say who issued it, **for whom**, and until when. A token that is good but
+  was issued for another service is not good here.
+- An opaque one says nothing, and
+  [who issued it is asked](https://www.rfc-editor.org/rfc/rfc7662).
+- Whoever has a bearer token is its owner, the one who stole it too. A token may be tied to
+  [a key](https://www.rfc-editor.org/rfc/rfc9449) or to
+  [a certificate](https://www.rfc-editor.org/rfc/rfc8705) that a thief does not have.
+- Where to get a token is [said by the service](https://www.rfc-editor.org/rfc/rfc9728) when it refuses, so a
+  client that never saw it finds its way.
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+## How the industry solves it, and the alternatives
+
+| Approach | How | Trade-off |
+|---|---|---|
+| The gateway of the network verifies | A proxy checks the token and passes a header | The service does nothing. Whoever reaches it by another way writes that header |
+| A library of JWT in each service | `decode(token, key, audience=…)` | A few lines. The keys that change, the second issuer and the token taken back come later, in each service |
+| The SDK of an identity provider | It verifies that provider's tokens | Right with one provider. An API key and a webhook are written apart |
+
+## How Sincpro does it, and why
+
+- **One contract, many providers.** `authenticate(credentials)` answers who it is, or *not mine*. A gateway hands
+  over what arrived, and asks nothing about how it is verified.
+- **A token has to be for this service.** With `audience` it is refused when it was issued for another one.
+- **The keys are found, and found again.** From the address of the issuer come its keys. One that is not known
+  makes them be asked for again, so an issuer changes its keys and nobody restarts.
+- **What it can do may be known here.** `resolvers` turn the roles of a token into permissions of this service,
+  with the [roles](grants.md) of each company.
+- **It can be taken back.** With `revocations`, a session that ends stops at once, on every replica.
+- **When the one who knows does not answer, nobody enters.** It is a 503, never *wrong token*: the client would
+  sign in again for nothing.
+
+```mermaid
+flowchart LR
+    Arrives["What arrived:<br/>headers, body, certificate"] --> First{"JwtProvider:<br/>is it a token of<br/>an issuer I trust?"}
+    First -- "not mine" --> Second{"ApiKeyProvider:<br/>is there a key?"}
+    Second -- "not mine" --> Third{"SignatureProvider:<br/>is it signed?"}
+    Third -- "not mine" --> Nobody["Nobody: anonymous"]
+    First -- "mine, and it fails" --> Refused["401, and where<br/>to get one"]
+    First -- "mine" --> Identity["Identity"]
+    Second -- "mine" --> Identity
+    Third -- "mine" --> Identity
+    Identity --> Resolvers["resolvers:<br/>its roles and permissions here"]
+```
+
+## Executable example
 
 ### JWTs: the issuers a service trusts
 
@@ -23,7 +72,7 @@ from sincpro_framework.plugins.auth import ClaimMapping, TrustedIssuer, Unauthen
 from sincpro_framework.plugins.auth.common.adapters.shared_secrets import SharedSecrets
 from sincpro_framework.test_environment.unit import signed_token
 
-KEYCLOAK = "https://auth.sincpro.com.bo/realms/sincpro"
+KEYCLOAK = "https://auth.example.com/realms/acme"
 SECRET = "a shared secret of thirty-two by!"
 
 keycloak = TrustedIssuer(
@@ -36,7 +85,7 @@ provider = JwtProvider(keycloak)
 
 
 def token(**claims) -> str:
-    """A token as Keycloak would sign it — what a test hands the provider."""
+    """A token as it would sign it — what a test hands the provider."""
     now = time.time()
     payload = {"iss": KEYCLOAK, "aud": "billing-api", "sub": "4c1d", "exp": now + 300,
                "azp": "billing-web", "sid": "s-1", "jti": "j-1", "scope": "openid",
@@ -94,7 +143,34 @@ except Unauthenticated as refused:
     assert refused.reason == "session revoked"
 ```
 
+### Public keys: an identity provider's, by discovery — `[jwt]`
+
+```python
+from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
+from sincpro_framework.test_environment.unit import ScriptedHttp
+
+signing = PrivateKey.generate("ES256", key_id="kc-1")         # Keycloak's, in this example
+http = ScriptedHttp({                                          # what it would answer
+    f"{KEYCLOAK}/.well-known/openid-configuration": {
+        "issuer": KEYCLOAK, "jwks_uri": f"{KEYCLOAK}/protocol/openid-connect/certs"},
+    f"{KEYCLOAK}/protocol/openid-connect/certs": {"keys": [signing.jwk()]},
+})
+keycloak_provider = JwtProvider.from_issuer(
+    KEYCLOAK, audience="billing-api", mapping=ClaimMapping.keycloak(client="billing-api"), http=http
+)
+assert http.sent == []                                         # nothing fetched yet
+
+signed = signed_token(
+    {"iss": KEYCLOAK, "aud": "billing-api", "sub": "4c1d", "exp": time.time() + 300},
+    key=signing,
+)
+assert keycloak_provider.authenticate(bearer(signed)).subject == "user:4c1d"
+```
+
 ### When the identity provider signs a session out — back-channel logout
+
+The provider calls this service when somebody signs out
+([OpenID Connect Back-Channel Logout](https://openid.net/specs/openid-connect-backchannel-1_0.html)).
 
 ```python
 def backchannel_logout(logout_token: str) -> int:    # POST /backchannel-logout, the form's field
@@ -113,13 +189,15 @@ assert backchannel_logout("not a logout token") == 400
 ```python
 from sincpro_framework.plugins.auth.server import ProtectedResource
 
-resource = ProtectedResource("https://billing.sincpro.com.bo/mcp", authorization_servers=[KEYCLOAK])
+resource = ProtectedResource("https://billing.example.com/mcp", authorization_servers=[KEYCLOAK])
 provider = JwtProvider(keycloak, resource=resource, realm="billing")
 assert provider.challenge_for(Unauthenticated("token expired")) == (
     'Bearer realm="billing", error="invalid_token", error_description="token expired", '
-    'resource_metadata="https://billing.sincpro.com.bo/.well-known/oauth-protected-resource/mcp"'
+    'resource_metadata="https://billing.example.com/.well-known/oauth-protected-resource/mcp"'
 )
 ```
+
+A service that answers for others reads what the next one refused, and says the same to its caller:
 
 ```python
 from sincpro_framework.plugins.auth import Unauthenticated
@@ -133,30 +211,6 @@ expired = Unauthenticated.from_error_body({"kind": "unauthenticated", "reason": 
                         "detail": "token expired"})                 # a REST problem body
 assert 'error="invalid_token", error_description="token expired"' in provider.challenge_for(expired)
 assert Unauthenticated.from_error_body({"kind": "permission_denied", "detail": "lacks billing.invoice.issue"}) is None
-```
-
-### Public keys: an identity provider's, by discovery — `[jwt]`
-
-```python
-from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
-from sincpro_framework.test_environment.unit import ScriptedHttp
-
-signing = PrivateKey.generate("ES256", key_id="kc-1")         # Keycloak's, in this example
-http = ScriptedHttp({                                          # what Keycloak would answer
-    f"{KEYCLOAK}/.well-known/openid-configuration": {
-        "issuer": KEYCLOAK, "jwks_uri": f"{KEYCLOAK}/protocol/openid-connect/certs"},
-    f"{KEYCLOAK}/protocol/openid-connect/certs": {"keys": [signing.jwk()]},
-})
-keycloak_provider = JwtProvider.from_issuer(
-    KEYCLOAK, audience="billing-api", mapping=ClaimMapping.keycloak(client="billing-api"), http=http
-)
-assert http.sent == []                                         # nothing fetched yet
-
-signed = signed_token(
-    {"iss": KEYCLOAK, "aud": "billing-api", "sub": "4c1d", "exp": time.time() + 300},
-    key=signing,
-)
-assert keycloak_provider.authenticate(bearer(signed)).subject == "user:4c1d"
 ```
 
 ### Step-up: how strongly, how recently — RFC 9470
@@ -223,9 +277,9 @@ assert opaque.authenticate(bearer("an-opaque-token")).subject == "user:4c1d"
 assert http.count(introspect) == 1               # the second answer came from the cache
 ```
 
-It answers for JWTs too with `skip_jwts=False`, in place of `JwtProvider`: at each call with
-`cache_for=timedelta(0)`, every so often otherwise. `stale_if_error` says how much longer the last
-answer counts while the issuer does not respond. [When to use each](choosing.md#how-soon-a-token-stops-working).
+With `skip_jwts=False` it answers for JWTs too, in place of `JwtProvider`: in each call with
+`cache_for=timedelta(0)`, every so often otherwise. `stale_if_error` says how much longer the last answer counts
+while the issuer does not answer. [When to use each](choosing.md#how-soon-a-token-stops-working).
 
 ### Webhooks: a signature over the body
 
@@ -265,11 +319,11 @@ bound = signed_token(
     secret=SECRET,
     kid="own",
 )
-api = JwtProvider(own, dpop=DpopProofs("https://billing.sincpro.com.bo"))
+api = JwtProvider(own, dpop=DpopProofs("https://billing.example.com"))
 with_proof = Credentials(
     transport="http", method="GET", uri="/invoices",
     headers={"authorization": f"DPoP {bound}",
-             "dpop": client_key.create_proof("GET", "https://billing.sincpro.com.bo/invoices", bound)},
+             "dpop": client_key.create_proof("GET", "https://billing.example.com/invoices", bound)},
 )
 assert api.authenticate(with_proof).subject == "user:ana"
 try:
@@ -278,13 +332,9 @@ except Unauthenticated as refused:
     assert refused.reason == "this token must be sent as DPoP"
 ```
 
-An opaque token is bound the same way — the introspection answer carries the `cnf` — and is checked
-the same way: `IntrospectionProvider(..., dpop=DpopProofs(...))`.
-
-A service without `dpop` lets a bound token in as any bearer token, so an identity provider can
-start binding its tokens before every service verifies them. `when_unproven=WhenUnproven.REFUSE`
-refuses it instead. A client certificate that is presented and is not the token's is always
-refused.
+A service with no `dpop` lets such a token in as any other, so that an identity provider can begin to tie its
+tokens before every service verifies it. `WhenUnproven.REFUSE` refuses it. A certificate that is presented and
+is not the one of the token is always refused.
 
 ```python
 from sincpro_framework.plugins.auth.server import WhenUnproven
@@ -315,134 +365,64 @@ assert decided.has_permission(ana, BillingPermission.ISSUE_INVOICE)
 assert decided.name == provider.name
 ```
 
-### Issuing to OAuth clients: the authorization server
+## Reference
 
-```python
-import base64
-import hashlib
-from urllib.parse import parse_qs, urlsplit
+### Which provider
 
-from sincpro_framework.plugins.auth import Identity
-from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
-from sincpro_framework.plugins.auth.accounts import TokenIssuer
-from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
-    InMemoryRefreshTokens,
-)
-from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
-from sincpro_framework.plugins.auth.server import AuthorizationRequest, AuthorizationServer
-from sincpro_framework.plugins.auth.server.adapters.oauth_clients import InMemoryOAuthClients
+| Arrives | Provider | File, in `auth.server.adapters` |
+|---|---|---|
+| A JWT of an identity provider, or of this service | `JwtProvider(issuers)`, `.from_issuer(address, audience)`, `.for_token_issuer(issuer)` | `jwt_provider` |
+| An opaque token | `IntrospectionProvider(client, issuer)` | `introspection` |
+| An API key | `ApiKeyProvider(store)`, over `DatabaseApiKeys`, `InMemoryApiKeys` for a test, or an `ApiKeyStore` of the project | `api_keys`, `database_api_keys` |
+| A call of another service of the platform | `ServiceTokenProvider(name, keys)` | `service_tokens` |
+| A signed notice | `SignatureProvider(secrets, scheme, subject)` | `webhook_signatures` |
+| The certificate of a machine | `CertificateProvider(trust_domain, subjects)` | `certificates`, extra `[jwt]` |
+| A name and a password | `BasicProvider`, of the [accounts](accounts.md) | — |
+| A fixed token, for a test or a script | `StaticProvider({token: identity})` | `static_tokens` |
+| Anything else | An [`AuthProvider`](README.md#a-provider-the-one-contract) of the project | — |
 
-issuer = TokenIssuer(
-    "https://auth.example.com",
-    audience="portal",
-    keys=SigningKeys.hmac({"2026-11": "a token secret of thirty-two bytes!"}),
-    refresh_tokens=InMemoryRefreshTokens(),
-    revocations=InMemoryRevocations(),
-)
-oauth = AuthorizationServer(
-    "https://auth.example.com", token_issuer=issuer, client_registry=InMemoryOAuthClients()
-)
+### `TrustedIssuer`
 
-registered = oauth.register_from_metadata({                                      # /register
-    "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],               # RFC 7591
-    "client_name": "Claude",
-})
-client = registered.client
+| Option | |
+|---|---|
+| `issuer`, `audience`, `keys` | Who issued it, for whom, and what verifies it: `Jwks(…)` or `SharedSecrets(…)`. `audience=None` takes a token issued for any service |
+| `mapping` | Which claim is what: `ClaimMapping.keycloak()`, `.entra()`, `.google()`, or one by one |
+| `leeway` | How far two clocks may be: a minute |
+| `authorized_parties` | Which applications may bring one |
 
-verifier = "the-client-stores-this-secret-verifier-0123456789"                  # PKCE, RFC 7636
-challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-pending = oauth.authorize(AuthorizationRequest(                                  # /authorize
-    client_id=client.client_id,
-    redirect_uri="https://claude.ai/api/mcp/auth_callback",
-    code_challenge=challenge,
-    state="xyz",
-))
-# … the project's login and consent page shows pending.client_name, the person signs in …
-redirect = oauth.complete(pending.id, Identity.user("user:ana", tenant="acme"))
-code = parse_qs(urlsplit(redirect).query)["code"][0]
+### `JwtProvider`
 
-tokens = oauth.token({                                                           # /token
-    "grant_type": "authorization_code",
-    "code": code,
-    "code_verifier": verifier,
-    "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
-    "client_id": client.client_id,
-})
-renewed = oauth.token({                                                          # its client only
-    "grant_type": "refresh_token",
-    "refresh_token": tokens.answer()["refresh_token"],
-    "client_id": client.client_id,
-})
-oauth.revoke(renewed.answer()["refresh_token"], client.client_id)                # RFC 7009
-```
+| Option | |
+|---|---|
+| `resolvers` | What a token's roles are here: [`Grants`](grants.md), `RolePermissions`, one of the project |
+| `revocations` | What was taken back. `KeyValueRevocations()` is on the [context's store](../../core/context.md#store-sections) |
+| `resource`, `realm` | What a 401 says: where to get a token |
+| `dpop`, `when_unproven` | Tokens tied to a key |
 
-### Resources: the audience the verifier accepts — RFC 8707
+### What an `Identity` has
 
-```python
-from sincpro_framework.plugins.auth import OAuthError, OAuthErrorCode, Resources
+`subject`, `kind` (a person, a service, the system), `tenant`, `roles`, `permissions`, `scopes`, `client`,
+`session`, `token_id`, `claims`, `actor` (who acts for them), `assurance` and `authenticated_at` (how and when they
+signed in), `expires_at`.
 
-MCP = "https://mcp.sincpro.com.bo/mcp"
-CALLBACK = "https://claude.ai/api/mcp/auth_callback"
-mcp_issuer = TokenIssuer(
-    "https://mcp.sincpro.com.bo",
-    audience="sincpro-odoo-mcp",
-    keys=SigningKeys.hmac({"2026-11": "a token secret of thirty-two bytes!"}),
-    refresh_tokens=InMemoryRefreshTokens(),
-    revocations=InMemoryRevocations(),
-    resources=Resources(MCP),                              # what its tokens may be for
-)
-mcp = AuthorizationServer(
-    "https://mcp.sincpro.com.bo", token_issuer=mcp_issuer, client_registry=InMemoryOAuthClients()
-)
-claude = mcp.register([CALLBACK], name="Claude").client
+### What is raised
 
-asked = mcp.authorize(AuthorizationRequest(
-    client_id=claude.client_id, redirect_uri=CALLBACK, code_challenge=challenge,
-    resource="https://MCP.sincpro.com.bo:443/mcp/",         # another spelling of the same API
-))
-code = parse_qs(urlsplit(mcp.complete(asked.id, Identity.user("user:ana", tenant="acme"))).query)
-issued = mcp.token({"grant_type": "authorization_code", "code": code["code"][0],
-                    "code_verifier": verifier, "redirect_uri": CALLBACK,
-                    "client_id": claude.client_id})
-bearer = Credentials(transport="http",
-                     headers={"authorization": f"Bearer {issued.answer()['access_token']}"})
-assert JwtProvider.for_token_issuer(mcp_issuer).authenticate(bearer).subject == "user:ana"
+| Error | When |
+|---|---|
+| `Unauthenticated`, with its `reason` | It is of this provider, and it is not good: ended, for another audience, revoked, not signed by who it says |
+| `EndpointUnavailable` | The issuer does not answer, and nothing that is known is enough |
 
-try:
-    mcp.authorize(AuthorizationRequest(client_id=claude.client_id, redirect_uri=CALLBACK,
-                                       code_challenge=challenge, resource="https://evil.example/api"))
-except OAuthError as refused:
-    assert refused.error is OAuthErrorCode.INVALID_TARGET and refused.redirect_uri is not None
-```
+## What it does not do
 
-### Clients by their metadata document — CIMD
+- **It does not say what they may do.** That is asked at the [use case](README.md).
+- **It has no screen to sign in.** Of the identity provider, or of a project with [accounts](accounts.md).
+- **A token that is verified by its signature alone lasts until its time**, whoever signs out. With
+  `revocations`, or asking who issued it, it does not.
+- **It gives no tokens to other applications.** That is the [authorization server](authorization-server.md).
 
-```python
-from sincpro_framework.plugins.auth.server.adapters.metadata_documents import (
-    ClientRegistries,
-    MetadataDocumentClients,
-)
-from sincpro_framework.plugins.auth.server.adapters.oauth_clients import KeyValueOAuthClients
-from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
-from sincpro_framework.test_environment.unit import ScriptedHttp
-
-DOCUMENT = "https://claude.ai/oauth/mcp-client.json"
-documents = ScriptedHttp({DOCUMENT: ScriptedHttp.answer({   # MetadataDocumentClients() alone
-    "client_id": DOCUMENT,                                  # fetches with urllib
-    "client_name": "Claude",
-    "redirect_uris": [CALLBACK],
-    "token_endpoint_auth_method": "none",
-})})
-clients = ClientRegistries(
-    KeyValueOAuthClients(InMemoryKeyValue()),               # the ones that registered
-    MetadataDocumentClients(http=documents, store=InMemoryKeyValue()),
-)
-with_cimd = AuthorizationServer(
-    "https://mcp.sincpro.com.bo", token_issuer=mcp_issuer, client_registry=clients
-)
-
-pending = with_cimd.authorize(AuthorizationRequest(
-    client_id=DOCUMENT, redirect_uri=CALLBACK, code_challenge=challenge))
-assert pending.client_name == "Claude"                      # no registration step
-assert with_cimd.metadata({})["client_id_metadata_document_supported"] is True
-```
+[Providers](../../../sincpro_framework/plugins/auth/server/adapters/) ·
+[Tests of the JWT](../../../tests/plugins/auth/test_jwt_provider.py) ·
+[Over the wires](../../../tests/plugins/auth/test_jwt_over_the_wires.py) ·
+[Introspection](../../../tests/plugins/auth/test_introspection.py) ·
+[Tokens tied to a key](../../../tests/plugins/auth/test_proof_of_possession.py) ·
+[How to choose](choosing.md)

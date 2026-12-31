@@ -408,7 +408,8 @@ class Reading(RepositoryState):
     def statement(self, target: type, criteria: Criteria) -> Select[Any]:
         """The escape hatch: this criteria as an ordinary `Select`, to take further.
 
-            in      Dataset, Criteria(selection={'field': 'row_count', 'operator': '>', 'value': 1000}, limit=20)
+            in      Dataset, Criteria(selection={'field': 'row_count', 'operator': '>', 'value': 1000},
+                                      pagination=Pagination(limit=20))
             out     SELECT dataset.* FROM dataset
                     WHERE dataset.row_count > 1000
                     ORDER BY dataset.dataset_id DESC
@@ -487,7 +488,8 @@ class Reading(RepositoryState):
     ) -> Any:
         """The page this criteria asks for, with its cursor, its count and what was dropped.
 
-            in      Dataset, Criteria(selection={'field': 'row_count', 'operator': '>', 'value': 1000}, limit=20)
+            in      Dataset, Criteria(selection={'field': 'row_count', 'operator': '>', 'value': 1000},
+                                      pagination=Pagination(limit=20))
             steps   prepare once  →  build the select  →  one session  →  page + count
             out     EntityCollection(20 records of 197, more)
 
@@ -539,7 +541,8 @@ class Reading(RepositoryState):
 
             statement   text("SELECT t.thing_id, t.name, … FROM thing t JOIN …")
                         .columns(*thing_table.c, column("label", Text))
-            in          Thing, Criteria(selection=Condition("label", LIKE, "imp"), limit=20)
+            in          Thing, Criteria(selection=Condition("label", LIKE, "imp"),
+                                        pagination=Pagination(limit=20))
             out         EntityCollection(20 Things of the rows that match, cursor, count)
 
         1. The statement checked to be one read, and described: the model's fields — which it
@@ -596,7 +599,7 @@ class Reading(RepositoryState):
 
             statement   text("SELECT o.id, c.name, o.total FROM …")
                         .columns(column("id", Text), column("name", Text), column("total", Numeric))
-            in          "id", Criteria(order=Sort.parse("-total"), limit=50)
+            in          "id", Criteria(order=Sort.parse("-total"), pagination=Pagination(limit=50))
             out         RowPage(rows=50 dicts, cursor, count, dropped)
 
         1. The statement checked to be one read, and described column by column, the identity

@@ -958,7 +958,7 @@ def skipping_checks(entity: type, doing: str = "saved without its checks") -> bo
     per execution, entity and what was done, with the reason and who asked, so a skipped rule is
     never silent — outside an execution, once per thread for the same reason.
 
-        # bus.context(skip_checks="legacy import 2026-11"), user ana, 10 000 saves
+        # bus.context({ContextKey.SKIP_CHECKS: "legacy import 2026-11"}), user ana, 10 000 saves
         ->  True for each; one warning: "Sale saved without its checks: legacy import
             2026-11 (asked by ana)"
         # the same call, then update_all over Sale

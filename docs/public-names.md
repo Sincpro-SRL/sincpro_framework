@@ -1314,17 +1314,47 @@ each component says how its names are used: [every page](README.md#every-page).
 | `httpx_auth` | An `httpx.Auth` adding `source`'s headers, and sending once more on a 401 — for a client and an async client alike. |
 | `requests_auth` | A `requests.auth.AuthBase` adding `source`'s headers, and sending once more on a 401. |
 
+## `sincpro_framework.plugins.auth.client.adapters.client_credentials`
+
+| Name | What it is |
+|---|---|
+| `ClientCredentials` | A client-credentials token for one API, cached and shared. |
+
+## `sincpro_framework.plugins.auth.client.adapters.device_authorization`
+
+| Name | What it is |
+|---|---|
+| `DeviceAuthorization` | One device authorization, shown with `on_prompt` and polled until it is answered. |
+
 ## `sincpro_framework.plugins.auth.client.adapters.dpop_prover`
 
 | Name | What it is |
 |---|---|
 | `DpopProver` | A key and the proofs it signs. |
 
+## `sincpro_framework.plugins.auth.client.adapters.oauth_grant_store`
+
+| Name | What it is |
+|---|---|
+| `InMemoryOAuthGrants` | OAuth grants in this process — a CLI, a test, one replica. |
+
+## `sincpro_framework.plugins.auth.client.adapters.refresh_token_source`
+
+| Name | What it is |
+|---|---|
+| `RefreshTokenSource` | The access token of a stored grant, refreshed under a lease and stored by compare-and-set. |
+
 ## `sincpro_framework.plugins.auth.client.adapters.request_signer`
 
 | Name | What it is |
 |---|---|
 | `RequestSigner` | The signature header of a request's body, with `secret`. |
+
+## `sincpro_framework.plugins.auth.client.adapters.tenant_token_sources`
+
+| Name | What it is |
+|---|---|
+| `TenantTokenSources` | A `TokenSource` per tenant, resolved from a table or a function. |
 
 ## `sincpro_framework.plugins.auth.client.adapters.token_cache`
 

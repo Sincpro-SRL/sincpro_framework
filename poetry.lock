@@ -7144,7 +7144,7 @@ propcache = ">=0.2.1"
 argon2 = ["argon2-cffi"]
 aws = ["boto3"]
 data-analysis = ["pyarrow"]
-desktop = ["alembic", "fastapi", "httpx", "opentelemetry-api", "opentelemetry-sdk", "pyinstaller", "selenium", "sqlalchemy", "tzdata", "uvicorn"]
+desktop = ["alembic", "fastapi", "httpx", "opentelemetry-api", "opentelemetry-sdk", "packaging", "pyinstaller", "selenium", "sqlalchemy", "tzdata", "uvicorn"]
 duckdb = ["duckdb-engine", "sqlalchemy"]
 faststream = ["faststream"]
 grpc = ["grpcio", "grpcio-health-checking", "grpcio-reflection", "grpcio-status", "protobuf"]
@@ -7166,4 +7166,4 @@ testing = ["time-machine"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "4a207a5828a9a7a0584890101aa8deaff9928eebdd7a76d43a2baec0d7ca1bd8"
+content-hash = "21da465d48d18e5f6f5072300b67d0ba43f0e77633988988ddf2c0059d1a23f0"

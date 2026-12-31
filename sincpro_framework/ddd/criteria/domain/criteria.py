@@ -310,8 +310,9 @@ class Criteria(Strict):
     def merged_with(self, other: "Criteria") -> "Criteria":
         """This criteria plus a more specific one.
 
-            in      Criteria(selection={'field': 'a', 'operator': '=', 'value': 1}, limit=20) + Criteria(selection={'field': 'b', 'operator': '=', 'value': 2})
-            out     Criteria(selection=All([a==1, b==2]), limit=20)
+            in      Criteria(selection={'field': 'a', 'operator': '=', 'value': 1}, pagination=Pagination(limit=20))
+                    + Criteria(selection={'field': 'b', 'operator': '=', 'value': 2})
+            out     Criteria(selection=All([a==1, b==2]), pagination=Pagination(limit=20))
 
         The rule has to be total or two readings quietly disagree.
 
@@ -379,8 +380,9 @@ class Criteria(Strict):
 def every_match(criteria: Criteria, pagination: Pagination) -> Criteria:
     """The reading of every record `criteria` matches, one page of `pagination` after another.
 
-        in      Criteria(selection=…, order=…, grouping=<by state>, limit=20), Pagination(limit=1000)
-        out     Criteria(selection=…, order=…, limit=1000)
+        in      Criteria(selection=…, order=…, grouping=<by state>, pagination=Pagination(limit=20)),
+                Pagination(limit=1000)
+        out     Criteria(selection=…, order=…, pagination=Pagination(limit=1000))
 
     The groups a screen asks for are left out: with them a page holds the first rows of each
     one, and no page the rest. So is the count, a query per page that nobody reads.

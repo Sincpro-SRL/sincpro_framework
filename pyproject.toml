@@ -48,6 +48,7 @@ argon2-cffi = {version = ">=23.1", optional = true}
 time-machine = {version = ">=3.2", optional = true}
 httpx = {version = ">=0.28", optional = true}
 pyinstaller = {version = ">=6.22", optional = true, python = "<3.16"}
+packaging = {version = ">=24", optional = true}
 selenium = {version = ">=4.40", optional = true}
 tzdata = {version = ">=2025.2", optional = true}
 
@@ -87,6 +88,7 @@ desktop = [
     "opentelemetry-sdk",
     "tzdata",
     "pyinstaller",
+    "packaging",
     "selenium",
 ]
 

@@ -16,7 +16,7 @@ so read it only when the framework repo is at hand.
 | Dependency injection + typing | `use_bus.py` (`add_dependency`, `deps`), `ioc.py` | [bootstrap.md](bootstrap.md) | README "Recommended Infrastructure Structure" |
 | Folder layout, repo variants | — | [module-structure.md](module-structure.md) | `docs/core/application-architecture.md` |
 | Boundaries, `common/`, domain vs adapters | `test_environment/unit/analysis/architecture.py` (the checks) | [context-boundaries.md](context-boundaries.md) | `docs/core/application-architecture.md` |
-| The context: `use_context()`, the tree of levels, threads, providers, stores, propagation, execution identity | `context/` | `sincpro-framework-context` | `docs/core/context.md` |
+| The context: what is known of a call (`use_context()`, the tree of levels, threads, providers, propagation, execution identity) and the store of everything saved beside it (`store_context_in`, twelve `StoreSection`s) | `context/` | `sincpro-framework-context` | `docs/core/context.md` |
 | Interceptors + `replaces=` | `bus_pipeline/interceptors/` | `sincpro-framework-core` | `docs/core/interceptors.md` |
 | Call another service over HTTP: finite timeout, the framework's errors, retry only when repeatable (`HttpClient`, `HttpStatusError`) | `infrastructure/http_client/` | `sincpro-framework-core` | `docs/application_components/reliability/http-client.md` |
 | Circuit breaker for an adapter or a bus hosted elsewhere (`CircuitBreaker`, `CircuitOpen`) | `infrastructure/circuit_breaker/` | `sincpro-framework-core` | `docs/application_components/reliability/circuit-breaker.md` |

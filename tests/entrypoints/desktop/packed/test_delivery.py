@@ -115,6 +115,10 @@ def test_a_customer_gets_nothing_that_tests_or_builds(project_folder, built):
     )
     assert "shop.test_sales" not in modules
     assert [name for name in modules if name.startswith(tuple(LEFT_OUT))] == []
+    # installed where the framework is developed, and nothing of the shop asks for them
+    assert {"caio", "fastmcp", "pandas", "duckdb"}.isdisjoint(
+        name.partition(".")[0] for name in modules
+    )
     files = [
         file.relative_to(project.program).as_posix() for file in project.program.rglob("*")
     ]

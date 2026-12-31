@@ -73,8 +73,8 @@ class ExternalVersion[T](Validation[T]):
     def after(self, value: T, before: str | None) -> str | None:
         """The version read off `value` by `version_of`, else the one asked before computing.
 
-            ExternalVersion(current, version_of=lambda tenant: tenant.version)
-                .after(Tenant(version="v7"), None)                            ->  "v7"
+            ExternalVersion(current, version_of=lambda contract: contract.version)
+                .after(Contract(version="v7"), None)                          ->  "v7"
 
         Without `version_of`, the mark `before` took.
         """

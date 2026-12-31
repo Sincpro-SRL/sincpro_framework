@@ -26,6 +26,7 @@ from sincpro_framework.remote_execution.adapters.http import (
     ERROR_MODULE_HEADER,
     PATH,
 )
+from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.failure_codec import FailureCodec
 from sincpro_framework.remote_execution.services.hosted_execution import execute_hosted
 from sincpro_framework.sincpro_logger import logger
@@ -80,7 +81,7 @@ def open_host_routes(contexts: "Sequence[UseFramework]") -> list[Route]:
                 carrier,
                 Credentials.from_asgi(request.scope, "service"),
             )
-        except LookupError as error:
+        except exceptions.BoundedContextNotHosted as error:
             return Response(str(error), status_code=404, media_type="text/plain")
         except Exception as error:
             if not process.was_reported(error):

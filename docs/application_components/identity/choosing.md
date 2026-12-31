@@ -1,14 +1,14 @@
-# Choose how callers stay signed in and which tenant they work in
+# How callers stay signed in, and in which company they work
 
-Two questions every service answers, and they are independent:
+A manager is dismissed at ten in the morning. When does their phone stop approving payments? And an accountant
+of two companies opens an invoice: of which one? Every service answers both questions, on purpose or by
+accident, and the answers do not depend on each other:
 
-1. **How long is a token good once somebody wants it to stop?** From "until it expires" to "not
-   one more call".
-2. **Which tenant does a call work in, and who says so?** The client, the backend, the token, or
-   the code.
+1. **How long is a token good once somebody wants it to stop?** From *until its time* to *not one more call*.
+2. **In which company does a call work, and who says so?** The client, the service, the token or the code.
 
-Each row below is complete on its own. Start at the top of each table and go down only when the
-case asks for it: every step adds something to store or somebody to ask.
+This page is to choose. Each row is complete on its own: start at the top of each table, and go down only when
+the case asks for it. Every step adds something to store, or somebody to ask.
 
 ## How soon a token stops working
 
@@ -323,7 +323,7 @@ on without knowing of the others.
 
 ## Why these rules
 
-- **The tenant in a token binds it.** Auth0 issues an access token for one organization and has the
+- **The company in a token binds it.** Auth0 issues an access token for one organization and has the
   API validate it ([working with tokens and organizations](https://auth0.com/docs/manage-users/organizations/using-tokens)).
   That is `FIXED`.
 - **A person switches without signing in again.** WorkOS keeps one active organization per session

@@ -231,7 +231,7 @@ Anything that fits none of these: stop and ask. Do not invent a fourth kind of s
 |---|---|
 | Know where a file goes, pick the repo variant | [references/module-structure.md](references/module-structure.md) |
 | Decide a cross-context import, `common/`, domain vs adapters | [references/context-boundaries.md](references/context-boundaries.md) |
-| The context: `use_context()`, levels, threads, providers, required keys, stores, propagation | `sincpro-framework-context` |
+| The context, the memory of what is running: what is known of a call (`use_context()`, levels, threads, providers, propagation) and where everything that outlives it is saved (`store_context_in`: cache, drafts, sessions, leases…) | `sincpro-framework-context` |
 | Interceptors, `replaces=`, error handlers, opening `bus.context` | `sincpro-framework-core` |
 | Show what a write would do before it runs (`DryRunnable`, `preview`, `Preview`) | `sincpro-framework-core` |
 | Aggregate, table, repository, unit of work, hooks, mixins | `sincpro-framework-persistence` |

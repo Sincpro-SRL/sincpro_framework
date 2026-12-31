@@ -227,7 +227,7 @@ why](choosing.md#which-tenant-a-call-works-in). What a call can name a tenant wi
 | a queue | the producer's context in the message's headers; an event names its own tenant — a caller's word, or the producer's with `QueueOptions(trust_context=True)` |
 | the code | `with self.tenancy.with_tenant(t):`, `bus.context({"tenant_id": t})`, a cron's run per tenant |
 | a header | `ByHeader("x-tenant-id")` — a mobile app, a script, a partner's integration |
-| a domain | `BySubdomain("app.sincpro.com")`, `ByHost(r"(?P<tenant>…)\.example\.com")` — any case; a pattern without the `tenant` group is refused when built |
+| a domain | `BySubdomain("app.example.com")`, `ByHost(r"(?P<tenant>…)\.example\.com")` — any case; a pattern without the `tenant` group is refused when built |
 | the deployment | `ByDeployment()` — `TENANT`, or `tenant` in `OTEL_RESOURCE_ATTRIBUTES` |
 | anything else | a `TenantIdentifier` of the project's own: `identify() -> str \| None` |
 

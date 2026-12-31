@@ -1,4 +1,5 @@
-"""The context — one component, read from anywhere, scoped, typed, carried, and saved when asked.
+"""The context — the memory of what is running: what is known of the call, read from anywhere, and
+the store of everything that outlives it.
 
     from sincpro_framework.context import use_context, ContextLevel
 
@@ -8,6 +9,9 @@
     with context.scoped({"tenant_id": "beta"}):   a child scope for a block
 
     with bus.context(SIATContext(TOKEN="…", SIAT_ENV=…)):   the syntax the buses always had
+
+    store_context_in(RedisKeyValue(redis))        where the cache, the drafts, the sessions, the
+                                                  leases and the rest are saved, for the service
 
 **A tree of nodes, never one context overwritten**: ROOT (the process) → BUS (what a bounded context
 publishes) → ENTRYPOINT (what the entrance knew) → APPLICATION / FEATURE (each execution) → HOOK →

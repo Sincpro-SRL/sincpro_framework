@@ -56,7 +56,7 @@ and the specific component's guarantees.
 |---|---|
 | **Records** | [Record operations](records.md) turns model metadata and repository operations into read, edit and import use cases. [Drafts](drafts.md) stores unfinished form state. [Preview a command](dry-run.md) lets callers inspect proposed effects. |
 | **Long-running work** | [Interactions](interactions.md) lets clients drive scoped, versioned state across calls. [Pipelines](pipelines.md) records ordered server-run steps. |
-| **Identity** | [Authentication and authorization](identity/README.md), [inbound authentication](identity/authentication.md), [OAuth clients](identity/oauth-client.md), [grants](identity/grants.md), [accounts](identity/accounts.md), [sessions](identity/sessions.md) and [tenancy](identity/tenancy.md). |
+| **Identity** | [Authentication and authorization](identity/README.md), [authentication](identity/authentication.md), [authorization server](identity/authorization-server.md), [credentials for outgoing calls](identity/oauth-client.md), [grants](identity/grants.md), [accounts](identity/accounts.md), [sessions](identity/sessions.md) and [tenancy](identity/tenancy.md). |
 | **Messaging** | [Events](events.md) separates domain facts from delivery. [Brokers](brokers.md) connect publishers and subscribers. [Conversations](conversations.md) composes record activity and messaging. |
 | **Coordination** | [Cache](reliability/cache.md), [idempotency](reliability/idempotency.md), [leases](reliability/leases.md), [HTTP client](reliability/http-client.md), [circuit breakers](reliability/circuit-breaker.md), [rate limits](reliability/rate-limits.md). |
 | **Observability** | [Observability](observability.md), [metrics and attributes of a use case](metrics.md). |
@@ -87,12 +87,13 @@ and the specific component's guarantees.
 | [Publish over a broker](brokers.md) | Events cross a process through Kafka, RabbitMQ, Redis or NATS. |
 | [Record conversations](conversations.md) | A record carries messages, followers and an activity timeline. |
 | [Authentication and authorization](identity/README.md) | Any operation needs an identity or a permission. |
-| [Inbound authentication](identity/authentication.md) | The service accepts JWTs, API keys or service tokens. |
-| [OAuth and outbound credentials](identity/oauth-client.md) | The service calls an API that needs a token. |
-| [Grants, roles and permissions](identity/grants.md) | Permissions are granted through roles. |
-| [Accounts owned by the service](identity/accounts.md) | The service keeps its own users and credentials. |
-| [How callers stay signed in, and in which tenant](identity/choosing.md) | You are deciding between stateless, revocable and provider-checked tokens, or who chooses the tenant. |
-| [Sessions](identity/sessions.md) | A client presents an opaque session on later calls. |
+| [Authentication](identity/authentication.md) | The service accepts JWTs, API keys, signed notices or service tokens. |
+| [Authorization server](identity/authorization-server.md) | An application of somebody else acts for your users, as an assistant that connects to an MCP server does. |
+| [Credentials for the calls a service makes](identity/oauth-client.md) | The service calls an API that needs a token. |
+| [Roles and permissions](identity/grants.md) | Permissions are given through roles, and an administrator changes them. |
+| [Accounts of the service](identity/accounts.md) | The service has users of its own, with a password. |
+| [How callers stay signed in, and in which company they work](identity/choosing.md) | You are deciding between stateless, revocable and provider-checked tokens, or who chooses the tenant. |
+| [Sessions](identity/sessions.md) | A sign-in lasts while it is used, and ends at once. |
 | [Tenancy](identity/tenancy.md) | Records and calls are scoped to a tenant. |
 | [Cache](reliability/cache.md) | An answer is computed again and again. |
 | [Idempotency](reliability/idempotency.md) | A write may be sent twice and must run once. |
@@ -103,7 +104,7 @@ and the specific component's guarantees.
 | [Observability](observability.md) | You need traces, logs, errors and metrics that correlate. |
 | [Measure a use case, and describe each run](metrics.md) | You count what the business asks, or write a value of one run on its trace. |
 | [Analyse and export what a query answers](analytics.md) | A query is analysed without asking again, or written whole to a file. |
-| [Object storage](object-storage.md) | File bytes are stored and shared for limited access. |
+| [Files](object-storage.md) | A record has a file: uploads, links that end, pictures and public files. |
 | [AWS adapters](aws.md) | The deployment runs on AWS services. |
 | [Load use cases while the service runs](runtime-use-cases.md) | A use case is stored in a table and answers with no release. |
 | [Bounded-context registry](registry.md) | A composition root collects and discovers its contexts. |

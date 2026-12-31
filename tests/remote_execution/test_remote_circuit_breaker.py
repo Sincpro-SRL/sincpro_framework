@@ -190,6 +190,32 @@ def test_a_hosts_own_outage_reaches_the_caller_as_itself_and_never_opens_its_cir
     assert own.state() is CircuitState.CLOSED
 
 
+@pytest.fixture(params=TRANSPORTS)
+def host_with_a_bug(request: pytest.FixtureRequest) -> Iterator[str]:
+    """A service hosting `CommandPing`, whose use case reads a key that is not there."""
+    host = UseFramework("remote-host-bug", log_after_execution=False)
+
+    @host.feature(CommandPing)
+    class Ping(Feature):
+        def execute(self, dto: CommandPing) -> ResponsePing:
+            return ResponsePing(pid={"name": os.getpid()}["pid"])
+
+    yield from host_over(request.param, [host])
+
+
+def test_a_bug_of_one_use_case_never_opens_the_circuit_of_the_whole_bounded_context(
+    host_with_a_bug,
+):
+    caller = _caller(
+        "remote-host-bug",
+        f"{host_with_a_bug}?circuit_breaker=on&circuit_breaker_failures=1",
+    )
+
+    for _ in range(3):  # a circuit of one failure would refuse the second call
+        with pytest.raises(KeyError, match="pid"):
+            caller(CommandPing(), ResponsePing)
+
+
 def test_the_address_circuit_waits_out_the_call_before_another_probe():
     circuit = circuit_breaker_for(
         HostedAt(Scheme.GRPC, "billing:50051", 50, circuit_breaker=True)

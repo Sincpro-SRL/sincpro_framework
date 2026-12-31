@@ -3,8 +3,8 @@
 The Core is the part of the framework every service uses: the language of the domain, the
 typed operation and its execution, the execution context, composition, failures, settings and
 persistence. Domain-Driven Design says where a business decision belongs; the bus delivers typed
-work to the handler that owns it; the context carries the facts of the call; persistence decides
-what is stored and what commits together.
+work to the handler that owns it; the context is the memory of what is running, and says where what
+outlives a call is saved; persistence decides what is stored and what commits together.
 
 Start with [application architecture](application-architecture.md) to place business rules,
 adapters, contexts and databases.
@@ -17,7 +17,7 @@ adapters, contexts and databases.
 | Model entities, aggregates and value objects | [Domain model](domain.md), then [money](money.md) and [language](language.md) when they apply |
 | Write a use case | [Features and ApplicationServices](features.md) |
 | Know exactly what happens when a DTO is dispatched | [Execution lifecycle](execution.md) |
-| Pass tenant, user and correlation through nested calls and threads | [Execution context](context.md) |
+| Know who is calling from anywhere, hand it to a thread, or choose where everything that outlives a call is saved | [Execution context](context.md) |
 | Replace a dependency in a test or extend a context from another module | [Composition and extension](composition.md) |
 | Run a policy around many handlers | [Interceptors](interceptors.md) |
 | Answer a failure correctly on every wire | [Failures and error handlers](failures.md) |
@@ -74,7 +74,7 @@ flowchart LR
 |---|---|---|
 | Domain | Entities, aggregates, value objects, events and model metadata | [Domain model](domain.md), [references](references.md), [language](language.md), [money](money.md), [tenant-dependent values](by-tenant.md) |
 | Application execution | DTO registration, Feature dispatch and ApplicationService orchestration | [Use cases](features.md), [execution](execution.md), [async callers](async.md) |
-| Execution scope | Context propagation, providers, concurrency context and store selection | [Execution context](context.md) |
+| Context | What is known of a call, what gives it and how it travels; what is saved beside it, whose it is and in which store | [Execution context](context.md) |
 | Extension points | Dependency injection, interceptors, replacement and execution observations | [Composition](composition.md), [interceptors](interceptors.md), [execution signals](signals.md) |
 | Failure | Failure taxonomy, translation and handler scope | [Failures](failures.md) |
 | Settings | Typed configuration, sources, cascade and secret values | [Settings](settings.md) |

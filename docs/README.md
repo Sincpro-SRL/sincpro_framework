@@ -20,7 +20,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Write a use case and understand what happens when it runs | [Features and ApplicationServices](core/features.md), [execution lifecycle](core/execution.md) |
 | Persist aggregates and query them | [Persistence](core/persistence/README.md), then the [billing repository guide](core/persistence/guide.md) |
 | Decide what commits together, and handle concurrency | [Transactions, concurrency and recovery](core/persistence/transactions.md) |
-| Carry tenant, user and correlation through a call | [Execution context](core/context.md) |
+| Know who is calling from anywhere, and choose where the cache, the drafts, the sessions and the rest are saved | [Execution context](core/context.md) |
 | Classify and answer failures | [Failures and error handlers](core/failures.md) |
 | Publish operations over HTTP | [REST](entrypoints/rest.md), [REST resources](entrypoints/resources.md) |
 | Give an AI agent tools over the business | [MCP](entrypoints/mcp.md) |
@@ -59,6 +59,11 @@ queue message and a cron tick all end in the same call: `billing(CommandPostInvo
 Domain-Driven Design: it owns its vocabulary, its rules and its data. The bus registers the
 context's operations, builds their dependencies and runs every call through the same path:
 context, access checks, interceptors, handler, error handlers and observation.
+
+**One memory of what is running.** The [context](core/context.md) knows who is calling, for which company, in
+which language and as part of what, and any code reads it with nothing passed to it. What outlives a call is
+saved where the context says: the cache, the drafts, the sessions, the leases and the rest, with the owner of
+each taken from who is calling. One line puts all of it in the store that every replica shares.
 
 **Domain at the center, adapters at the edge.** The architecture is hexagonal. Entities,
 aggregates and value objects hold the business rules; Features use them through repository and
@@ -245,12 +250,13 @@ implementations selected at composition time.
 | [Publish over a broker](application_components/brokers.md) | How do the events of a service reach another through Kafka, RabbitMQ, Redis or NATS? |
 | [Record conversations](application_components/conversations.md) | How are messages and activity attached to a business record? |
 | [Authentication and authorization](application_components/identity/README.md) | Who is calling, and may they run this operation? |
-| [Inbound authentication](application_components/identity/authentication.md) | Which credentials does the service accept, and how do they become an actor? |
-| [OAuth and outbound credentials](application_components/identity/oauth-client.md) | Which credentials does the service present when it calls out? |
-| [Grants, roles and permissions](application_components/identity/grants.md) | How do roles resolve to the permissions operations declare? |
-| [Accounts owned by the service](application_components/identity/accounts.md) | How does a service keep its own accounts and credentials? |
-| [How callers stay signed in, and in which tenant](application_components/identity/choosing.md) | Which tokens and which tenant choice fit my case? |
-| [Sessions](application_components/identity/sessions.md) | How does a client present the same opaque session on later calls? |
+| [Authentication](application_components/identity/authentication.md) | Who is calling, by what they brought: a token, a key, a signature? |
+| [Authorization server](application_components/identity/authorization-server.md) | How does an application of somebody else act for one of my users? |
+| [Credentials for the calls a service makes](application_components/identity/oauth-client.md) | Which token does the service present when it calls out, and who renews it? |
+| [Roles and permissions](application_components/identity/grants.md) | Who holds which role in each company, and who may change it? |
+| [Accounts of the service](application_components/identity/accounts.md) | How does a service have users of its own, with a password? |
+| [How callers stay signed in, and in which company they work](application_components/identity/choosing.md) | How soon does a token stop working, and who says the company? |
+| [Sessions](application_components/identity/sessions.md) | How does a sign-in last while it is used, and end at once? |
 | [Tenancy](application_components/identity/tenancy.md) | Which tenant operates in a call, and how are records scoped to it? |
 | [Cache](application_components/reliability/cache.md) | How is an answer reused, and what lets go of it when the data changes? |
 | [Idempotency](application_components/reliability/idempotency.md) | How does a write that is sent twice run once? |
@@ -261,7 +267,7 @@ implementations selected at composition time.
 | [Observability](application_components/observability.md) | How is work found and followed across traces, logs, errors and metrics? |
 | [Measure a use case, and describe each run](application_components/metrics.md) | How does a use case count what the business asks, and which values go on its trace instead? |
 | [Analyse and export what a query answers](application_components/analytics.md) | How is a query read once, handed to pandas, polars or DuckDB, and written whole to a file? |
-| [Object storage](application_components/object-storage.md) | How are file bytes stored and published for limited access? |
+| [Files](application_components/object-storage.md) | Where do the bytes of a file go, and who opens its link, how many times and until when? |
 | [AWS adapters](application_components/aws.md) | Which AWS services back which framework ports? |
 | [Load use cases while the service runs](application_components/runtime-use-cases.md) | How does a use case stored in a table answer, with no release? |
 | [Bounded-context registry](application_components/registry.md) | How does a composition root collect and discover its contexts? |
