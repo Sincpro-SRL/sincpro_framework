@@ -260,10 +260,10 @@ implementations selected at composition time.
 | [Leases](application_components/reliability/leases.md) | How does one owner hold a key across replicas for a bounded time? |
 | [Observability](application_components/observability.md) | How is work found and followed across traces, logs, errors and metrics? |
 | [Measure a use case, and describe each run](application_components/metrics.md) | How does a use case count what the business asks, and which values go on its trace instead? |
-| [Read models for analysis](application_components/analytics.md) | How is a query read once and analyzed as frames? |
+| [Analyse and export what a query answers](application_components/analytics.md) | How is a query read once, handed to pandas, polars or DuckDB, and written whole to a file? |
 | [Object storage](application_components/object-storage.md) | How are file bytes stored and published for limited access? |
 | [AWS adapters](application_components/aws.md) | Which AWS services back which framework ports? |
-| [Load use cases at runtime](application_components/runtime-use-cases.md) | How are use cases stored as source and swapped in as a new generation? |
+| [Load use cases while the service runs](application_components/runtime-use-cases.md) | How does a use case stored in a table answer, with no release? |
 | [Bounded-context registry](application_components/registry.md) | How does a composition root collect and discover its contexts? |
 | [Verify a composed service](application_components/operate.md) | How is a composition proven before release? |
 | [Test environment](application_components/test-environment.md) | How does a test drive the real application, in this process, across replicas, or from TypeScript? |

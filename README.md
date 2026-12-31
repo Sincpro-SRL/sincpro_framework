@@ -118,7 +118,7 @@ an entrypoint when the service needs one.
 | **Entrypoints** | FastAPI/Starlette REST, JSON-RPC, gRPC, MCP, queues, crons, workers; published contracts and generated clients | [Entrypoints](docs/entrypoints/README.md) · [Contracts](docs/entrypoints/contracts.md) |
 | **Distribution** | Bounded contexts hosted by other services and called as if local, over gRPC or HTTP | [Remote bounded contexts](docs/entrypoints/remote-contexts.md) |
 | **Operations** | Migrations across contexts and stores, readiness, deployment, verification of a composed service | [Migrations](docs/core/persistence/migrations.md) · [Deploy a service](docs/entrypoints/deployment.md) · [Verify a service](docs/application_components/operate.md) |
-| **Data and files** | Analysis with pandas, polars or DuckDB over Arrow; object storage; AWS adapters | [Read models for analysis](docs/application_components/analytics.md) · [Object storage](docs/application_components/object-storage.md) |
+| **Data and files** | Analysis with pandas, polars or DuckDB over Arrow; object storage; AWS adapters | [Analyse and export](docs/application_components/analytics.md) · [Object storage](docs/application_components/object-storage.md) |
 | **Observability** | Traces, errors and metrics per use case, by default | [Observability](docs/application_components/observability.md) · [Metrics](docs/application_components/metrics.md) |
 | **Settings** | Typed settings per bounded context from YAML and the environment | [Settings](docs/core/settings.md) |
 
@@ -1376,7 +1376,7 @@ polars.DataFrame(sales)                                              # or sales.
 | Out | Parquet, Arrow IPC, columnar JSON with exact decimals, `__arrow_c_stream__`; `version` is an ETag |
 | Extra | the core needs nothing; Parquet and Arrow need `[data-analysis]` (pyarrow) |
 
-The whole of it, runnable: [Read models for analysis](docs/application_components/analytics.md).
+The whole of it, runnable: [Analyse and export](docs/application_components/analytics.md).
 
 ## Runtime use cases
 
@@ -1402,7 +1402,7 @@ registry.execute("sincpro_runtime.billing.quote.CommandQuote", {"amount": 100})
 | Code | a stored use case imports the code's Commands, calls its Features, `replaces=` one of them |
 | Store | `UseCaseStore` (`active`, `save`) — `InMemoryUseCases` in the core, `DatabaseUseCases` in `orm` (`[sqlalchemy]`), or yours |
 
-The whole of it, runnable: [Load use cases at runtime](docs/application_components/runtime-use-cases.md).
+The whole of it, runnable: [Load use cases while the service runs](docs/application_components/runtime-use-cases.md).
 
 ## 📖 Documentation: living specifications
 

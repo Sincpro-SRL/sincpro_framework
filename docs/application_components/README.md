@@ -102,10 +102,10 @@ and the specific component's guarantees.
 | [Leases](reliability/leases.md) | Exactly one replica must own a job for a while. |
 | [Observability](observability.md) | You need traces, logs, errors and metrics that correlate. |
 | [Measure a use case, and describe each run](metrics.md) | You count what the business asks, or write a value of one run on its trace. |
-| [Read models for analysis](analytics.md) | A query is analyzed as frames or exported. |
+| [Analyse and export what a query answers](analytics.md) | A query is analysed without asking again, or written whole to a file. |
 | [Object storage](object-storage.md) | File bytes are stored and shared for limited access. |
 | [AWS adapters](aws.md) | The deployment runs on AWS services. |
-| [Load use cases at runtime](runtime-use-cases.md) | Use cases are stored as source and loaded without a redeploy. |
+| [Load use cases while the service runs](runtime-use-cases.md) | A use case is stored in a table and answers with no release. |
 | [Bounded-context registry](registry.md) | A composition root collects and discovers its contexts. |
 | [Verify a composed service](operate.md) | A composition must be proven before release. |
 | [Test environment](test-environment.md) | A test drives the real application, from pytest, a browser suite or on staging. |
