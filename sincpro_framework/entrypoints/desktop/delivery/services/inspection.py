@@ -8,10 +8,12 @@ while it is imported ends only this one.
 import sys
 import traceback
 from collections.abc import Iterator
+from importlib.util import decode_source
 from pathlib import Path
 
 from sincpro_framework.common.naming import imported_object
 from sincpro_framework.data_layer.migrations import Migrations
+from sincpro_framework.ddd.criteria.services.written import WrittenModule
 from sincpro_framework.entrypoints import export_client_contract
 from sincpro_framework.entrypoints.desktop.core.entrypoint.application import (
     DesktopApplication,
@@ -72,6 +74,23 @@ def _loaded(project: Project, data_folder: Path) -> DesktopApplication:
     return application
 
 
+def _written(backend: Path) -> dict[str, WrittenModule]:
+    """What is read from its text at runtime, of every module that was imported and may say it: the
+    ones of the project, in `backend`, and the ones that name the framework."""
+    found: dict[str, WrittenModule] = {}
+    for name, module in sorted(sys.modules.items()):
+        file = Path(getattr(module, "__file__", None) or "")
+        if file.suffix != ".py" or name.partition(".")[0] in sys.stdlib_module_names:
+            continue
+        source = file.read_bytes()
+        if not file.is_relative_to(backend) and b"sincpro_framework" not in source:
+            continue
+        written = WrittenModule.of(decode_source(source))
+        if written != WrittenModule():
+            found[name] = written
+    return found
+
+
 def inspect_project(project: Project, data_folder: Path) -> Inspection:
     """Load the project on `data_folder`, which is empty, and answer what there is.
 
@@ -79,7 +98,8 @@ def inspect_project(project: Project, data_folder: Path) -> Inspection:
     2. The programs it says are always on: the manifest has to bring them.
     3. Its migrations, run from the first one, and the models compared with what they left.
     4. The contract of each bounded context, when the frontend builds its client from them.
-    Final: the folders of the steps, and every module that was imported.
+    Final: the folders of the steps, every module that was imported, and what of them is read from
+    its text.
     """
     try:
         application = _loaded(project, data_folder)
@@ -119,4 +139,5 @@ def inspect_project(project: Project, data_folder: Path) -> Inspection:
         problems=tuple(problems),
         migrations=tuple(folder for folder in folders.values() if folder is not None),
         modules=tuple(sorted(name for name in sys.modules if name != "__main__")),
+        written=_written(project.path(project.manifest.backend_folder)),
     )

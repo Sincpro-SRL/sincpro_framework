@@ -11,9 +11,11 @@ from sincpro_framework.ddd import (
     Entity,
     EntityReads,
     Get,
+    Presentation,
     ResponsePaginatedQuery,
     ResponseRecord,
     Search,
+    When,
 )
 from sincpro_framework.entrypoints import rest
 from sincpro_framework.entrypoints.desktop import (
@@ -37,7 +39,11 @@ settings = build_config_obj(ShopSettings, str(desktop_folders().settings), "shop
 
 @dataclass
 class Sale(Entity):
-    """One sale, in cents."""
+    """One sale, in cents. Once something was charged its number does not change."""
+
+    presentation = Presentation["Sale"](
+        readonly_when=lambda sale: When(sale.total > 0, sale.number)
+    )
 
     number: int = 0
     total: int = 0

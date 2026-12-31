@@ -33,6 +33,7 @@ from decimal import Decimal
 from typing import Any
 
 from sincpro_framework.ddd.criteria.services.programs import held, reader
+from sincpro_framework.ddd.criteria.services.written import carried_with
 
 OPERATORS: Mapping[type[ast.operator], str] = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}
 """The arithmetic a formula writes down: exact over decimals, the same in every language."""
@@ -97,6 +98,18 @@ def _read(node: ast.expr, itself: str) -> Any:
             return None
 
 
+def _source_of(method: Callable[..., Any]) -> str | None:
+    """The text of `method`, from its source or from what a packed program carries of it; `None`
+    when there is neither."""
+    try:
+        return inspect.getsource(method)
+    except (OSError, TypeError):
+        carried = carried_with(method)
+        if carried is None:
+            return None
+        return carried.computation_at(method.__code__.co_firstlineno)
+
+
 def formula_of(method: Callable[..., Any]) -> Any:
     """The formula `method` returns, when its body is one `return` the language writes down;
     `None` otherwise — a body with more than a return, one whose source is not at hand, or a
@@ -105,11 +118,10 @@ def formula_of(method: Callable[..., Any]) -> Any:
         formula_of(Line.amount_of)    ->  {"op": "*", "args": [qty, price]}
         formula_of(Sale.discount_of)  ->  None     # it reads a price list
     """
-    try:
-        source = textwrap.dedent(inspect.getsource(method))
-    except (OSError, TypeError):
+    source = _source_of(method)
+    if source is None:
         return None
-    tree = ast.parse(source)
+    tree = ast.parse(textwrap.dedent(source))
     defined = tree.body[0] if tree.body else None
     if not isinstance(defined, ast.FunctionDef) or not defined.args.args:
         return None

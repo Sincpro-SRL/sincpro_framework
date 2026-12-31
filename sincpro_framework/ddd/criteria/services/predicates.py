@@ -45,6 +45,7 @@ from sincpro_framework.ddd.criteria.domain.expression import (
     Through,
 )
 from sincpro_framework.ddd.criteria.domain.values import FromField
+from sincpro_framework.ddd.criteria.services.written import carried_with
 
 COMPARED: Mapping[type[ast.cmpop], Operator] = {
     ast.Eq: Operator.EQ,
@@ -65,13 +66,31 @@ TURNED: Mapping[Operator, Operator] = {
 """What an operator becomes when its sides are swapped: `100 < s.total` is `s.total > 100`."""
 
 
+def _written_on_its_line(function: Callable[..., Any]) -> list[ast.Lambda] | None:
+    """Every lambda that starts on `function`'s first line, from its source or from what a packed
+    program carries of it; `None` when there is neither."""
+    code = function.__code__
+    lines = linecache.getlines(code.co_filename)
+    if lines:
+        tree = ast.parse("".join(lines), code.co_filename)
+        return [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Lambda) and node.lineno == code.co_firstlineno
+        ]
+    carried = carried_with(function)
+    return None if carried is None else carried.lambdas_on(code.co_firstlineno)
+
+
 def lambda_of(function: Callable[..., Any]) -> tuple[ast.Lambda, str]:
     """The syntax tree of `function`'s own lambda, and where it is written (`file:line`).
 
     1. The whole source file is parsed — a lambda inside a decorator or a call spanning lines has
-       no source of its own that parses alone.
+       no source of its own that parses alone. A packed program has no source: it carries the text
+       of its lambdas (`written`).
     2. Of the lambdas written on its first line, the one whose code is `function`'s, compared
-       instruction by instruction: two lambdas on one line are told apart.
+       instruction by instruction and constant by constant: two on one line are told apart, also
+       `s.total < 100` from `s.total < 900`, whose instructions are the same.
        2.1 A lambda that closes over a name compiles differently alone; it is the one whose body
            starts where `function`'s first instruction does.
     Final: refused when the source is not there (code built at runtime registers it in
@@ -79,22 +98,20 @@ def lambda_of(function: Callable[..., Any]) -> tuple[ast.Lambda, str]:
     """
     code = function.__code__
     where = f"{code.co_filename}:{code.co_firstlineno}"
-    lines = linecache.getlines(code.co_filename)
-    if not lines:
+    written = _written_on_its_line(function)
+    if written is None:
         raise exceptions.ProgrammingError(
             f"{where}: the source of this lambda is not there to read; code built at runtime "
             "registers its source in linecache before its lambdas are compiled"
         )
-    tree = ast.parse("".join(lines), code.co_filename)
-    written = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Lambda) and node.lineno == code.co_firstlineno
-    ]
     for node in written:
         built = compile(ast.Expression(body=node), code.co_filename, "eval")
         own = next(one for one in built.co_consts if inspect.iscode(one))
-        if own.co_code == code.co_code and own.co_names == code.co_names:
+        if (own.co_code, own.co_names, own.co_consts) == (
+            code.co_code,
+            code.co_names,
+            code.co_consts,
+        ):
             return node, where
     starts = [
         column

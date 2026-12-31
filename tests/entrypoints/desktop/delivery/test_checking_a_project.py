@@ -69,6 +69,10 @@ def test_a_project_that_loads_answers_what_its_pack_needs(shop):
     assert {"shop.sales", "sincpro_framework.entrypoints.desktop", "sqlite3"} <= set(
         found.modules
     )
+    # what is read from its text: a pack has only what it was compiled to
+    [condition] = found.written["shop.sales"].lambdas
+    assert condition.text == "lambda sale: When(sale.total > 0, sale.number)"
+    assert {name.partition(".")[0] for name in found.written} == {"shop", "sincpro_framework"}
 
 
 def test_a_model_without_its_migration_is_a_problem(shop):

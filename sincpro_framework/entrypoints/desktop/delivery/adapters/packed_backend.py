@@ -4,7 +4,8 @@ Context: PyInstaller reads the code to know what it imports. What it does not se
 is imported by a name made up at runtime, and a file that is read. The first ones come from the
 inspection, which imported the project for real; the files are the migrations, the ones of the
 manifest and the two the framework reads. It also packs whatever it finds installed, so it is told
-what the project does not need.
+what the project does not need. And it packs what the code was compiled to, never the code: the
+conditions and the formulas, which are read from their text, travel in a file of their own.
 """
 
 import re
@@ -14,6 +15,8 @@ from collections.abc import Collection, Iterable, Iterator
 from pathlib import Path
 
 import sincpro_framework
+from sincpro_framework.ddd.criteria.services.written import WRITTEN_MODULES
+from sincpro_framework.entrypoints.desktop.core.entrypoint.packed import WRITTEN_FUNCTIONS
 from sincpro_framework.entrypoints.desktop.delivery.domain import exceptions
 from sincpro_framework.entrypoints.desktop.delivery.domain.inspection import Inspection
 from sincpro_framework.entrypoints.desktop.delivery.domain.project import Project
@@ -103,8 +106,9 @@ def _repeated(option: str, values: Iterable[str]) -> Iterator[str]:
         yield from (option, value)
 
 
-def _files(project: Project, inspection: Inspection, facts: Path) -> Iterator[str]:
-    """Every file that travels beside the modules, as `where it is:where it goes`."""
+def _files(project: Project, inspection: Inspection, *made: Path) -> Iterator[str]:
+    """Every file that travels beside the modules, as `where it is:where it goes`. The ones `made`
+    here go beside the start, which reads them."""
     framework = Path(sincpro_framework.__file__).parent
     backend = project.path(project.manifest.backend_folder)
     for folder in FRAMEWORK_FILES:
@@ -115,7 +119,8 @@ def _files(project: Project, inspection: Inspection, facts: Path) -> Iterator[st
         file = project.path(written)
         place = file.relative_to(backend)
         yield f"{file}:{place if file.is_dir() else place.parent}"
-    yield f"{facts}:."
+    for file in made:
+        yield f"{file}:."
     if project.manifest.settings is not None:
         yield f"{project.path(project.manifest.settings)}:."
 
@@ -130,7 +135,8 @@ def packed_modules(program: Path) -> list[str]:
 def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     """Pack the backend in `program/backend`; answers its executable.
 
-    1. What it is, beside it: its facts, and the template of `desktop.yml`.
+    1. What it is, beside it: its facts, the text of its conditions and formulas, and the template
+       of `desktop.yml`.
     2. What the inspection saw, in a hook of PyInstaller: they are hundreds of modules, and a
        command of Windows has a limit of 32,767 characters.
     3. PyInstaller, with nothing that builds or tests, nor what is installed and the project does not
@@ -143,11 +149,18 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     modules = project.path(project.manifest.backend_folder)
     work = project.work / "backend"
     work.mkdir(parents=True, exist_ok=True)
-    start, facts = work / "start.py", work / "application.json"
+    start, facts, written = (
+        work / name for name in ("start.py", "application.json", WRITTEN_FUNCTIONS)
+    )
     start.write_text(START, encoding="utf-8")
     facts.write_text(project.facts.model_dump_json(indent=2), encoding="utf-8")
 
     seen = [module for module in inspection.modules if not is_left_out(module, modules)]
+    written.write_bytes(
+        WRITTEN_MODULES.dump_json(
+            {name: one for name, one in inspection.written.items() if name in seen}
+        )
+    )
     hooks = work / "hooks"
     hooks.mkdir(exist_ok=True)
     (hooks / f"hook-{START_IMPORTS}.py").write_text(f"hiddenimports = {seen}\n", "utf-8")
@@ -169,7 +182,7 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
         *_repeated("--collect-submodules", by_name),
         *_repeated("--collect-all", collected),
         *_repeated("--exclude-module", [*LEFT_OUT, *others]),
-        *_repeated("--add-data", _files(project, inspection, facts)),
+        *_repeated("--add-data", _files(project, inspection, facts, written)),
     ]
     command = [sys.executable, "-m", "PyInstaller", *options, str(start)]
     run_tool(command, project.folder, project.work / "logs" / "backend.log")
