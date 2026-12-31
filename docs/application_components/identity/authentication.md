@@ -43,8 +43,9 @@ places heard.
 - **What it can do may be known here.** `resolvers` turn the roles of a token into permissions of this service,
   with the [roles](grants.md) of each company.
 - **It can be taken back.** With `revocations`, a session that ends stops at once, on every replica.
-- **When the one who knows does not answer, nobody enters.** It is a 503, never *wrong token*: the client would
-  sign in again for nothing.
+- **When the one who knows does not answer, what is known serves, and then nobody enters.** The last keys of an
+  issuer are good for a day. With nothing that serves it is a 503, never *wrong token*: the client would sign in
+  again for nothing.
 
 ```mermaid
 flowchart LR

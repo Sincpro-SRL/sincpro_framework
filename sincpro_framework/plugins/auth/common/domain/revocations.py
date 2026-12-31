@@ -22,7 +22,7 @@ store that evicts one sets it back to 0, and a token of an older sum could match
 them where nothing is evicted — Redis with `maxmemory-policy noeviction` or a `volatile-*`
 policy (the counters carry no expiry, so a `volatile-*` one never picks them). A token whose
 `pv` is greater than the current sum can only come from such an eviction: it is refused and
-logged (`RevocationState.refusal`).
+logged (`RevocationState.revocation_reason`).
 """
 
 from abc import ABC, abstractmethod

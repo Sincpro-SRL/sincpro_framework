@@ -72,9 +72,9 @@ every call, and one of a bounded context, to every call of it.
 
 **What is saved** outlives the call, and is there for whoever comes next.
 
-- **No component has a store of its own.** It asks the context where its section goes: the bounded context
-  says, then the process, and when nobody says it is the memory of this process. So one line moves them all,
-  a test begins with nothing, and any section can have a store apart.
+- **No component has a store of its own**, unless it is handed one. It asks the context where its section
+  goes: the bounded context says, then the process, and when nobody says it is the memory of this process. So
+  one line moves them all, a test begins with nothing, and any section can have a store apart.
 - **It has an owner, and the first half says who.** A draft or a cached answer belongs to the company and the
   user of the call. Nobody reaches another's by writing its key.
 - **No call waits for its store.** It is this process's memory first. If the store does not answer, the
@@ -393,7 +393,8 @@ assert "plan" not in carried                                        # the receiv
 | A [repository](persistence/README.md) | Who did it, in each event; the company of a series of numbers and of a [`ByTenant`](by-tenant.md) value; the time zone of *today* and of each month |
 | A [text](language.md), and what a [failure](failures.md) says to do | The language |
 | An [event](../application_components/events.md), a call to [another service](../entrypoints/remote-contexts.md) | What caused it, and the values that travel |
-| [Logs, spans, metrics and reports](../application_components/observability.md) | The company, the user and the ids of the execution, with nothing written in the use case |
+| [Logs, spans and reports](../application_components/observability.md) | The company, the user and the ids of the execution, with nothing written in the use case |
+| A [metric](../application_components/metrics.md) | The company. What else it is split by, `UseFramework(metric_labels=[…])` says |
 | Whatever is saved | [Whose it is](#store-sections) |
 
 ### What fills it in
@@ -420,7 +421,7 @@ assert "plan" not in carried                                        # the receiv
 | `leases` | Who holds a [name](../application_components/reliability/leases.md): the tick of a cron, an import | Of everybody |
 | `circuits` | Whether a [system that fails](../application_components/reliability/circuit-breaker.md) is being called | Of everybody |
 | `rate_limits` | How many [calls](../application_components/reliability/rate-limits.md) passed | Of everybody. With `by=`, of each user or each company |
-| `auth` | What [access control](../application_components/identity/README.md) stores: revocations, refresh tokens, attempts to sign in, roles | Of each account |
+| `auth` | What [access control](../application_components/identity/README.md) stores: revocations, refresh tokens, attempts to sign in, roles | Of each account. A role made at runtime, of a company or of all |
 | `objects` | The [publications of files](../application_components/object-storage.md), and who may upload one | Of who has its id |
 
 A cached answer is not a key of the context, and neither is a draft: each one is read with its own component.

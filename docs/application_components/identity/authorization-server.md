@@ -210,7 +210,7 @@ assert with_cimd.metadata({})["client_id_metadata_document_supported"] is True
 | Address | Call | Answers |
 |---|---|---|
 | `/register` | `register_from_metadata(body, initial_access_token)` | The client, with its secret when it has one |
-| `/authorize` | `authorize(AuthorizationRequest.from_query(query))` | What waits for the person: `.id`, `.client_name`, `.scopes` |
+| `/authorize` | `authorize(AuthorizationRequest.from_query(query))` | What waits for the person: its `.id`, the `.client_name`, and the `.request`, with its scopes |
 | The page of the project | `complete(id, identity, assurance)`, `deny(id)` | Where the browser goes |
 | `/token` | `token(form, authorization_header)` | `IssuedTokens`; `.answer()` is the body |
 | `/revoke` | `revoke(token, client_id, client_secret)` | Nothing |

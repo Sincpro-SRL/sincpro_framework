@@ -392,7 +392,7 @@ cache), not run a use case on the bus it guards: that call re-enters the guard a
 value=me.subject), granted_by=P.SELL, name="own orders")` and `auth.record_rule(Order,
 granted_by=P.SUPERVISE)` — a seller reads its own, a supervisor all; a rule with no `granted_by`
 holds for everyone; none met reads none. A record out of reach answers as missing
-(`AggregateNotFound`, `GetMany.missing`), a write outside or over it is `PermissionDenied`.
+(`AggregateNotFound`, or in the `missing` of a `GetMany`), a write outside or over it is `PermissionDenied`.
 `auth.field_rule(Order, read=lambda o: {o.margin: P.READ_MARGIN}, write=lambda o: {o.price:
 P.SET_PRICE})` — left out of every answer (history, drafts and `Resolve` too); in what the
 caller sends, a filter on it dropped (`not_readable`), an order or a fold refused, a form sending

@@ -362,7 +362,7 @@ assert DatabaseKeyValue(database, key_values).sweep_expired() == 0   # what a cr
 
 | Name | What it does |
 |---|---|
-| `PasswordHasher(scheme, scrypt, legacy)`, in `adapters.password_hasher` | `.hash`, `.verify` and `.needs_rehash`. argon2id with the extra `[argon2]`, scrypt without it. `legacy` reads the hashes of another system, and they are hashed again at each sign-in |
+| `PasswordHasher(scheme, scrypt, legacy)`, in `adapters.password_hasher` | `.hash`, `.verify` and `.needs_rehash`. argon2id with the extra `[argon2]`, scrypt without it. `legacy` reads the hashes of another system, and `needs_rehash` says that they are to be written again at the next sign-in |
 | `LoginAttempts(store, max_failures=5, failure_ttl, lock_ttl)` | `with attempts.attempt(name)`: its turn, or `RateLimited` with the time that is left. Fifteen minutes both |
 | `OneTimeTokens(store)` | `.issue(purpose, subject, ttl)`, `.redeem(purpose, token)`: a link that works once |
 | `Totp(issuer, store)` | `.new_secret()`, `.provisioning_uri(secret, name)` for the code the phone reads, `.verify(secret, code, subject)`: once each |

@@ -63,7 +63,8 @@ context, access checks, interceptors, handler, error handlers and observation.
 **One memory of what is running.** The [context](core/context.md) knows who is calling, for which company, in
 which language and as part of what, and any code reads it with nothing passed to it. What outlives a call is
 saved where the context says: the cache, the drafts, the sessions, the leases and the rest, with the owner of
-each taken from who is calling. One line puts all of it in the store that every replica shares.
+each taken from who is calling. One line puts all of it in the store that every replica shares, and a bounded
+context may have a store of its own.
 
 **Domain at the center, adapters at the edge.** The architecture is hexagonal. Entities,
 aggregates and value objects hold the business rules; Features use them through repository and

@@ -69,7 +69,7 @@ bus.py             FrameworkBus → FeatureBus / ApplicationServiceBus: dispatch
 error_handler.py   ErrorHandler and the chain (first registered runs first)
 bus_pipeline/      interceptors/ (CallNext, the chain and its class contract: control) · incomes/ and
                    outcomes/ (a use case begins, a use case ends: observation) · listeners.py
-common/ordering.py one order for every extension point: before/after, sequence, registration
+common/ordering/   one order for every extension point: before/after, sequence, registration
 context/           the memory of what is running and the store of what outlives a call
                    (`sincpro-framework-context`)
 aio/               AsyncBus

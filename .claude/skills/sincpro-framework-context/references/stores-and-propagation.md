@@ -52,7 +52,7 @@ name. The store holds everything of the runtime that outlives a call, each in it
 | `LEASES` | who holds a name (`use_context().leases()`): a cron's tick, a lock | everybody |
 | `CIRCUITS` | each circuit breaker's state | everybody |
 | `RATE_LIMITS` | each limiter's count | everybody; with `by=`, each user or tenant |
-| `AUTH` | revocations, refresh tokens, sign-in attempts, roles, policies | each account |
+| `AUTH` | revocations, refresh tokens, sign-in attempts, who holds which role | each account; a role or a policy defined at runtime, one tenant or all |
 | `OBJECTS` | publications of files and upload claims | whoever has the id |
 
 A component never takes a connection: it asks for its section. Nearest first: the bus's store for the

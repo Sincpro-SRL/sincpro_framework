@@ -16,8 +16,8 @@ file stays there for ever, and belongs to nobody. And what arrived as `contract.
 
 ## The engineering concept
 
-- An **object** is a file with a key, its type and some words about it. There are no folders and no edits: it
-  is written whole and read whole, as [S3](https://aws.amazon.com/s3/) does.
+- An **object** is a file with a key, its type and some words about it. There are no folders, and nobody
+  changes a piece of one: it is written whole, as in [S3](https://aws.amazon.com/s3/).
 - An address that is enough to open something is a [capability URL](https://www.w3.org/TR/capability-urls/).
   Who has it is allowed. So it cannot be guessed, it ends, and it can be taken back.
 - A bucket signs such addresses itself: they are its
