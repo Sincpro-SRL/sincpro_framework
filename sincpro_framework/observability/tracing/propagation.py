@@ -55,9 +55,9 @@ def within_trace(carrier: Mapping[str, str]) -> Generator[None]:
     header; this is that boundary, asynchronous.
 
         with within_trace({"traceparent": "00-4bf92f…4736-00f067aa0ba902b7-01"}):
-            bus(command)      ->  its span is a child of 00f067aa0ba902b7, trace 4bf92f…4736
+            billing(command)      ->  its span is a child of 00f067aa0ba902b7, trace 4bf92f…4736
         with within_trace({}):
-            bus(command)      ->  a plain block: its span joins whatever trace is current
+            billing(command)      ->  a plain block: its span joins whatever trace is current
 
     1. No carrier: the block runs as it is.
     2. No OpenTelemetry: the block runs as it is.

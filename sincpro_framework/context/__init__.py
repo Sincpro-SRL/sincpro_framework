@@ -8,7 +8,7 @@ the store of everything that outlives it.
     context.entrypoint.kind                 EntrypointKind.CRON
     with context.scoped({"tenant_id": "beta"}):   a child scope for a block
 
-    with bus.context(SIATContext(TOKEN="…", SIAT_ENV=…)):   the syntax the buses always had
+    with billing.context(SIATContext(TOKEN="…", SIAT_ENV=…)):   the syntax the buses always had
 
     store_context_in(RedisKeyValue(redis))        where the cache, the drafts, the sessions, the
                                                   leases and the rest are saved, for the service
@@ -28,7 +28,7 @@ copy-on-write, so threads never tear them.
     services/        executions opened and handed on, nodes opened and saved, what travels, the
                      providers prepared, Drafts, Sessions
     entrypoint/      Context, use_context() and carrying(), requires_context, the threads and
-                     pools, what a bus holds (bus.context, bus.store()), where the context is
+                     pools, what a bus holds (billing.context, billing.store()), where the context is
                      saved (store_context_in), and the facades the rest of the framework calls:
                      context_executions, context_scopes, context_propagation
 

@@ -57,7 +57,7 @@ This skill stands alone. The framework repo also has a longer, test-backed walkt
 | `Writes.SAVED` / `Writes.CHANGED` | Default explicit saves / opt-in session-tracked writes at commit | enum | `sincpro_framework.data_layer.orm` |
 | `INumbering` / `MemoryNumbering` | `next_number(series, scope="")`, `take(series, count=1, scope="") -> range` | port / test double | `from sincpro_framework.ddd import INumbering`; `from sincpro_framework.data_layer.repositories import MemoryNumbering` |
 | `DatabaseNumbering` / `numbering_table` | Number allocation participating in the database unit of work | adapter / table factory | `from sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering import DatabaseNumbering`; `from sincpro_framework.data_layer.orm import template_table` → `template_table.numbering_table` |
-| `DatabaseIdempotencyRecords` / `idempotency_table` | A write run exactly once: the claim commits on its own, the answer in the write's unit of work — `@bus.idempotency.exactly_once(records)` (`sincpro-framework-caching`) | adapter / table factory | `from sincpro_framework.data_layer.orm import DatabaseIdempotencyRecords, template_table` → `template_table.idempotency_table` |
+| `DatabaseIdempotencyRecords` / `idempotency_table` | A write run exactly once: the claim commits on its own, the answer in the write's unit of work — `@billing.idempotency.exactly_once(records)` (`sincpro-framework-caching`) | adapter / table factory | `from sincpro_framework.data_layer.orm import DatabaseIdempotencyRecords, template_table` → `template_table.idempotency_table` |
 | `Hooks` | A bounded context's collection of hooks, handed to a repository | registry | `from sincpro_framework.ddd import Hooks` |
 | `Hook` | One rule class; its methods are moments (`before_save`, `after_create`…) | base class | `from sincpro_framework.ddd import Hook` |
 | `ArchivableMixin` | `archived_at`; `archive()` puts away instead of deleting — out of lists, found by id | dataclass mixin | `from sincpro_framework.ddd import ArchivableMixin` |
@@ -115,7 +115,7 @@ domains/billing/
     hooks.py                  billing_hooks = Hooks("<pkg>.billing.services.hooks")   # names the package it walks
     dependencies.py           DependencyContextType (repository: Repository) · register_dependencies():
                                 from .hooks import billing_hooks
-                                billing_hooks.inject(bus); add_dependency("repository", Repository(database, billing_hooks))
+                                billing_hooks.inject(billing); add_dependency("repository", Repository(database, billing_hooks))
     framework.py              typed Feature/ApplicationService/Hook bases · config_billing_framework():
                                 BoundedContext(...), apply_mappings(), register_dependencies()
   services/
@@ -132,7 +132,7 @@ Schema changes are migrations (`sincpro-framework-operations`); `metadata.create
 **(c) One call — a Feature saving an aggregate:**
 
 ```text
-bus(CommandPostInvoice) → PostInvoice.execute
+billing(CommandPostInvoice) → PostInvoice.execute
   with self.repository.context() as unit:      one session, one transaction
     invoice = unit.get(Invoice, id)             row → dataclass (after_read hooks)
     invoice.post()                              pure domain rule, may invoice.record(event)

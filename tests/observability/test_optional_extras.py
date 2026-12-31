@@ -180,7 +180,7 @@ fw.build_root_bus()
 status = fw.observability.status.model_dump()
 assert status["otel"]["state"] == "off", status
 assert status["sentry"]["state"] == "off", status
-assert fw.observability.identity.bus == "bare-client"
+assert fw.observability.identity.bounded_context == "bare-client"
 
 # The transport door, on a process with no opentelemetry at all.
 assert process.tracer("asgi") is None

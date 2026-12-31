@@ -344,34 +344,34 @@ assert trail == [
 | API | Effect |
 |---|---|
 | `BoundedContext(name, log_after_execution=True, ...)` | The bounded context `name`; its bus is built on the first call |
-| `@bus.feature(Command, replaces=None)` | Registers the decorated class as the Feature that answers `Command` |
-| `@bus.app_service(Command, replaces=None)` | Registers the decorated class as the ApplicationService that answers `Command` |
-| `bus.add_dependency(name, value, replaces=...)` | Injects `value` as `self.<name>` on every handler |
-| `bus(dto)` / `bus(dto, Response)` | Executes `dto` and answers what its handler returned; `Response` types the answer for the IDE |
-| `bus.get_async_bus()` | The async door: each call runs on one of the bus's threads |
+| `@sales.feature(Command, replaces=None)` | Registers the decorated class as the Feature that answers `Command` |
+| `@sales.app_service(Command, replaces=None)` | Registers the decorated class as the ApplicationService that answers `Command` |
+| `sales.add_dependency(name, value, replaces=...)` | Injects `value` as `self.<name>` on every handler |
+| `sales(dto)` / `sales(dto, Response)` | Executes `dto` and answers what its handler returned; `Response` types the answer for the IDE |
+| `sales.get_async_bus()` | The async door: each call runs on one of the bus's threads |
 | `self.feature_bus(dto, Response)` | Inside an ApplicationService: runs a Feature of the same bus as a child execution |
-| `bus.build_root_bus()` | Builds now (or a new generation); a wiring error surfaces at this line |
-| `bus.handler_of(Command)`, `bus.handlers()` | The class registered for a DTO; every registration |
-| `bus.execution_ids(generator)` | Mints every `execution_id` with `generator` instead of UUID v7 |
+| `sales.build_root_bus()` | Builds now (or a new generation); a wiring error surfaces at this line |
+| `sales.handler_of(Command)`, `sales.handlers()` | The class registered for a DTO; every registration |
+| `sales.execution_ids(generator)` | Mints every `execution_id` with `generator` instead of UUID v7 |
 
 ### Controls (change the answer)
 
 | API | Runs | See |
 |---|---|---|
-| `bus.context_provider(...)`, `@requires_context(...)` | Before the incomes; a missing required key raises `ContextRequired` | [context](context.md) |
-| `@bus.interceptor(*Commands, replaces=, before=, after=, sequence=, subclasses=)` | Around the handler, outermost first; refuses, adjusts or answers as its policy says | [interceptors](interceptors.md) |
-| `bus.add_feature_error_handler(handler)` | On a Feature's failure | [failures](failures.md) |
-| `bus.add_app_service_error_handler(handler)` | On an ApplicationService's failure, including one a Feature raised inside it | [failures](failures.md) |
-| `bus.add_global_error_handler(handler)` | On any failure that leaves the layer buses | [failures](failures.md) |
+| `sales.context_provider(...)`, `@requires_context(...)` | Before the incomes; a missing required key raises `ContextRequired` | [context](context.md) |
+| `@sales.interceptor(*Commands, replaces=, before=, after=, sequence=, subclasses=)` | Around the handler, outermost first; refuses, adjusts or answers as its policy says | [interceptors](interceptors.md) |
+| `sales.add_feature_error_handler(handler)` | On a Feature's failure | [failures](failures.md) |
+| `sales.add_app_service_error_handler(handler)` | On an ApplicationService's failure, including one a Feature raised inside it | [failures](failures.md) |
+| `sales.add_global_error_handler(handler)` | On any failure that leaves the layer buses | [failures](failures.md) |
 | `DryRunnable` with `dry_run=True` | The handler's `preview(dto)` answers instead of `execute` | [dry run](../application_components/dry-run.md) |
 
 ### Observations (never change the answer)
 
 | API | Announces | See |
 |---|---|---|
-| `bus.on_start(listener)` | `ExecutionStarted` for every use case that begins, before the interceptors | [signals](signals.md) |
-| `bus.on_completion(listener)` | `ExecutionCompleted` for every use case that answered | [signals](signals.md) |
-| `bus.on_failure(listener)` | `ExecutionFailed`, once, for a failure that left the outermost call | [signals](signals.md) |
+| `sales.on_start(listener)` | `ExecutionStarted` for every use case that begins, before the interceptors | [signals](signals.md) |
+| `sales.on_completion(listener)` | `ExecutionCompleted` for every use case that answered | [signals](signals.md) |
+| `sales.on_failure(listener)` | `ExecutionFailed`, once, for a failure that left the outermost call | [signals](signals.md) |
 
 ### Execution identity
 
@@ -381,7 +381,7 @@ assert trail == [
 | `causation_id` | What directly caused it: the parent execution, the event it handles, or what the entrance was handed; `None` for the head of a flow |
 | `correlation_id` | The flow: the cause's correlation, else the cause's id, else its own id |
 | `use_case` | The DTO class name |
-| `bus` | The bounded context |
+| `bounded_context` | The bounded context |
 | `level` | `ContextLevel.APPLICATION` or `ContextLevel.FEATURE` |
 | `started_at` | Read off the UUID v7; `None` for an id minted in another format |
 

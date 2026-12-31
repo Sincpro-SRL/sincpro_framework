@@ -295,7 +295,7 @@ def test_a_bus_with_no_access_control_is_published_open() -> None:
 def test_the_manifest_names_what_a_client_calls() -> None:
     manifest = RpcGateway({"billing": _billing()}).manifest()
 
-    assert [(one.wire, one.context, one.name) for one in manifest] == [
+    assert [(one.wire, one.alias, one.name) for one in manifest] == [
         ("rpc", "billing", "billing.invoice"),
         ("rpc", "billing", "billing.issue_invoice"),
     ]

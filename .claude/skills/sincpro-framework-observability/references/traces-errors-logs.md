@@ -22,14 +22,14 @@ Traces, errors and metrics are **independent**: enable any subset.
 ## Adopting an incoming trace
 
 ```python
-with bus.with_trace(carrier=headers) as traced:      # {"traceparent": "...", "tracestate": "..."}
+with billing.with_trace(carrier=headers) as traced:      # {"traceparent": "...", "tracestate": "..."}
     traced(Command(...), Response)
 
-with bus.with_parent_trace() as traced:              # the host's active span is the parent
+with billing.with_parent_trace() as traced:              # the host's active span is the parent
     traced(Command(...), Response)
 ```
 
-Both build the bus if it is not built yet — register interceptors, dependencies and `auth.on(bus)`
+Both build the bus if it is not built yet — register interceptors, dependencies and `auth.on(billing)`
 first.
 
 The entrypoints do this by themselves (JSON-RPC `context`, gRPC metadata, a queue's CloudEvents
@@ -78,7 +78,7 @@ bounded_context.add_app_service_error_handler(handler)
 
 Handlers can be registered before or after the first execution. **What a handler returns becomes the
 bus's answer** — a handler written only to watch returns `None` and silently swallows the failure.
-Re-raise (`raise error`) to delegate. `bus.ignore_sentry_exceptions(SomeError)` makes it an answer,
+Re-raise (`raise error`) to delegate. `billing.ignore_sentry_exceptions(SomeError)` makes it an answer,
 not a fault: not reported, an `info` line, `sincpro.fault="false"` — its kind preserved.
 
 An error handler takes the same `replaces=`, `before=`, `after=`, `sequence=` as an interceptor.

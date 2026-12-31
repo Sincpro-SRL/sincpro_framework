@@ -29,8 +29,8 @@ class MyFeature(Feature):
   execution (`self.common(...)`, a subscriber reached through a `SyncQueue`) or inside another bus's
   `with` block runs under the caller's context, adds its own (its keys win), and nothing it adds
   flows back.
-- **Read from anywhere:** `use_context()`, `self.context` and `bus.current_context()` are the same
-  object, a `dict`; `bus.current_context()` is read-only. A callable stored at wiring time answers
+- **Read from anywhere:** `use_context()`, `self.context` and `billing.current_context()` are the same
+  object, a `dict`; `billing.current_context()` is read-only. A callable stored at wiring time answers
   correctly for every later request (`AuditedMixin` stamping `created_by` reads it this way).
 - **Two writes from a handler.** `self.context["key"] = value` lands on the scope of the call:
   siblings see it, it stays for the rest of the enclosing `with` block and goes on the signals
@@ -47,7 +47,7 @@ class MyFeature(Feature):
 ## Threads and async
 
 **Current limitation:** a handler's `self.context["key"] = value` without an enclosing `with`
-block, run through `get_async_bus()`, survives into later async calls. Open a `bus.context(...)`
+block, run through `get_async_bus()`, survives into later async calls. Open a `billing.context(...)`
 around async fan-out. A secret goes in as `Secret(value)` (masked on every signal, never travels).
 
 A bare `ThreadPoolExecutor.submit`, `loop.run_in_executor` or `threading.Thread` hands a worker

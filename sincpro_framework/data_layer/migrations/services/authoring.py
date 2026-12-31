@@ -5,8 +5,8 @@ from collections.abc import Sequence
 
 from sincpro_framework.data_layer.migrations.adapters.manifest import Manifest, StoreSteps
 from sincpro_framework.data_layer.migrations.domain import exceptions
-from sincpro_framework.data_layer.migrations.domain.context_migrations import (
-    ContextMigrations,
+from sincpro_framework.data_layer.migrations.domain.bounded_context_migrations import (
+    BoundedContextMigrations,
 )
 from sincpro_framework.data_layer.migrations.domain.step import Step
 from sincpro_framework.data_layer.migrations.infrastructure.step_ids import StepIds
@@ -31,24 +31,24 @@ class Authoring:
 
     def revision(
         self,
-        context: str,
+        bounded_context: str,
         store: str,
         message: str,
         requires: Sequence[str] = (),
         irreversible: bool = False,
     ) -> Step:
-        """A new step at the end of the chain: its engine writes the body, the context's
+        """A new step at the end of the chain: its engine writes the body, the bounded context's
         manifest records it.
 
-        1. The context, its chain and the store's engine — refused when not registered.
+        1. The bounded context, its chain and the store's engine — refused when not registered.
         2. Each key in `requires` must be a step some chain already has.
-        3. The context's manifest read fresh — the store's entry created when it has none.
+        3. The bounded context's manifest read fresh — the store's entry created when it has none.
         4. A draft step: a new UUIDv7 id, the last step of the chain as its parent.
         5. The engine writes the body (`scaffold`); the step takes the body's path, relative
            to the chain's folder, and its checksum.
         Final: the step appended to the manifest, the manifest written, the step answered.
         """
-        registry = self.system.context(context)
+        registry = self.system.bounded_context(bounded_context)
         chain = registry.chain(store)
         engine = registry.engines[store]
         known = {step.key for _, steps in self.system.chains() for step in steps}
@@ -62,7 +62,7 @@ class Authoring:
         parent = entry.steps[-1].id if entry.steps else None
         draft = Step(
             id=self.step_ids.new(),
-            context=context,
+            bounded_context=bounded_context,
             store=store,
             parent=parent,
             message=message,
@@ -92,7 +92,7 @@ class Authoring:
         into a step is the intended workflow, and a store that applied the old body is rebuilt.
 
         1. The steps applied in the stores, from `status` — none asked when `offline`.
-        2. For every context's manifest, read fresh, and each of its stores:
+        2. For every bounded context's manifest, read fresh, and each of its stores:
            2.1 a step whose body no longer matches its checksum is one that changed;
            2.2 every step takes the checksum of its body now, with the current algorithm.
         3. Refused, writing nothing, when a step that changed is applied.
@@ -105,12 +105,12 @@ class Authoring:
                 step.key for step, is_applied in self.system.status().timeline if is_applied
             }
         )
-        manifests: list[tuple[ContextMigrations, Manifest]] = []
+        manifests: list[tuple[BoundedContextMigrations, Manifest]] = []
         changed: list[str] = []
-        for context in self.system.contexts.values():
-            manifest = self.system.manifest(context)
+        for bounded_context in self.system.bounded_contexts.values():
+            manifest = self.system.manifest(bounded_context)
             for store, entry in manifest.stores.items():
-                bodies = [context.folder / store / step.file for step in entry.steps]
+                bodies = [bounded_context.folder / store / step.file for step in entry.steps]
                 changed += [
                     step.key
                     for step, body in zip(entry.steps, bodies)
@@ -120,7 +120,7 @@ class Authoring:
                     step.model_copy(update={"checksum": Manifest.checksum(body)})
                     for step, body in zip(entry.steps, bodies)
                 ]
-            manifests.append((context, manifest))
+            manifests.append((bounded_context, manifest))
         edited = [key for key in changed if key in applied]
         if edited:
             raise exceptions.MigrationRefused(
@@ -128,6 +128,6 @@ class Authoring:
                 "a new step instead; before a first release, hash --offline takes the edit and "
                 "every store that applied it is rebuilt"
             )
-        for context, manifest in manifests:
-            manifest.write(context.folder)
+        for bounded_context, manifest in manifests:
+            manifest.write(bounded_context.folder)
         return changed

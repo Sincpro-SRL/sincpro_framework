@@ -1049,7 +1049,7 @@ def test_a_review_can_focus_on_one_context(monkeypatch, capsys):
                 "architecture",
                 "--review",
                 "--full",
-                "--context",
+                "--bounded-context",
                 "payments",
                 f"{__name__}:COMPOSED",
             ]
@@ -1058,7 +1058,7 @@ def test_a_review_can_focus_on_one_context(monkeypatch, capsys):
     )
     printed = capsys.readouterr().out
     assert json.loads(printed.partition("Architecture map:\n")[2]) == seen
-    with pytest.raises(ProgrammingError, match="no context 'shipping'"):
+    with pytest.raises(ProgrammingError, match="no bounded context 'shipping'"):
         focused(whole, "shipping")
 
 

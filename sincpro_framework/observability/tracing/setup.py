@@ -99,7 +99,7 @@ def _tracer_of(provider: Any, instrumentation_name: str) -> Any:
     return tracers[instrumentation_name]
 
 
-def tracer_for(bus: str, instrumentation_name: str = "sincpro_framework") -> Any:
+def tracer_for(bounded_context: str, instrumentation_name: str = "sincpro_framework") -> Any:
     """The tracer whose spans carry this bus's ``service.name``.
 
     Falls back to the global provider so a bus can ride on the host's OTel setup.
@@ -110,14 +110,14 @@ def tracer_for(bus: str, instrumentation_name: str = "sincpro_framework") -> Any
         tracer_for("sales")     ->  the host's tracer, when sales has no provider (Odoo)
         tracer_for("sales")     ->  None, when the global provider is one built for a bus
 
-    1. A provider registered for `bus` gives the tracer.
+    1. A provider registered for `bounded_context` gives the tracer.
     2. Otherwise the global provider:
        2.1 one this framework built and registered (for a bus or the process): `None`;
        2.2 any other — the host's, or OTel's proxy — gives the tracer.
     Final: `None` when anything on the way raises.
     """
     try:
-        provider = observability_registry.tracer_provider(bus)
+        provider = observability_registry.tracer_provider(bounded_context)
         if provider is not None:
             return _tracer_of(provider, instrumentation_name)
 
@@ -196,7 +196,7 @@ def install_process_provider(identity: ObservabilityIdentity, endpoint: str) -> 
 
     provider = observability_registry.tracer_provider(PROCESS)
     if provider is None:
-        process_identity = identity.model_copy(update={"bus": ""})
+        process_identity = identity.model_copy(update={"bounded_context": ""})
         provider = _build_provider(process_identity, endpoint)
         observability_registry.register_tracer_provider(PROCESS, provider)
         observability_registry.register_process_identity(process_identity)
@@ -254,13 +254,15 @@ def setup_tracing(
         return off(turned_off or "no_endpoint")
 
     try:
-        provider = observability_registry.tracer_provider(identity.bus)
+        provider = observability_registry.tracer_provider(identity.bounded_context)
         if provider is None:
             try:
                 provider = _build_provider(identity, endpoint)
             except ImportError:
                 return failed("exporter_missing")
-            observability_registry.register_tracer_provider(identity.bus, provider)
+            observability_registry.register_tracer_provider(
+                identity.bounded_context, provider
+            )
 
         install_process_provider(identity, endpoint)
 

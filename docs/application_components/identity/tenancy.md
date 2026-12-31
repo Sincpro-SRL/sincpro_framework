@@ -37,7 +37,7 @@ Multi-tenancy isolates tenants that share a system. The industry names three pla
 - **Opt-in and decoupled.** `Tenancy()` is a component. Any entity with a tenant field works:
   `tenancy.discriminator(Invoice)` says which field partitions it; `TenantOwnedMixin` is only a
   recipe that declares `tenant_id`.
-- **Isolated by default.** `tenancy.on(bus)` applies a data filter to every execution: reads are
+- **Isolated by default.** `tenancy.on(billing)` applies a data filter to every execution: reads are
   narrowed to the call's tenants, new records are stamped, writes outside them are not found. A use
   case that declares nothing runs with `WhenUndeclared.ISOLATE` (the default); `WARN` and `IGNORE`
   exist for a service adopting tenancy step by step. What a use case declares, or a block it opens,
@@ -225,7 +225,7 @@ why](choosing.md#which-tenant-a-call-works-in). What a call can name a tenant wi
 | a service | `baggage: tenant_id=acme`, or the whole context through `remote_execution` |
 | a token | the identity's tenant (`ClaimMapping(tenant="org_id")`): the only one its calls work in, or where they start with `identity_tenant=IdentityTenant.DEFAULT`; `Tenancy(memberships=IdentityMemberships())` makes the token the only word — a token of no tenant names none |
 | a queue | the producer's context in the message's headers; an event names its own tenant — a caller's word, or the producer's with `QueueOptions(trust_context=True)` |
-| the code | `with self.tenancy.with_tenant(t):`, `bus.context({"tenant_id": t})`, a cron's run per tenant |
+| the code | `with self.tenancy.with_tenant(t):`, `billing.context({"tenant_id": t})`, a cron's run per tenant |
 | a header | `ByHeader("x-tenant-id")` — a mobile app, a script, a partner's integration |
 | a domain | `BySubdomain("app.example.com")`, `ByHost(r"(?P<tenant>…)\.example\.com")` — any case; a pattern without the `tenant` group is refused when built |
 | the deployment | `ByDeployment()` — `TENANT`, or `tenant` in `OTEL_RESOURCE_ATTRIBUTES` |
@@ -291,21 +291,21 @@ with tenancy.with_tenant("acme"), tenancy.isolated():
     repository.save(Invoice(...))                 # arranging data of one tenant
 ```
 
-`bus.context(...)` in a test is the code speaking: pass `kind=EntrypointKind.REST` to play a
+`billing.context(...)` in a test is the code speaking: pass `kind=EntrypointKind.REST` to play a
 caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheriting
 `MembershipsContract` / `TenantCatalogContract` (`sincpro_framework.test_environment.unit`). One line
 keeps the wiring honest as the service grows: `assert tenancy.find_problems() == []`.
 
-A bus proves it never answers one tenant what another holds by inheriting
+A bounded context proves it never answers one tenant what another holds by inheriting
 `TenantIsolationContract`:
 
 ```text
 class TestBillingIsolation(TenantIsolationContract):
-    def make_bus(self) -> BoundedContext:
+    def make_bounded_context(self) -> BoundedContext:
         return build_billing(MemoryRepository())          # new for each test
 
-    def seed(self, bus: BoundedContext, tenant: str) -> list[str]:
-        issued = bus(CommandIssueInvoice(total=100), ResponseInvoice)
+    def seed(self, billing: BoundedContext, tenant: str) -> list[str]:
+        issued = billing(CommandIssueInvoice(total=100), ResponseInvoice)
         return [issued.id, issued.number]                 # the text that names each record
 ```
 

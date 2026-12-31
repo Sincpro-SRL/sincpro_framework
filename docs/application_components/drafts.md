@@ -239,7 +239,7 @@ never wins. A conflict says the version that is there now, `conflict.current`.
 |---|---|
 | Who may read it? | Whoever has the same values in the keys of `by`. A key that the context does not have counts as empty, so a service with no users has one draft for each subject. If it must not, the use case demands the user |
 | How long does it last? | The `entry_ttl` of the store, 7 days by default, from the last save |
-| Where is it? | Where `bus.store_context_in(store, drafts=other)` says. In memory, only this process sees it |
+| Where is it? | Where `sales.store_context_in(store, drafts=other)` says. In memory, only this process sees it |
 
 ## What it does not do
 

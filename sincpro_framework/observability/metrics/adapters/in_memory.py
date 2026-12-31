@@ -3,7 +3,7 @@ a use case measures.
 
     recorder = InMemoryRecorder()
     with metrics.using(recorder):
-        bus(CommandIssueInvoice(...), ResponseIssueInvoice)
+        billing(CommandIssueInvoice(...), ResponseIssueInvoice)
     assert recorder.totals("billing.issue_invoice") == {(("currency", "BOB"),): 1}
 """
 

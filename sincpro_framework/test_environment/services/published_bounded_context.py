@@ -1,10 +1,11 @@
-"""`PublishedContext`: what tests may ask of a running service, published as a bounded context of its own.
+"""`PublishedBoundedContext`: what tests may ask of a running service, published as a bounded context
+of its own.
 
-    context = PublishedContext("payments")                  the bounded context `payments_testing`
-    context.publish_function("environment", check_readiness)  its arguments and its answer, typed
-    context.app()                                         its operations over HTTP, as JSON
-    context.contract()                                    what a Python or TypeScript client is
-                                                          generated from
+    published = PublishedBoundedContext("payments")             the bounded context `payments_testing`
+    published.publish_function("environment", check_readiness)  its arguments and its answer, typed
+    published.app()                                             its operations over HTTP, as JSON
+    published.contract()                                        what a Python or TypeScript client
+                                                                is generated from
 
 Context: every operation is one typed function — what the environment does, a
 dataset, a method of a dependency — turned into a Command and a Feature. So the framework's own gateway,
@@ -154,13 +155,13 @@ def _handler(
     return type(f"Run{name}", (Feature,), {"execute": execute, "__doc__": description})
 
 
-class PublishedContext:
+class PublishedBoundedContext:
     """The bounded context a test environment publishes."""
 
     __test__ = False
 
     def __init__(self, service: str) -> None:
-        self.bus: BoundedContext[Any] = BoundedContext(
+        self.bounded_context: BoundedContext[Any] = BoundedContext(
             f"{service}_testing", log_after_execution=False
         )
         self._places: dict[str, tuple[str, str]] = {}
@@ -186,7 +187,7 @@ class PublishedContext:
         Final: it is on the bus, reached by a POST, its place noted for the contract.
         """
         name = pascal(f"{group}_{member}")
-        identity = f"{self.bus.name}.{name}"
+        identity = f"{self.bounded_context.name}.{name}"
         if identity in self._places:
             raise exceptions.ProgrammingError(
                 f"two operations of the test environment are {group}.{member}: name one otherwise"
@@ -200,7 +201,7 @@ class PublishedContext:
         command = _command(name, sent, description)
         handler = _handler(name, command, _written(run, answer, is_json), answer, description)
         path = f"/{group}/{member}" if group else f"/{member}"
-        self.bus.feature(command)(rest.post(path)(handler))
+        self.bounded_context.feature(command)(rest.post(path)(handler))
         self._places[identity] = (group, member)
 
     def publish_function(
@@ -223,12 +224,14 @@ class PublishedContext:
     def gateway(self) -> RestGateway:
         """The gateway of the context, built once everything is published."""
         if self._gateway is None:
-            self._gateway = RestGateway([self.bus], title=self.bus.name)
+            self._gateway = RestGateway(
+                [self.bounded_context], title=self.bounded_context.name
+            )
         return self._gateway
 
     def contract(self) -> dict[str, Any]:
         """The client contract of the context, each operation with its place."""
-        contract = client_contracts(self.gateway)[self.bus.name]
+        contract = client_contracts(self.gateway)[self.bounded_context.name]
         _say_what_is_always_answered(contract)
         for identity, (group, member) in self._places.items():
             contract["operations"][identity].update(group=group, member=member)

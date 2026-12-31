@@ -1,5 +1,5 @@
 """What a use case declares about tenants — written on its class by the decorators of `Tenancy`,
-read by the interceptor `tenancy.on(bus)` puts on the bus.
+read by the interceptor `tenancy.on(billing)` puts on the bus.
 
     @tenancy.isolated                             ->  TenantDeclaration(isolated=WhenMissing.RAISE)
     @tenancy.without_tenant(reason="a report")    ->  TenantDeclaration(across="a report")

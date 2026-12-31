@@ -123,7 +123,7 @@ it.
 | [Server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) (WHATWG HTML) | The `/changes` stream of change notices ([live changes](../entrypoints/changes.md)). |
 | [The Idempotency-Key HTTP header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) (IETF draft) | The request key REST hands to [idempotency](../application_components/reliability/idempotency.md). |
 | [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), UUID version 7 | Time-ordered entity and event identifiers ([domain model](domain.md)). |
-| Martin Fowler, [Contract Test](https://martinfowler.com/bliki/ContractTest.html) and [Consumer-Driven Contracts](https://martinfowler.com/articles/consumerDrivenContracts.html) | `HostedContextContract`, `QueueContract` and the adapter contracts ([verify a composed service](../application_components/operate.md)). |
+| Martin Fowler, [Contract Test](https://martinfowler.com/bliki/ContractTest.html) and [Consumer-Driven Contracts](https://martinfowler.com/articles/consumerDrivenContracts.html) | `HostedBoundedContextContract`, `QueueContract` and the adapter contracts ([verify a composed service](../application_components/operate.md)). |
 
 ### Identity
 

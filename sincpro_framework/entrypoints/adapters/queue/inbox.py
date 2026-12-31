@@ -80,7 +80,7 @@ class Inbox:
 
         claimed, owner = await inbox.claim(key, body)     ->  (Claimed.WON, "3f2a…")
         with inbox.completing(key, body, owner, abandoned):   # on the thread of the bus
-            bus(dto)                                      # a redelivery is now COMPLETED
+            billing(dto)                                      # a redelivery is now COMPLETED
     """
 
     def __init__(
@@ -132,7 +132,7 @@ class Inbox:
         every redelivery of it until then replayed: acked without running.
 
             with inbox.completing(key, body, owner, abandoned):
-                bus(dto)                     on the thread that runs the bus
+                billing(dto)                     on the thread that runs the bus
 
         1. `WITH_THE_RUN`: inside the records' unit of work (`records.transaction()`) — records
            on the write's own database open the one every repository there joins, so what the

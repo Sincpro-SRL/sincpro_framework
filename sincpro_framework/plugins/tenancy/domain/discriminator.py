@@ -49,7 +49,7 @@ class WhenMissing(StrEnum):
 
 class WhenUndeclared(StrEnum):
     """What a bus does with a use case that declares nothing about tenants — chosen where
-    tenancy is put on it: `tenancy.on(bus, when_undeclared=WhenUndeclared.ISOLATE)`. What a use
+    tenancy is put on it: `tenancy.on(billing, when_undeclared=WhenUndeclared.ISOLATE)`. What a use
     case declares, or a block it opens, always wins."""
 
     ISOLATE = "isolate"

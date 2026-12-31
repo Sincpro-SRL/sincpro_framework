@@ -7,10 +7,10 @@ Every wire extends `entrypoints.Gateway`, so exposing buses is learned once. Ful
 
 ```python
 RestGateway([billing, sales])            # what declares `@rest`; Profile.RPC: every use case
-gateway.add(bus, include=[CommandA, "CommandB"])
-gateway.add(bus, exclude=[CommandReconcile])
+gateway.add(billing, include=[CommandA, "CommandB"])
+gateway.add(billing, exclude=[CommandReconcile])
 gateway.add("ventas", sales)             # an alias of the caller's
-gateway.add(bus, wrap={CommandIssue: audit})
+gateway.add(billing, wrap={CommandIssue: audit})
 Gateway(..., layers=("app_services",))
 ```
 

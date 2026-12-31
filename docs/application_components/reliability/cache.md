@@ -49,7 +49,7 @@ nothing at once and all of them add up the four thousand invoices.
 
 ```mermaid
 flowchart TD
-    Ask["bus(QueryBalance)"] --> Held{"An answer for this<br/>tenant and customer?"}
+    Ask["billing(QueryBalance)"] --> Held{"An answer for this<br/>tenant and customer?"}
     Held -- "yes, and nothing it read<br/>was written since" --> Fresh{"Within its time?"}
     Fresh -- yes --> Hit["Answered. The use case does not run"]
     Fresh -- "just past it" --> Stale["The old one, while one<br/>caller computes the new one"]
@@ -280,15 +280,15 @@ assert rate_of("USD") == before
 
 ## Reference
 
-### `bus.cache`, and `cache` for the whole service (`from sincpro_framework import cache`)
+### `billing.cache`, and `cache` for the whole service (`from sincpro_framework import cache`)
 
 | Configured with | A value is served |
 |---|---|
-| `@bus.cache` | A minute, and ten seconds more while one caller computes the next |
+| `@billing.cache` | A minute, and ten seconds more while one caller computes the next |
 | `.ttl(ttl, stale_for=, jitter=0.1)` | For that time, spread a little so that values stored together do not expire together |
 | `.sliding(idle_for, at_most)` | While it is asked for, and never past `at_most` |
 | `.versioned(current, version_of=, trusted_for=, ttl=)` | While `current(…)` answers the version it was computed at. It is asked with the arguments of the function |
-| `bus.cache(CachePolicy(freshness=, validation=, failure=))` | As those three say: `Freshness`, `Validation` and `FailurePolicy` of the project's |
+| `billing.cache(CachePolicy(freshness=, validation=, failure=))` | As those three say: `Freshness`, `Validation` and `FailurePolicy` of the project's |
 
 | Option of each one | Effect |
 |---|---|
@@ -308,7 +308,7 @@ assert rate_of("USD") == before
 A function decorated with no return type, or a value with no codec, stays in this process even over a
 shared store, and the log says so once.
 
-### `bus.cache.queries(Query, QueryCachePolicy(…))`
+### `billing.cache.queries(Query, QueryCachePolicy(…))`
 
 | Option | Default | Effect |
 |---|---|---|
@@ -334,8 +334,8 @@ nothing would let it go.
 
 | Name | |
 |---|---|
-| `bus.cache.describe()` | Its store, whether the replicas share it, whether it is being bypassed, and its queries |
-| `bus.store_context_in(store, cache=…)` | A store of its own for the cache: [context](../../core/context.md#store-selection) |
+| `billing.cache.describe()` | Its store, whether the replicas share it, whether it is being bypassed, and its queries |
+| `billing.store_context_in(store, cache=…)` | A store of its own for the cache: [context](../../core/context.md#store-selection) |
 | `CacheOutcome` | What each call did, on its span and in the [metrics](../metrics.md): `HIT`, `COMPUTED`, `STALE`, `COALESCED`, `FALLBACK`, `BYPASSED`… |
 | `KeyValueStoreContract`, `CodecContract`, `FreshnessContract` | Tests to inherit for a store, a codec or a policy of the project's (`sincpro_framework.test_environment.unit`) |
 

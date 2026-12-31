@@ -56,7 +56,9 @@ def _parser() -> argparse.ArgumentParser:
     `downgrade` with `--plan` to say what would run without running it; `status` and `upgrade`
     with `--tenant` / `--every-tenant` for each tenant's own stores.
     """
-    parser = argparse.ArgumentParser(description="Migrate every context and store, in order.")
+    parser = argparse.ArgumentParser(
+        description="Migrate every bounded context and store, in order."
+    )
     parser.set_defaults(tenant=None, every_tenant=False, plan=False)
     commands = parser.add_subparsers(dest="command", required=True)
     status = commands.add_parser("status", help="where every store stands, and the timeline")
@@ -76,11 +78,11 @@ def _parser() -> argparse.ArgumentParser:
         "--plan", action="store_true", help="say what would run; run nothing"
     )
     revision = commands.add_parser("revision", help="a new step at the end of a chain")
-    revision.add_argument("context")
+    revision.add_argument("bounded_context")
     revision.add_argument("store")
     revision.add_argument("-m", "--message", required=True)
     revision.add_argument(
-        "--requires", nargs="*", default=[], help="context/store/id of each"
+        "--requires", nargs="*", default=[], help="bounded_context/store/id of each"
     )
     revision.add_argument("--irreversible", action="store_true")
     commands.add_parser("check", help="for CI: sums, linear chains, requires, drift")
@@ -93,13 +95,13 @@ def _parser() -> argparse.ArgumentParser:
         help="ask no store what it applied — before a first release; rebuild what applied it",
     )
     resolve = commands.add_parser("resolve", help="record where a dirty store really stands")
-    resolve.add_argument("context")
+    resolve.add_argument("bounded_context")
     resolve.add_argument("store")
     resolve.add_argument("--at", help="the step it stands on; left out for none")
     adopt = commands.add_parser(
         "adopt", help="record a store that already has its tables on its last step"
     )
-    adopt.add_argument("context")
+    adopt.add_argument("bounded_context")
     adopt.add_argument("store")
     return parser
 
@@ -180,7 +182,7 @@ def _dispatch(migrations: Migrations, arguments: argparse.Namespace) -> int:
         print(f"reverted {len(reverted)} step(s)")
     elif arguments.command == "revision":
         step = migrations.revision(
-            arguments.context,
+            arguments.bounded_context,
             arguments.store,
             arguments.message,
             arguments.requires,
@@ -203,9 +205,9 @@ def _dispatch(migrations: Migrations, arguments: argparse.Namespace) -> int:
         elif arguments.offline:
             print("a store that applied these steps holds their old body: rebuild it")
     elif arguments.command == "resolve":
-        migrations.resolve(arguments.context, arguments.store, arguments.at)
+        migrations.resolve(arguments.bounded_context, arguments.store, arguments.at)
     elif arguments.command == "adopt":
-        step = migrations.adopt(arguments.context, arguments.store)
+        step = migrations.adopt(arguments.bounded_context, arguments.store)
         print(f"adopted {step.key} ({step.message})")
     return 0
 

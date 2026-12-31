@@ -1,5 +1,5 @@
 """Several bounded contexts in one process, each with a `Tenancy` of its own — the layout the guide
-gives (`domains/<context>/infrastructure/tenancy.py`), over one database.
+gives (`domains/<bounded_context>/infrastructure/tenancy.py`), over one database.
 
 A use case of one context called inside another context's execution inherits its caller's
 decision, and is narrowed by what its own context partitions: the isolation learns the

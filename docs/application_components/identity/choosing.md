@@ -115,7 +115,7 @@ the ones held in that tenant.
 | … in a column of your user table | an `ActiveTenants` of your own: `find` and `save` |
 | The company is a field of the command | `with self.tenancy.with_tenant(dto.company, validated=True):` |
 | Nothing stored, and the token must say it | a new token: `issuer.issue(identity.in_tenant("globex"))`, once you checked the membership |
-| You have a tenancy of your own | nothing of this, an adapter injected as a dependency; or `select_tenants(bus, yours)` so the guard judges permissions in the tenant you answer |
+| You have a tenancy of your own | nothing of this, an adapter injected as a dependency; or `select_tenants(billing, yours)` so the guard judges permissions in the tenant you answer |
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, BoundedContext
@@ -149,38 +149,38 @@ class Answer(DataTransferObject):
 
 def shop(**options) -> BoundedContext:
     """The same service, wired each way the table says."""
-    bus = BoundedContext("shop", log_after_execution=False)
-    AccessControl(providers=[JwtProvider.for_token_issuer(stateless)]).on(bus)
+    bounded_context = BoundedContext("shop", log_after_execution=False)
+    AccessControl(providers=[JwtProvider.for_token_issuer(stateless)]).on(bounded_context)
     tenancy = Tenancy(
         memberships=InMemoryMemberships({"user:ana": ["acme", "globex"]}),
         identifiers=[ByHeader("x-tenant-id")],
         **options,
     )
-    tenancy.on(bus)
+    tenancy.on(bounded_context)
 
-    @bus.feature(QueryWhere)
+    @bounded_context.feature(QueryWhere)
     class Where(Feature):
         def execute(self, dto: QueryWhere) -> Answer:
             return Answer(tenant=self.tenancy.active)
 
-    @bus.feature(CommandPayIn)
+    @bounded_context.feature(CommandPayIn)
     class PayIn(Feature):
         def execute(self, dto: CommandPayIn) -> Answer:
             with self.tenancy.with_tenant(dto.company, validated=True):     # no decorator
                 return Answer(tenant=self.tenancy.active)
 
-    @bus.feature([GetTenantContext, SwitchTenant])
+    @bounded_context.feature([GetTenantContext, SwitchTenant])
     @tenancy.without_tenant(reason="a person choosing the company to work in")
     class MyTenants(TenantUseCases):
         pass
 
-    return bus
+    return bounded_context
 
 
-def call(bus: BoundedContext, dto: DataTransferObject, credentials: Credentials):
+def call(bounded_context: BoundedContext, dto: DataTransferObject, credentials: Credentials):
     """What every gateway does; a service writes none of it."""
-    with security.authenticated_as(bus, credentials), bus.context({}, kind=EntrypointKind.REST):
-        return bus(dto)
+    with security.authenticated_as(bounded_context, credentials), bounded_context.context({}, kind=EntrypointKind.REST):
+        return bounded_context(dto)
 
 
 of_acme = stateless.issue(ana).access_token.get_secret_value()

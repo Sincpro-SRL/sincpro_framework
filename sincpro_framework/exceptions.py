@@ -137,16 +137,16 @@ class ContextRequired(ProgrammingError):
 
     def __init__(self, use_case: str, missing: list[str]) -> None:
         """The use case and the keys it lacks, stored for a handler; the message says how to
-        give them — `bus.context({...})` or a `context_provider`."""
+        give them — `billing.context({...})` or a `context_provider`."""
         super().__init__(
             f"{use_case} requires {', '.join(missing)} in the context — open it with "
-            f"bus.context({{...}}), or register a context_provider that gives them"
+            f"bounded_context.context({{...}}), or register a context_provider that gives them"
         )
         self.use_case = use_case
         self.missing = missing
 
 
-class BusAlreadyRegistered(ProgrammingError):
+class BoundedContextAlreadyRegistered(ProgrammingError):
     """A second, different bus was added under a name this process already holds."""
 
     def __init__(self, name: str) -> None:
@@ -158,7 +158,7 @@ class BusAlreadyRegistered(ProgrammingError):
         self.name = name
 
 
-class BusNotRegistered(ProgrammingError, LookupError):
+class BoundedContextNotRegistered(ProgrammingError, LookupError):
     """`get` was asked for a name nobody added."""
 
     def __init__(self, name: str) -> None:

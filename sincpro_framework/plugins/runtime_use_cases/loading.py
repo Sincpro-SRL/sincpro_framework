@@ -1,9 +1,9 @@
 """Loading a stored use case onto a bus: its source compiled as a module of its own, its one
 handler found, and registered for the Command its `execute` declares.
 
-Context: the module is `sincpro_runtime.<context>.<name>`, in `sys.modules` like any other, so
+Context: the module is `sincpro_runtime.<bounded context>.<name>`, in `sys.modules` like any other, so
 Pydantic resolves its annotations and the bus routes its Commands by that name. Its filename,
-`<runtime <context>.<name> v<version> #<checksum>>`, is stored in `linecache`, so a traceback
+`<runtime <bounded context>.<name> v<version> #<checksum>>`, is stored in `linecache`, so a traceback
 shows the stored line that failed — one entry per source, so a draft checked under the same
 version never shows its lines in a traceback of the one in force. Every generation compiles
 the source again: its classes are new ones, and a bus built before retains the classes it was
@@ -23,32 +23,30 @@ from sincpro_framework.plugins.runtime_use_cases.domain import RuntimeUseCase
 from sincpro_framework.sincpro_abstractions import ApplicationService, Feature
 
 
-def module_name(context: str, use_case: RuntimeUseCase) -> str:
+def module_name(bounded_context: str, use_case: RuntimeUseCase) -> str:
     """The name the stored use case's module goes by in `sys.modules`.
 
     module_name("billing", RuntimeUseCase(name="quote", ...))
         ->  "sincpro_runtime.billing.quote"
     """
-    return f"sincpro_runtime.{context}.{use_case.name}"
+    return f"sincpro_runtime.{bounded_context}.{use_case.name}"
 
 
-def _compiled(context: str, use_case: RuntimeUseCase) -> ModuleType:
+def _compiled(bounded_context: str, use_case: RuntimeUseCase) -> ModuleType:
     """Run `use_case.source` as a new module and answer it.
 
     Context: the module is put in `sys.modules` before its body runs, so its own classes
     resolve their annotations by its name; its lines go to `linecache` under a filename unique
     to this source, so a traceback quotes the stored line.
 
-    1. The filename carries the context, the name, the version and 8 digits of the checksum.
+    1. The filename carries the bounded context, the name, the version and 8 digits of the checksum.
     2. The source's lines are stored in `linecache` under that filename.
     3. A new module is registered in `sys.modules` under `module_name`.
     4. The source is compiled with that filename and run in the module's namespace.
     Final: the module — one whose body raised stays in `sys.modules`; the registry settles it.
     """
-    name = module_name(context, use_case)
-    filename = (
-        f"<runtime {context}.{use_case.name} v{use_case.version} #{use_case.checksum[:8]}>"
-    )
+    name = module_name(bounded_context, use_case)
+    filename = f"<runtime {bounded_context}.{use_case.name} v{use_case.version} #{use_case.checksum[:8]}>"
     module = ModuleType(name)
     module.__file__ = filename
     lines = use_case.source.splitlines(keepends=True)
@@ -111,20 +109,20 @@ def _kind(handler: type) -> str:
 
 
 def _replaced(
-    bus: BoundedContext, use_case: RuntimeUseCase, handler: type, command: type
+    bounded_context: BoundedContext, use_case: RuntimeUseCase, handler: type, command: type
 ) -> type | None:
     """The handler in code `handler` answers `command` instead of — `None` when it answers a
     Command nobody else does.
 
     Context: replacing a use case is said out loud, never by accident.
 
-    1. With no `replaces`, a Command already answered on `bus` is refused, naming the
+    1. With no `replaces`, a Command already answered on `bounded_context` is refused, naming the
        `replaces=` to write; an unanswered one answers `None`.
     2. With `replaces`, the Command must be answered, by exactly the `module.Class` named.
     3. The handler answering and the stored one must be of the same kind.
-    Final: the handler answering, for `bus.feature(..., replaces=)` to retire.
+    Final: the handler answering, for `billing.feature(..., replaces=)` to retire.
     """
-    answering = bus.handler_of(command)
+    answering = bounded_context.handler_of(command)
     if use_case.replaces is None:
         if answering is not None:
             raise exceptions.UseCaseRefused(
@@ -149,26 +147,32 @@ def _replaced(
     return answering
 
 
-def load(bus: BoundedContext, context: str, use_case: RuntimeUseCase) -> None:
-    """Compile `use_case` and register its handler on `bus`, not built yet.
+def load(bounded_context: BoundedContext, use_case: RuntimeUseCase) -> None:
+    """Compile `use_case` and register its handler on `bounded_context`, not built yet.
 
     Context: the source is code nobody reviewed with the service, so whatever goes wrong in it —
     its syntax, its imports, its module body, its registration — is refused in its name.
 
-        load(billing, "billing", RuntimeUseCase(name="quote", source=QUOTE_SOURCE))
+        load(billing, RuntimeUseCase(name="quote", source=QUOTE_SOURCE))
             ->  None; sincpro_runtime.billing.quote compiled, its Feature on CommandQuote
-        load(billing, "billing", RuntimeUseCase(name="quote", source="def broken(:"))
+        load(billing, RuntimeUseCase(name="quote", source="def broken(:"))
             ->  UseCaseRefused("quote v1: invalid syntax …")
 
     A Feature is registered as a feature, anything else as an application service; one that
     answers a Command code already answers needs `replaces=` naming it.
     """
     try:
-        module = _compiled(context, use_case)
+        module = _compiled(bounded_context.name, use_case)
         handler = _handler_in(module)
         command = _command_of(handler)
-        register = bus.feature if issubclass(handler, Feature) else bus.app_service
-        register(command, replaces=_replaced(bus, use_case, handler, command))(handler)
+        register = (
+            bounded_context.feature
+            if issubclass(handler, Feature)
+            else bounded_context.app_service
+        )
+        register(command, replaces=_replaced(bounded_context, use_case, handler, command))(
+            handler
+        )
     except Exception as error:
         raise exceptions.UseCaseRefused(
             f"{use_case.name} v{use_case.version}: {error}"

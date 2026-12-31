@@ -122,7 +122,7 @@ class ContextBus(Protocol):
 
     @property
     def shared_context(self) -> ContextSharing | None:
-        """How the bus shares its context — `bus.store_context_in(store)`; `None` when it
+        """How the bus shares its context — `billing.store_context_in(store)`; `None` when it
         shares nothing."""
         ...
 
@@ -301,7 +301,7 @@ class ContextNode:
         """The level of a scope opened under this node, and the entrance it names.
 
         Context: the first scope of a flow is its entrypoint — what the entrance knew — and every
-        scope inside it is a child scope; a `with bus.context(...)`, a `use_context().scoped(...)`
+        scope inside it is a child scope; a `with billing.context(...)`, a `use_context().scoped(...)`
         and a `carrying(...)` decide it the same way.
 
             root.child_level()                      ->  (ContextLevel.ENTRYPOINT, EntrypointKind.DIRECT)

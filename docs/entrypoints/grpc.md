@@ -57,7 +57,7 @@ correspondence between them is kept by review.
 
 **One operation, many wires.** `@grpc()` is a declaration on the Feature, beside `@rpc()`,
 `@mcp()` or `@rest.post(...)`. The gateway derives the method from the typed registration and
-every method calls `bus(dto)`. Access control, idempotency, caching, tenancy, the span and
+every method calls `payments(dto)`. Access control, idempotency, caching, tenancy, the span and
 error reporting apply because the bus applies them, not because a servicer remembered to.
 
 **Declared, not registered.** In `Exposure.DECLARED`, the default, only use cases bound with
@@ -65,7 +65,7 @@ error reporting apply because the bus applies them, not because a servicer remem
 every use case under the same names and logs each. `@internal` keeps one off every wire.
 
 **AIP names, no layer.** The path is `/{package}.{Service}/{Method}`. The package is the alias
-and a major version, `payments.v1`; `group(bus, version="v2")` or `group(bus, package=...)`
+and a major version, `payments.v1`; `group(payments, version="v2")` or `group(payments, package=...)`
 changes it. The service is the alias in PascalCase, `PaymentsService`; `@grpc(service=...)` splits
 a context into several. The method is the DTO without `Command` or `Query`, in PascalCase:
 `CommandChargeCard` is `ChargeCard`. Whether the handler is a Feature or an ApplicationService
@@ -143,7 +143,7 @@ sequenceDiagram
     alt deadline already passed
         W-->>T: DEADLINE_EXCEEDED, the bus never runs
     else in time
-        W->>Bus: bus(CommandChargeCard) in this worker thread
+        W->>Bus: payments(CommandChargeCard) in this worker thread
         Bus->>F: execute(dto)
         alt answered
             F-->>Bus: response DTO
@@ -389,9 +389,9 @@ gateway.mount(server, reflection_extra=[payments_pb2.DESCRIPTOR])
 
 | Symbol | Role |
 |---|---|
-| `GrpcGateway(instances, layers=, title="sincpro-grpc", version="1.0.0", exposure=Exposure.DECLARED, port=None)` | The declared surface of one or more buses as gRPC services. `port` is a `GrpcWire` subclass. |
-| `.add(alias, framework_instance=None, include=, exclude=, wrap=)` | Publish a bus; the alias is a proto package segment (no hyphen, no dot). |
-| `.group(bus, package=, version=)` | `payments.v2`, or a package of its own (`acme.payments`); a package ending in `.vN` is taken as it is. |
+| `GrpcGateway(bounded_contexts, layers=, title="sincpro-grpc", version="1.0.0", exposure=Exposure.DECLARED, port=None)` | The declared surface of one or more buses as gRPC services. `port` is a `GrpcWire` subclass. |
+| `.add(alias, bounded_context=None, include=, exclude=, wrap=)` | Publish one; the alias is a proto package segment (no hyphen, no dot). |
+| `.group(payments, package=, version=)` | `payments.v2`, or a package of its own (`acme.payments`); a package ending in `.vN` is taken as it is. |
 | `.override(Command, service=, method=)` / `.bind(Command, GrpcBinding(...))` | Shape a binding / publish one without a decorator. |
 | `.methods()` | `{path: GrpcMethodSpec}`, validated. |
 | `.surface()`, `.manifest()`, `.verify()`, `.addresses()` | The resolved surface, its inventory (`name` is the full path), the reasons it would be refused, `{"method": path}` per Command. |
@@ -412,7 +412,7 @@ gateway.mount(server, reflection_extra=[payments_pb2.DESCRIPTOR])
 
 | Element | Rule | Changed by |
 |---|---|---|
-| package | `{alias}.v{major}`, `v1` by default | `group(bus, version=)`, `group(bus, package=)` |
+| package | `{alias}.v{major}`, `v1` by default | `group(payments, version=)`, `group(payments, package=)` |
 | service | `{Alias}Service` | `@grpc(service=...)`, `override(Command, service=...)` |
 | method | DTO without `Command` / `Query`, PascalCase | `@grpc(method=...)`, `override(Command, method=...)` |
 | fields | DTO field names, verbatim | none |

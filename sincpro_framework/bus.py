@@ -93,10 +93,10 @@ class FeatureBus(Bus):
         self.logger: LoggerProxy = logger_bus or logger
         self.observability = observability or Observability()
         self.incomes = (
-            incomes if incomes is not None else Incomes(self.observability.bus_name)
+            incomes if incomes is not None else Incomes(self.observability.bounded_context)
         )
         self.outcomes = (
-            outcomes if outcomes is not None else Outcomes(self.observability.bus_name)
+            outcomes if outcomes is not None else Outcomes(self.observability.bounded_context)
         )
         self.new_execution_id: Callable[[], str] = new_execution_id or new_entity_id
         self.context_owner: object = context_owner
@@ -155,7 +155,7 @@ class FeatureBus(Bus):
         with (
             context_executions.opened(
                 dto,
-                self.observability.bus_name,
+                self.observability.bounded_context,
                 ContextLevel.FEATURE,
                 self.new_execution_id,
                 self.context_owner,
@@ -163,7 +163,7 @@ class FeatureBus(Bus):
             self.observability.span(
                 dto_name,
                 "feature",
-                registered_name(dto_type, self.observability.bus_name),
+                registered_name(dto_type, self.observability.bounded_context),
             ) as span,
             self.observability.measure(dto, feature, "feature") as measured,
         ):
@@ -249,10 +249,10 @@ class ApplicationServiceBus(Bus):
         self.logger = logger_bus or logger
         self.observability = observability or Observability()
         self.incomes = (
-            incomes if incomes is not None else Incomes(self.observability.bus_name)
+            incomes if incomes is not None else Incomes(self.observability.bounded_context)
         )
         self.outcomes = (
-            outcomes if outcomes is not None else Outcomes(self.observability.bus_name)
+            outcomes if outcomes is not None else Outcomes(self.observability.bounded_context)
         )
         self.new_execution_id: Callable[[], str] = new_execution_id or new_entity_id
         self.context_owner: object = context_owner
@@ -310,7 +310,7 @@ class ApplicationServiceBus(Bus):
         with (
             context_executions.opened(
                 dto,
-                self.observability.bus_name,
+                self.observability.bounded_context,
                 ContextLevel.APPLICATION,
                 self.new_execution_id,
                 self.context_owner,
@@ -318,7 +318,7 @@ class ApplicationServiceBus(Bus):
             self.observability.span(
                 dto_name,
                 "application_service",
-                registered_name(dto_type, self.observability.bus_name),
+                registered_name(dto_type, self.observability.bounded_context),
             ) as span,
             self.observability.measure(dto, app_service, "application_service") as measured,
         ):

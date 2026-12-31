@@ -109,67 +109,70 @@ class Hook(Generic[ContextT]):
     Typed the way a Feature is: the dependencies by inheriting the context's
     `DependencyContextType`, the request's context by `Hook[ContextT]`.
 
-    Context: everything a Feature of that bus has — `self.<name>` is any dependency the bus
-    registered (another repository, a client), `self.context` the request in play, `self.bus`
-    the bus itself — resolved against the bus the collection was given, when it is read, so the
-    wiring order does not matter. One instance serves every moment and every request of its
-    repository, like a Feature: state lives in locals, never in `self`.
+    Context: everything a Feature of that bounded context has — `self.<name>` is any dependency
+    registered on it (another repository, a client), `self.context` the request in play,
+    `self.bounded_context` the bounded context itself — resolved against the one the collection was
+    given, when it is read, so the wiring order does not matter. One instance serves every moment
+    and every request of its repository, like a Feature: state lives in locals, never in `self`.
     """
 
     _hooks: "Hooks | None" = None
 
-    def _given_bus(self) -> "BoundedContext | None":
-        """The bus of the collection that built this instance, `None` before it was given one.
+    def _given(self) -> "BoundedContext | None":
+        """The bounded context of the collection that built this instance, `None` before it had one.
         Read through `object.__getattribute__` so a missing `_hooks` never falls into
         `__getattr__`, which would look it up as a dependency."""
         hooks = object.__getattribute__(self, "_hooks")
-        return hooks.bus if hooks is not None else None
+        return hooks.bounded_context if hooks is not None else None
 
-    def _refuse_no_bus(self, name: str) -> exceptions.DependencyNotRegistered:
-        """The error for a hook reading `name` before its collection was given a bus — naming
-        the line that is missing from the composition root."""
+    def _refuse_not_given(self, name: str) -> exceptions.DependencyNotRegistered:
+        """The error for a hook reading `name` before its collection was given a bounded context —
+        naming the line that is missing from the composition root."""
         return exceptions.DependencyNotRegistered(
-            f"{type(self).__name__}.{name}: its collection was never given a bus — "
-            "`hooks.inject(bus)` in the composition root"
+            f"{type(self).__name__}.{name}: its collection was never given a bounded context — "
+            "`hooks.inject(bounded_context)` in the composition root"
         )
 
     @property
     def context(self) -> ContextT:
         """The request in play, read-only — `{}` outside one — typed as `Hook[ContextT]` says."""
-        bus = self._given_bus()
-        return cast(ContextT, bus.current_context() if bus is not None else {})
+        bounded_context = self._given()
+        return cast(
+            ContextT, bounded_context.current_context() if bounded_context is not None else {}
+        )
 
     @property
-    def bus(self) -> "BoundedContext":
-        """The bus the collection was given, to execute a Command or a Query from a hook as an
+    def bounded_context(self) -> "BoundedContext":
+        """The one the collection was given, to execute a Command or a Query from a hook as an
         ApplicationService does.
 
-            answer = self.bus(QueryCreditOf(customer_id=invoice.customer_id), ResponseCredit)
+            asked = QueryCreditOf(customer_id=invoice.customer_id)
+            credit = self.bounded_context(asked, ResponseCredit)
 
         Context: it runs inside the write, in its transaction. A write back through the
         repository that fired this hook is refused, as any write from a hook through it is — it
         would fire the hook again, forever.
         """
-        bus = self._given_bus()
-        if bus is None:
-            raise self._refuse_no_bus("bus")
-        return bus
+        bounded_context = self._given()
+        if bounded_context is None:
+            raise self._refuse_not_given("bounded_context")
+        return bounded_context
 
     def __getattr__(self, name: str) -> Any:
-        """A name the instance does not have: a dependency of the bus.
+        """A name the instance does not have: a dependency of the bounded context.
 
         1. A descriptor the class declares (a property whose getter raised `AttributeError`)
            is asked again, so its own error comes out — not a wrong dependency lookup.
-        2. No bus given to the collection: refused, saying where to give it.
+        2. None given to the collection: refused, saying where to give it.
         3. Final: the dependency registered under `name`.
         """
         declared = inspect.getattr_static(type(self), name, None)
         if declared is not None and hasattr(type(declared), "__get__"):
             return declared.__get__(self, type(self))
-        bus = self._given_bus()
-        if bus is None:
-            raise self._refuse_no_bus(name)
-        return getattr(bus.deps, name)
+        bounded_context = self._given()
+        if bounded_context is None:
+            raise self._refuse_not_given(name)
+        return getattr(bounded_context.deps, name)
 
 
 def _implemented(hook: type[Hook]) -> tuple[str, ...]:
@@ -226,7 +229,7 @@ class Hooks:
         "_package",
         "_loaded",
         "_read",
-        "_bus",
+        "_bounded_context",
         "_result",
         "_gates",
     )
@@ -247,7 +250,7 @@ class Hooks:
         self._off: tuple[type[Hook], ...] = ()
         self._loaded = False
         self._read = False
-        self._bus: "BoundedContext | None" = None
+        self._bounded_context: "BoundedContext | None" = None
         self._result: Ordered | None = None
         self._gates = _Gates()
         self._package = _calling_package() if package is INFER else package
@@ -333,16 +336,16 @@ class Hooks:
 
         return register
 
-    def inject(self, bus: "BoundedContext") -> "Hooks":
+    def inject(self, bounded_context: "BoundedContext") -> "Hooks":
         """The bus the hooks read their dependencies and context from — asked when a hook
         reads a name, so it may be given before or after the repository is built."""
-        self._bus = bus
+        self._bounded_context = bounded_context
         return self
 
     @property
-    def bus(self) -> "BoundedContext | None":
+    def bounded_context(self) -> "BoundedContext | None":
         """The bus given with `inject`, `None` until then — what the hooks resolve against."""
-        return self._bus
+        return self._bounded_context
 
     def gate(self, gate: HookGate) -> "Hooks":
         """Ask `gate` before every moment of every hook of this collection runs — and of every
@@ -471,7 +474,7 @@ class Hooks:
         copied._placements = list(self._placements)
         copied._entities = dict(self._entities)
         copied._off = self._off
-        copied._bus = self._bus
+        copied._bounded_context = self._bounded_context
         copied._gates = _Gates((self._gates,))
         return copied
 
@@ -499,7 +502,11 @@ class Hooks:
             combined._entities.update(other._entities)
             combined._off = (*combined._off, *other._off)
             combined._gates = _Gates((*combined._gates.inherited, other._gates))
-            combined._bus = combined._bus if combined._bus is not None else other._bus
+            combined._bounded_context = (
+                combined._bounded_context
+                if combined._bounded_context is not None
+                else other._bounded_context
+            )
         return combined
 
     def __repr__(self) -> str:

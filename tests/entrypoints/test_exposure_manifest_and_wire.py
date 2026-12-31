@@ -82,7 +82,8 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
     assert snapshot == [
         {
             "wire": "rest",
-            "context": "billing",
+            "bounded_context": "manifest-billing",
+            "alias": "billing",
             "command": "manifest-billing.CommandIssueInvoice",
             "name": "CommandIssueInvoice",
             "kind": "features.command",
@@ -106,7 +107,8 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
         },
         {
             "wire": "rest",
-            "context": "billing",
+            "bounded_context": "manifest-billing",
+            "alias": "billing",
             "command": "manifest-billing.QueryInvoice",
             "name": "QueryInvoice",
             "kind": "features.query",

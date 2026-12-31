@@ -11,23 +11,25 @@ from sincpro_framework.data_layer.migrations.infrastructure.step_ids import Step
 from sincpro_framework.data_layer.migrations.services.timeline import timeline
 
 
-def _step(context: str, id: str, parent: str | None, requires: tuple[str, ...] = ()) -> Step:
+def _step(
+    bounded_context: str, id: str, parent: str | None, requires: tuple[str, ...] = ()
+) -> Step:
     return Step(
         id=id,
-        context=context,
+        bounded_context=bounded_context,
         store="main",
         parent=parent,
-        message=f"{context} {id}",
+        message=f"{bounded_context} {id}",
         file=f"main/{id}.py",
         checksum="",
         requires=requires,
     )
 
 
-def _chain(context: str, *ids: str) -> list[Step]:
+def _chain(bounded_context: str, *ids: str) -> list[Step]:
     steps: list[Step] = []
     for id in ids:
-        steps.append(_step(context, id, steps[-1].id if steps else None))
+        steps.append(_step(bounded_context, id, steps[-1].id if steps else None))
     return steps
 
 

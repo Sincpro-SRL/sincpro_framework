@@ -56,18 +56,18 @@ def _architecture(arguments: argparse.Namespace) -> str:
     with contextlib.redirect_stdout(sys.stderr):
         targets = _loaded(arguments.targets)
         if arguments.review:
-            return architecture_review(targets, arguments.context, arguments.full)
+            return architecture_review(targets, arguments.bounded_context, arguments.full)
         if arguments.view and arguments.out:
-            return export_architecture_view(targets, arguments.out, arguments.context)
+            return export_architecture_view(targets, arguments.out, arguments.bounded_context)
         architecture = architecture_of(targets)
     if arguments.view:
-        views = architecture_views(architecture, arguments.context)
+        views = architecture_views(architecture, arguments.bounded_context)
         if arguments.format == "markdown":
             pages = [views["composition"], *views["contexts"].values()]
             return "\n\n".join(architecture_markdown(view) for view in pages)
         return json.dumps(views, indent=2, ensure_ascii=False, default=str)
-    if arguments.context is not None:
-        architecture = focused(architecture, arguments.context)
+    if arguments.bounded_context is not None:
+        architecture = focused(architecture, arguments.bounded_context)
     return json.dumps(architecture, indent=2, sort_keys=True, ensure_ascii=False, default=str)
 
 
@@ -78,13 +78,13 @@ def main(argv: list[str] | None = None) -> int:
        1.1 `map <module:targets>`: the operations and where each runs, the events heard, the
            process's listeners (`service_map`).
        1.2 `architecture <module:targets>`: the architecture map of every bus named, as JSON
-           (`architecture_of`) — `focused` with `--context`. With `--view`, the map read by
+           (`architecture_of`) — `focused` with `--bounded-context`. With `--view`, the map read by
            priority (`architecture_views`), as JSON or `--format markdown`, or written to
            `--out <dir>` (`export_architecture_view`); with `--review`, a prompt for an agent
            followed by the view, or by the whole map with `--full` (`architecture_review`).
-    2. `export-client-contract <module:gateways> <out_dir> [--events]`: each context's contract
-       written — with its domain events, when asked.
-    Final: one line per file written, `<context>: <path>` — the command's own output on
+    2. `export-client-contract <module:gateways> <out_dir> [--events]`: the contract of each
+       bounded context written — with its domain events, when asked.
+    Final: one line per file written, `<alias>: <path>` — the command's own output on
     stdout; what the framework logs while it runs (a gateway building its surface) goes to
     stderr, so a script piping the command reads only the paths.
     """
@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     served.add_argument("gateways", help="module:name of a gateway, or of a list of gateways")
     mapped = commands.add_parser(
         "map",
-        help="print what the service serves and where it runs, the events each context hears "
+        help="print what the service serves and where it runs, the events each bounded context hears "
         "and who hears every execution of the process",
     )
     mapped.add_argument(
@@ -116,8 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     drawn = commands.add_parser(
         "architecture",
-        help="print the architecture map as JSON: each context's use cases, aggregates, rules, "
-        "events and dependencies, how the contexts meet, the patterns used and the problems",
+        help="print the architecture map as JSON: the use cases, aggregates, rules, events and "
+        "dependencies of each bounded context, how they meet, the patterns used and the problems",
     )
     drawn.add_argument(
         "targets", help="module:name of gateways and buses, alone or in a list"
@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         "--view",
         action="store_true",
         help="print the map read by priority — domain, use cases, events, integrations, "
-        "access, surface, health —: the composition, then each context",
+        "access, surface, health —: the composition, then each bounded context",
     )
     drawn.add_argument(
         "--format",
@@ -136,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     drawn.add_argument(
         "--out",
-        help="with --view, write index.md/.json and <context>.md/.json into this directory",
+        help="with --view, write index.md/.json and <name>.md/.json into this directory",
     )
     drawn.add_argument(
         "--review",
@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
         help="with --review, follow the prompt with the whole map instead of the view",
     )
     drawn.add_argument(
-        "--context",
+        "--bounded-context",
         help="the map, the view or the review seen from this bounded context alone",
     )
     arguments = parser.parse_args(argv)
@@ -174,8 +174,8 @@ def main(argv: list[str] | None = None) -> int:
         written = export_client_contract(
             _loaded(arguments.gateways), arguments.out_dir, events=arguments.events
         )
-    for context, path in written.items():
-        print(f"{context}: {path}")
+    for bounded_context, path in written.items():
+        print(f"{bounded_context}: {path}")
     return 0
 
 

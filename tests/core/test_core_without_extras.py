@@ -50,7 +50,7 @@ for name in BLOCKED:
 from sincpro_framework import DataTransferObject, Feature, BoundedContext
 from sincpro_framework.entrypoints.adapters.cron import Cron, CronGateway, Crons, Tick
 from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations
 from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 from sincpro_framework.data_layer.data_analysis import DataFrame
 from sincpro_framework.plugins.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
@@ -113,7 +113,7 @@ gateway.wait()
 assert ran == [True]
 
 with tempfile.TemporaryDirectory() as folder:
-    context = ContextMigrations("core", Path(folder))
+    context = BoundedContextMigrations("core", Path(folder))
     context.store("main", InMemoryEngine())
     migrations = Migrations([context])
     migrations.revision("core", "main", "first")
@@ -300,7 +300,7 @@ except ImportError as error:
 else:
     raise AssertionError("the REST gateway was loaded without FastAPI")
 
-from sincpro_framework.remote_execution import ContextUnavailable
+from sincpro_framework.remote_execution import BoundedContextUnavailable
 
 hosted = BoundedContext("core-only-hosted", log_after_execution=False)
 
@@ -314,7 +314,7 @@ class PingHosted(Feature):
 hosted.hosted_by("http://127.0.0.1:9?timeout=1")
 try:
     hosted(CommandPing(), ResponsePing)
-except ContextUnavailable:
+except BoundedContextUnavailable:
     pass
 else:
     raise AssertionError("an http address with nobody listening answered")

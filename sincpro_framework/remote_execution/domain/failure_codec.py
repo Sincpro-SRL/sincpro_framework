@@ -112,12 +112,12 @@ class FailureCodec:
 
             FailureCodec.rebuilt("my_erp.errors", "SignerDown", "hsm-1 failed 3 times", details)
             →  SignerDown("hsm-1", 3)                                with its attributes
-            →  ContextFailed("my_erp.errors.SignerDown", …)          the class is not imported here
+            →  BoundedContextFailed("my_erp.errors.SignerDown", …)          the class is not imported here
 
         1. The class, when this process already imported it — never imported for the remote.
         2. Rebuilt with the `args` and attributes it travelled with.
         3. Else built from the message alone.
-        4. Final: that exception, or `ContextFailed` naming the remote class.
+        4. Final: that exception, or `BoundedContextFailed` naming the remote class.
         """
         raised: Any = cls.imported_class(module, kind)
         if isinstance(raised, type) and issubclass(raised, Exception):
@@ -128,6 +128,6 @@ class FailureCodec:
                 return raised(message)
             except Exception:
                 pass
-        return exceptions.ContextFailed(
+        return exceptions.BoundedContextFailed(
             f"{module}.{kind}" if kind else "an error that named no class", message
         )

@@ -36,10 +36,10 @@ KINDS = ("feature", "app_service", "interaction", "record_operations", "event_ha
 UNTAGGED = "(no entity)"
 
 
-def _local(identity: str, context: str) -> str:
+def _local(identity: str, bounded_context: str) -> str:
     """`CommandIssueInvoice` of `billing.CommandIssueInvoice` seen from `billing`; another
     context's identity stays whole."""
-    prefix = f"{context}."
+    prefix = f"{bounded_context}."
     return identity[len(prefix) :] if identity.startswith(prefix) else identity
 
 
@@ -48,10 +48,12 @@ def _event(wire: str) -> str:
     return wire.rsplit(".", 1)[-1]
 
 
-def _concerns(problem: str, context: str) -> bool:
-    """Whether `problem` names `context` — as a whole word, never inside another context's
+def _concerns(problem: str, bounded_context: str) -> bool:
+    """Whether `problem` names `bounded_context` — as a whole word, never inside another context's
     name (`pay` in `payments`)."""
-    return re.search(rf"(?<![\w.-]){re.escape(context)}(?![\w-])", problem) is not None
+    return (
+        re.search(rf"(?<![\w.-]){re.escape(bounded_context)}(?![\w-])", problem) is not None
+    )
 
 
 def _counted(kinds: Counter[str]) -> dict[str, int]:
@@ -84,13 +86,13 @@ def _home(use_case: Mapping[str, Any]) -> str:
     return (both or tagged or written or [UNTAGGED])[0]
 
 
-def _rule(rule: Mapping[str, Any], context: str) -> dict[str, Any]:
+def _rule(rule: Mapping[str, Any], bounded_context: str) -> dict[str, Any]:
     """A record rule as row access: its name, the permission that grants it (`None`: it
     restricts every caller), the use cases it holds inside alone, and where it is declared."""
     return {
         "rule": rule.get("name") or None,
         "granted_by": rule.get("granted_by"),
-        "only_inside": [_local(one, context) for one in rule.get("within") or ()],
+        "only_inside": [_local(one, bounded_context) for one in rule.get("within") or ()],
         "declared_at": rule.get("declared_at"),
     }
 
@@ -120,9 +122,11 @@ def _field(described: Mapping[str, Any]) -> str:
     return said
 
 
-def _use_case(identity: str, use_case: Mapping[str, Any], context: str) -> dict[str, Any]:
+def _use_case(
+    identity: str, use_case: Mapping[str, Any], bounded_context: str
+) -> dict[str, Any]:
     return {
-        "use_case": _local(identity, context),
+        "use_case": _local(identity, bounded_context),
         "kind": use_case["kind"],
         "purpose": use_case.get("purpose"),
         "entities": list(use_case.get("entities") or ()),
@@ -132,7 +136,9 @@ def _use_case(identity: str, use_case: Mapping[str, Any], context: str) -> dict[
         "as_system": bool(use_case.get("as_system")),
         "reads": sorted({one["entity"] for one in use_case.get("models") or ()}),
         "writes": _written(use_case),
-        "calls": [_local(one["command"], context) for one in use_case.get("calls") or ()],
+        "calls": [
+            _local(one["command"], bounded_context) for one in use_case.get("calls") or ()
+        ],
         "emits": [_event(one) for one in use_case.get("records") or ()],
         "route": _route(use_case),
         "location": use_case.get("location"),
@@ -151,7 +157,7 @@ def _representative(operations: list[tuple[str, Mapping[str, Any]]]) -> Mapping[
 
 
 def _interaction(
-    name: str, operations: list[tuple[str, Mapping[str, Any]]], context: str
+    name: str, operations: list[tuple[str, Mapping[str, Any]]], bounded_context: str
 ) -> dict[str, Any]:
     """An interaction as one use case: what its operations do — each written one with who may
     call it, what it reads, writes, calls and records, and where its method is —, the operations
@@ -163,13 +169,15 @@ def _interaction(
     told = [
         {
             "operation": one.get("operation", {}).get("member"),
-            "use_case": _local(identity, context),
+            "use_case": _local(identity, bounded_context),
             "purpose": one.get("purpose"),
             "access": one.get("access"),
             "access_kind": one.get("access_kind"),
             "reads": sorted({model["entity"] for model in one.get("models") or ()}),
             "writes": _written(one),
-            "calls": [_local(call["command"], context) for call in one.get("calls") or ()],
+            "calls": [
+                _local(call["command"], bounded_context) for call in one.get("calls") or ()
+            ],
             "emits": [_event(event) for event in one.get("records") or ()],
             "as_system": bool(one.get("as_system")),
             "writes_itself": bool(one.get("writes")) and not one.get("delegates_to_feature"),
@@ -207,32 +215,32 @@ def _interactions(
     return found
 
 
-def _writers(architecture: Mapping[str, Any], context: str) -> dict[str, set[str]]:
-    """The use cases that write each entity of `context`, of every context — another context's
+def _writers(architecture: Mapping[str, Any], bounded_context: str) -> dict[str, set[str]]:
+    """The use cases that write each entity of `bounded_context`, of every context — another context's
     under its own name."""
     found: dict[str, set[str]] = {}
     for home, other in architecture["contexts"].items():
         for identity, one in other["use_cases"].items():
             if is_generated(one):
                 continue
-            if home == context:
+            if home == bounded_context:
                 told = one.get("interaction") or _local(identity, home)
             else:
                 told = f"{home}.{one['interaction']}" if one.get("interaction") else identity
             for model in one.get("writes_models") or ():
-                if model.get("context") == context:
+                if model.get("context") == bounded_context:
                     found.setdefault(model["entity"], set()).add(told)
     return found
 
 
-def _domain(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
+def _domain(architecture: Mapping[str, Any], bounded_context: str) -> dict[str, Any]:
     """The entities of a context — fields, Active Record, the events each records, rules, hooks,
     who writes it and how many use cases of each kind serve it —, its event tables apart, and the
     entities of other contexts its use cases are tagged with.
 
     An interaction is one use case of each entity it is tagged with, however many operations it
     has; one listed under another entity is named where it is (`use_cases_told_elsewhere`)."""
-    described = architecture["contexts"][context]
+    described = architecture["contexts"][bounded_context]
     use_cases: Mapping[str, Mapping[str, Any]] = described["use_cases"]
     homes = {
         name: _home(_representative(operations))
@@ -244,7 +252,7 @@ def _domain(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
     for identity, one in use_cases.items():
         if is_generated(one):
             continue
-        told = one.get("interaction") or _local(identity, context)
+        told = one.get("interaction") or _local(identity, bounded_context)
         home = homes.get(told) or _home(one)  # where the use cases list it
         for entity in one.get("entities") or ():
             if (entity, told) in counted:
@@ -253,7 +261,7 @@ def _domain(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
             kinds_by_entity.setdefault(entity, Counter())[one["kind"]] += 1
             if home != entity:
                 elsewhere.setdefault(entity, set()).add(f"{told} (under {home})")
-    writers = _writers(architecture, context)
+    writers = _writers(architecture, bounded_context)
     return {
         "entities": [
             {
@@ -265,7 +273,9 @@ def _domain(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
                     field: _field(one) for field, one in (entity.get("fields") or {}).items()
                 },
                 "emits": [_event(one) for one in entity.get("records") or ()],
-                "row_access": [_rule(one, context) for one in entity.get("record_rules", ())],
+                "row_access": [
+                    _rule(one, bounded_context) for one in entity.get("record_rules", ())
+                ],
                 "field_access": _field_access(entity.get("field_rules") or {}),
                 "lifecycle_hooks": list(entity.get("hooks") or ()),
                 "use_cases": _counted(kinds_by_entity.get(name, Counter())),
@@ -284,7 +294,9 @@ def _domain(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
                 "entity": name,
                 "context": entity["context"],
                 "use_cases": len(entity.get("use_cases") or ()),
-                "row_access": [_rule(one, context) for one in entity.get("record_rules", ())],
+                "row_access": [
+                    _rule(one, bounded_context) for one in entity.get("record_rules", ())
+                ],
             }
             for name, entity in sorted(described["entities"].items())
             if entity.get("foreign")
@@ -294,23 +306,25 @@ def _domain(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
 
 
 def _by_entity(
-    use_cases: Mapping[str, Mapping[str, Any]], context: str
+    use_cases: Mapping[str, Mapping[str, Any]], bounded_context: str
 ) -> dict[str, list[dict[str, Any]]]:
     """The use cases under the entity each serves, those of none last; an interaction as one
     entry, after the rest."""
     grouped: dict[str, list[dict[str, Any]]] = {}
     for identity, one in use_cases.items():
         if one["kind"] != "interaction" and not is_generated(one):
-            grouped.setdefault(_home(one), []).append(_use_case(identity, one, context))
+            grouped.setdefault(_home(one), []).append(
+                _use_case(identity, one, bounded_context)
+            )
     for name, operations in sorted(_interactions(use_cases).items()):
         grouped.setdefault(_home(_representative(operations)), []).append(
-            _interaction(name, operations, context)
+            _interaction(name, operations, bounded_context)
         )
     ordered = sorted(grouped, key=lambda entity: (entity == UNTAGGED, entity))
     return {entity: grouped[entity] for entity in ordered}
 
 
-def _events(described: Mapping[str, Any], context: str) -> list[dict[str, Any]]:
+def _events(described: Mapping[str, Any], bounded_context: str) -> list[dict[str, Any]]:
     """The events of a context: who records each, who handles it, whether it leaves the process."""
     return [
         {
@@ -318,7 +332,7 @@ def _events(described: Mapping[str, Any], context: str) -> list[dict[str, Any]]:
             "wire": wire,
             "purpose": event.get("purpose"),
             "emitted_by": list(event.get("recorded_by") or ())
-            + [_local(one, context) for one in event.get("recorded_in") or ()],
+            + [_local(one, bounded_context) for one in event.get("recorded_in") or ()],
             "handled_by": [one["use_case"] for one in event.get("handled_by") or ()],
             "published": bool(event.get("deliverable")),
         }
@@ -326,7 +340,7 @@ def _events(described: Mapping[str, Any], context: str) -> list[dict[str, Any]]:
     ]
 
 
-def _integrations(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
+def _integrations(architecture: Mapping[str, Any], bounded_context: str) -> dict[str, Any]:
     """The contexts it calls, with the use cases that do, and those calling it, with the Commands
     it receives."""
     return {
@@ -335,70 +349,78 @@ def _integrations(architecture: Mapping[str, Any], context: str) -> dict[str, An
                 "to": one["to"],
                 "by": one["by"],
                 "receives": list(one.get("receives") or ()),
-                "use_cases": [_local(name, context) for name in one["use_cases"]],
+                "use_cases": [_local(name, bounded_context) for name in one["use_cases"]],
             }
             for one in architecture["integrations"]
-            if one["from"] == context
+            if one["from"] == bounded_context
         ],
         "incoming": [
             {
                 "from": one["from"],
                 "by": one["by"],
-                "receives": [_local(name, context) for name in one.get("receives") or ()],
+                "receives": [
+                    _local(name, bounded_context) for name in one.get("receives") or ()
+                ],
             }
             for one in architecture["integrations"]
-            if one["to"] == context
+            if one["to"] == bounded_context
         ],
     }
 
 
-def _rules_within(architecture: Mapping[str, Any], context: str) -> list[dict[str, Any]]:
+def _rules_within(
+    architecture: Mapping[str, Any], bounded_context: str
+) -> list[dict[str, Any]]:
     """The record rules that hold only inside some Commands, when the entity or one of those
-    Commands is of `context` — each with the context that owns its entity."""
-    use_cases = architecture["contexts"][context]["use_cases"]
+    Commands is of `bounded_context` — each with the context that owns its entity."""
+    use_cases = architecture["contexts"][bounded_context]["use_cases"]
     return [
         {
             "entity": name,
             "context": entity.get("context", home),
-            **_rule(rule, context),
+            **_rule(rule, bounded_context),
             "only_inside": [
-                _local(command, context)
+                _local(command, bounded_context)
                 for command in rule["within"]
-                if home == context or command in use_cases
+                if home == bounded_context or command in use_cases
             ],
         }
         for home, other in sorted(architecture["contexts"].items())
         for name, entity in sorted(other["entities"].items())
         for rule in entity.get("record_rules", ())
-        if any(home == context or one in use_cases for one in rule.get("within") or ())
+        if any(
+            home == bounded_context or one in use_cases for one in rule.get("within") or ()
+        )
     ]
 
 
-def _access(written: Mapping[str, Mapping[str, Any]], context: str) -> dict[str, Any]:
+def _access(written: Mapping[str, Mapping[str, Any]], bounded_context: str) -> dict[str, Any]:
     """Who may call the use cases a context wrote: the gates by kind, those open to anyone, those
     asking for a permission, those running as the system."""
     gates = Counter(one["access_kind"] for one in written.values() if "access_kind" in one)
     return {
         "permission_checks": dict(sorted(gates.items())),
         "open_to_anyone": sorted(
-            _local(identity, context)
+            _local(identity, bounded_context)
             for identity, one in written.items()
             if one.get("access_kind") == "open"
         ),
         "requires_permission": {
-            _local(identity, context): str(one["access"])
+            _local(identity, bounded_context): str(one["access"])
             for identity, one in sorted(written.items())
             if one.get("access_kind") == "requires"
         },
         "as_system": sorted(
-            _local(identity, context)
+            _local(identity, bounded_context)
             for identity, one in written.items()
             if one.get("as_system")
         ),
     }
 
 
-def _surface(written: Mapping[str, Mapping[str, Any]], context: str) -> dict[str, Any] | None:
+def _surface(
+    written: Mapping[str, Mapping[str, Any]], bounded_context: str
+) -> dict[str, Any] | None:
     """How many use cases a gateway serves, and the internal ones — an event handler is never
     called from outside, so it is none —; `None` when no gateway was given."""
     judged = {identity: one for identity, one in written.items() if "exposed" in one}
@@ -407,14 +429,16 @@ def _surface(written: Mapping[str, Mapping[str, Any]], context: str) -> dict[str
     return {
         "exposed": sum(1 for one in judged.values() if one["exposed"]),
         "internal": sorted(
-            _local(identity, context)
+            _local(identity, bounded_context)
             for identity, one in judged.items()
             if not one["exposed"] and one["kind"] != "event_handler"
         ),
     }
 
 
-def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
+def _bounded_context_view(
+    architecture: Mapping[str, Any], bounded_context: str
+) -> dict[str, Any]:
     """One bounded context by priority.
 
     1. Domain: its entities, its event tables, and the entities of others it serves.
@@ -427,17 +451,21 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
     7. Health: its dispersion and the problems that name it.
     Final: the view.
     """
-    described = architecture["contexts"][context]
+    described = architecture["contexts"][bounded_context]
     use_cases: Mapping[str, Mapping[str, Any]] = described["use_cases"]
     written = {identity: one for identity, one in use_cases.items() if not is_generated(one)}
-    domain = _domain(architecture, context)
-    events = _events(described, context)
-    integrations = _integrations(architecture, context)
-    complexity = architecture.get("complexity", {}).get("by_context", {}).get(context, {})
-    problems = [one for one in architecture.get("problems", ()) if _concerns(one, context)]
+    domain = _domain(architecture, bounded_context)
+    events = _events(described, bounded_context)
+    integrations = _integrations(architecture, bounded_context)
+    complexity = (
+        architecture.get("complexity", {}).get("by_context", {}).get(bounded_context, {})
+    )
+    problems = [
+        one for one in architecture.get("problems", ()) if _concerns(one, bounded_context)
+    ]
     return {
         "level": "context",
-        "context": context,
+        "context": bounded_context,
         "version": architecture.get("version"),
         "overview": {
             "entities": len(domain["entities"]),
@@ -450,14 +478,14 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
             "problems": len(problems),
         },
         "domain": domain,
-        "use_cases": _by_entity(use_cases, context),
+        "use_cases": _by_entity(use_cases, bounded_context),
         "events": events,
         "integrations": integrations,
         "access": {
-            **_access(written, context),
-            "row_access_only_inside": _rules_within(architecture, context),
+            **_access(written, bounded_context),
+            "row_access_only_inside": _rules_within(architecture, bounded_context),
         },
-        "surface": _surface(written, context),
+        "surface": _surface(written, bounded_context),
         "health": {
             "dispersion": complexity.get("dispersion"),
             "widest": complexity.get("widest"),
@@ -474,11 +502,11 @@ def _composition_view(architecture: Mapping[str, Any]) -> dict[str, Any]:
     summary = architecture.get("summary", {})
     complexity = architecture.get("complexity", {})
     rows = []
-    for context, described in architecture["contexts"].items():
+    for bounded_context, described in architecture["contexts"].items():
         written = [one for one in described["use_cases"].values() if not is_generated(one)]
         rows.append(
             {
-                "context": context,
+                "context": bounded_context,
                 "entities": sorted(
                     name
                     for name, entity in described["entities"].items()
@@ -490,21 +518,23 @@ def _composition_view(architecture: Mapping[str, Any]) -> dict[str, Any]:
                     {
                         one["to"]
                         for one in architecture["integrations"]
-                        if one["from"] == context
+                        if one["from"] == bounded_context
                     }
                 ),
                 "called_by": sorted(
                     {
                         one["from"]
                         for one in architecture["integrations"]
-                        if one["to"] == context
+                        if one["to"] == bounded_context
                     }
                 ),
                 "dispersion": complexity.get("by_context", {})
-                .get(context, {})
+                .get(bounded_context, {})
                 .get("dispersion"),
                 "problems": sum(
-                    1 for one in architecture.get("problems", ()) if _concerns(one, context)
+                    1
+                    for one in architecture.get("problems", ())
+                    if _concerns(one, bounded_context)
                 ),
             }
         )
@@ -549,29 +579,32 @@ def _composition_view(architecture: Mapping[str, Any]) -> dict[str, Any]:
             "outside_any_context": [
                 one
                 for one in architecture.get("problems", ())
-                if not any(_concerns(one, context) for context in architecture["contexts"])
+                if not any(
+                    _concerns(one, bounded_context)
+                    for bounded_context in architecture["contexts"]
+                )
             ],
         },
     }
 
 
 def architecture_view(
-    architecture: Mapping[str, Any], context: str | None = None
+    architecture: Mapping[str, Any], bounded_context: str | None = None
 ) -> dict[str, Any]:
-    """The map (`architecture_of`) read by priority: the whole composition, or `context` alone
+    """The map (`architecture_of`) read by priority: the whole composition, or `bounded_context` alone
     — domain, use cases, events, integrations, access, surface, health, in that order.
 
         architecture_view(architecture_of(registry.all()))              the composition
         architecture_view(architecture_of(registry.all()), "billing")   one context
     """
-    if context is None:
+    if bounded_context is None:
         return _composition_view(architecture)
-    if context not in architecture["contexts"]:
+    if bounded_context not in architecture["contexts"]:
         raise exceptions.ProgrammingError(
-            f"the map has no context {context!r}: it has "
+            f"the map has no bounded context {bounded_context!r}: it has "
             f"{', '.join(sorted(architecture['contexts']))}"
         )
-    return _context_view(architecture, context)
+    return _bounded_context_view(architecture, bounded_context)
 
 
 def _cell(value: Any) -> str:
@@ -904,7 +937,7 @@ def _integration_lines(integrations: Mapping[str, list[Mapping[str, Any]]]) -> l
     return ["", "## 4. Integrations", "", *(outgoing + incoming or ["- none"])]
 
 
-def _access_lines(access: Mapping[str, Any], context: str) -> list[str]:
+def _access_lines(access: Mapping[str, Any], bounded_context: str) -> list[str]:
     """Section 5: what is checked, what is open, and what runs past every rule."""
     checks = access["permission_checks"]
     inside = access["row_access_only_inside"]
@@ -924,7 +957,7 @@ def _access_lines(access: Mapping[str, Any], context: str) -> list[str]:
         "- Row access that holds only inside some use cases:" + ("" if inside else " —"),
         *(
             f"  - on {one['entity']}"
-            + ("" if one["context"] == context else f" ({one['context']})")
+            + ("" if one["context"] == bounded_context else f" ({one['context']})")
             + f": {_row_access(one)}"
             for one in inside
         ),
@@ -955,7 +988,7 @@ def _health_lines(health: Mapping[str, Any]) -> list[str]:
     ]
 
 
-def _markdown_context(view: Mapping[str, Any]) -> str:
+def _markdown_bounded_context(view: Mapping[str, Any]) -> str:
     """The page of one context, a section after another, and the terms at its end."""
     lines = [
         *_overview_lines(view),
@@ -971,10 +1004,10 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _node(context: str, ids: Mapping[str, str]) -> str:
+def _node(bounded_context: str, ids: Mapping[str, str]) -> str:
     """A context as a Mermaid node: its own identifier — `c0`, `c1`…, never two contexts one —,
     labelled with its name."""
-    return f'{ids[context]}["{context}"]'
+    return f'{ids[bounded_context]}["{bounded_context}"]'
 
 
 def _markdown_composition(view: Mapping[str, Any]) -> str:
@@ -1008,7 +1041,9 @@ def _markdown_composition(view: Mapping[str, Any]) -> str:
     named = [one["context"] for one in view["contexts"]] + [
         end for one in view["integrations"] for end in (one["from"], one["to"])
     ]
-    ids = {context: f"c{at}" for at, context in enumerate(dict.fromkeys(named))}
+    ids = {
+        bounded_context: f"c{at}" for at, bounded_context in enumerate(dict.fromkeys(named))
+    }
     lines += [
         f'  {_node(one["from"], ids)} -->|{HOW.get(one["by"], one["by"])}| '
         f'{_node(one["to"], ids)}'
@@ -1061,5 +1096,5 @@ def architecture_markdown(view: Mapping[str, Any]) -> str:
     drawn as a Mermaid graph — the same facts, in the same order, as the JSON an agent reads.
     """
     if view.get("level") == "context":
-        return _markdown_context(view)
+        return _markdown_bounded_context(view)
     return _markdown_composition(view)

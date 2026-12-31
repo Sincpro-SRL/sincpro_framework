@@ -26,7 +26,7 @@ Profiles (`Profile`): `Profile.RESOURCE`, the default (declared `@rest...`), or 
 - The `@rest...` decorator goes on the existing handler in `services/`; `entrypoints/http/app.py`
   only builds the gateway. Never register a Feature or a bus in `entrypoints/` to get a route.
 - A body that is not the Command (a file as base64) → a hand-written route that translates and
-  calls `Depends(bus_call(bus))`, included in `api.app()`, checked with `api.verify(app)`.
+  calls `Depends(bus_call(billing))`, included in `api.app()`, checked with `api.verify(app)`.
   `docs/entrypoints/rest.md` ("Where each piece lives", "A DTO that cannot travel as JSON").
 
 ## JSON-RPC 2.0 — `RpcGateway`
@@ -75,7 +75,7 @@ affinity: `.server(auth=access).http_app(stateless_http=True)` — `stateless_ht
   name. Write it as an instruction — what the tool does, when to use it, what it does not do.
 - Hints (`read_only`, `destructive`, `idempotent`, `open_world`) are derived from the Command's kind
   and the bindings; **hints are never authorization**.
-- `Entrypoint(bus)` is the catalog of one bus, named by DTO class.
+- `Entrypoint(billing)` is the catalog of one bus, named by DTO class.
 
 ## Binary DTOs: what each wire carries
 
@@ -89,7 +89,7 @@ Feature/ApplicationService [Command…]`. It stays callable in-process. To publi
 wire, write the route by hand and call the bus (REST: `bus_call`). A project's own `Wire` with
 `carries_bytes = True` publishes it as it is.
 
-Between Sincpro Python services, `remote_execution` (a context map, `bus.serve(...)`) is the gRPC
+Between Sincpro Python services, `remote_execution` (a context map, `billing.serve(...)`) is the gRPC
 that carries `bytes`, `Decimal`, `datetime`… as they are: one `stream_stream` call, the DTO in
 1 MiB chunks each way. See references/remote-execution.md.
 

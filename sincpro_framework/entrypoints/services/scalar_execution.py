@@ -35,9 +35,9 @@ class ScalarExecution:
         ScalarExecution.dump(None)                                  ->  {}
     """
 
-    def __init__(self, framework_instance: BoundedContext):
+    def __init__(self, bounded_context: BoundedContext):
         """The bus every `runner` calls and every `execute` opens its context on."""
-        self.framework_instance = framework_instance
+        self.bounded_context = bounded_context
 
     @staticmethod
     def dump(result: Any) -> Scalar:
@@ -95,7 +95,7 @@ class ScalarExecution:
         2. Execute through BoundedContext.
         3. Final: dump the response as a Scalar.
         """
-        framework_instance = self.framework_instance
+        bounded_context = self.bounded_context
         validate = (
             dto_type.model_validate
             if isinstance(dto_type, type) and issubclass(dto_type, BaseModel)
@@ -110,7 +110,7 @@ class ScalarExecution:
 
             A payload that does not validate raises the `ValidationError` before the bus runs.
             """
-            return ScalarExecution.dump(framework_instance(validate(payload)))
+            return ScalarExecution.dump(bounded_context(validate(payload)))
 
         return run
 
@@ -145,9 +145,9 @@ class ScalarExecution:
             if value is not None:
                 trace_kwargs[key] = value
 
-        with self.framework_instance.context(extra, kind=kind):
+        with self.bounded_context.context(extra, kind=kind):
             if trace_kwargs:
-                with self.framework_instance.with_trace(**trace_kwargs):
+                with self.bounded_context.with_trace(**trace_kwargs):
                     return run(payload)
             return run(payload)
 
@@ -169,5 +169,5 @@ class ScalarExecution:
            identity the bus's `AccessControl` authenticated — none, and nothing changes, when
            no credentials were handed or nothing guards the bus.
         """
-        with security.authenticated_as(self.framework_instance, credentials):
+        with security.authenticated_as(self.bounded_context, credentials):
             return self._within_context(run, payload, context, kind)

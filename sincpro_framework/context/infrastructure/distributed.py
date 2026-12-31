@@ -312,7 +312,8 @@ def joined(root: ContextNode, store: ContextStore, every: timedelta, service: st
 
     Context: a process has one process level and one global, so they live on the process's
     store — never on a bounded context's, which holds that context's own level and its
-    executions (`bus.store_context_in`). One set by hand (`root.share`) is left in place."""
+    executions (`billing.store_context_in`). One set by hand (`root.share`) is left in place.
+    """
     if not isinstance(root.values, SharedValues):
         root.values = SharedValues(
             store, f"process:{service}", every, seed=root.values.current

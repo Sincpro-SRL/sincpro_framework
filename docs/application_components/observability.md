@@ -75,7 +75,7 @@ is the tag (`2.4.0`). The same three values go on log lines, span resources, met
 GlitchTip events. A library that builds a bus inside a host (an SDK inside Odoo) keeps its own
 distribution name and version, so a host's `APP_RELEASE` never relabels it.
 
-**The execution context is on every signal.** The entrance, `bus.context(...)`, an interceptor, a
+**The execution context is on every signal.** The entrance, `billing.context(...)`, an interceptor, a
 hook and `self.context` all write to one context, and every signal reads it when it is recorded:
 a key set midway is on the span, the metric and the GlitchTip event that close the execution.
 `release`, `service.name`, `service.version` and `tenant` go on every metric series; the tenant is
@@ -280,12 +280,12 @@ assert identity.release == "registry.example.com/sales/sincpro-billing:2.4.0"
 | API | Effect |
 |---|---|
 | `BoundedContext(name, package="", hide_in_logs=(), metric_labels=())` | `package` names the distribution for the release; `hide_in_logs` keeps context keys off every signal; `metric_labels` puts context keys on every metric series |
-| `bus.ignore_sentry_exceptions(*types)` | These classes are not faults on this bus |
-| `bus.report_sentry_exceptions(*types)` | These classes are faults on this bus, even a `ClientError` or `DomainError` |
+| `billing.ignore_sentry_exceptions(*types)` | These classes are not faults on this bus |
+| `billing.report_sentry_exceptions(*types)` | These classes are faults on this bus, even a `ClientError` or `DomainError` |
 | `bus.observability.faulted(error)` | The judgement every signal reads |
 | `bus.observability.status` | `ObservabilityStatus(sentry=..., otel=...)`, each a `ComponentStatus` with `state` (`on`, `off`, `failed`) and `reason` |
-| `bus.with_trace(trace_id=None, span_id=None, carrier=None)` | Opens a trace around a block; the parent is the carrier's `traceparent`, else the ids, else a new root |
-| `bus.with_parent_trace()` | Adopts the active OpenTelemetry span for log correlation |
+| `billing.with_trace(trace_id=None, span_id=None, carrier=None)` | Opens a trace around a block; the parent is the carrier's `traceparent`, else the ids, else a new root |
+| `billing.with_parent_trace()` | Adopts the active OpenTelemetry span for log correlation |
 | `traces.attributes(...)`, `traces.annotate({...})` | What a use case adds to its own span ([metrics and attributes](metrics.md#describe-each-run-on-its-trace)) |
 
 ### The process door

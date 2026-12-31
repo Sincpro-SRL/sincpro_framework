@@ -30,9 +30,9 @@ from sqlalchemy import (
 from sqlalchemy.types import UserDefinedType
 
 from sincpro_framework.data_layer.migrations import (
+    BoundedContextMigrations,
     Chain,
     ChainState,
-    ContextMigrations,
     Migrations,
 )
 from sincpro_framework.data_layer.migrations.domain import exceptions
@@ -74,9 +74,9 @@ def database(tmp_path: Path) -> Database:
 
 
 def _migrations(tmp_path: Path, database: Database, common_tables: MetaData) -> Migrations:
-    common = ContextMigrations("common", tmp_path / "common")
+    common = BoundedContextMigrations("common", tmp_path / "common")
     common.store("main", AlembicEngine(common_tables, database))
-    billing = ContextMigrations("billing", tmp_path / "billing")
+    billing = BoundedContextMigrations("billing", tmp_path / "billing")
     billing.store("main", AlembicEngine(_billing_tables(common_tables), database))
     return Migrations([common, billing])
 
@@ -272,7 +272,7 @@ def _custom_tables() -> MetaData:
 
 
 def _context(tmp_path: Path, engine: AlembicEngine) -> Migrations:
-    execution = ContextMigrations("execution", tmp_path / "execution")
+    execution = BoundedContextMigrations("execution", tmp_path / "execution")
     execution.store("main", engine)
     return Migrations([execution])
 

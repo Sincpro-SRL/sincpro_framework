@@ -17,7 +17,7 @@ def credentials(context):
   when it must read (a NIT record), read through a dependency, not the context.
 
 Replaces the boilerplate of rebuilding credentials at every call site: callers open
-`bus.context({"nit_id": nit.id})`.
+`billing.context({"nit_id": nit.id})`.
 
 ## `context_schema` — types at the door
 
@@ -31,7 +31,7 @@ siat.context_schema(SIATContext)
 with siat.context({"TOKEN": "abc", "SIAT_ENV": 2}):   # SIAT_ENV arrives SIATEnvironment.TEST
 ```
 
-Validates and types the keys the schema names when a scope opens (`bus.context(...)`, including
+Validates and types the keys the schema names when a scope opens (`billing.context(...)`, including
 `global_scope`); any other key passes as given. A `TypedDict` or a DTO. A wrong value raises pydantic's
 `ValidationError` at the `with`.
 

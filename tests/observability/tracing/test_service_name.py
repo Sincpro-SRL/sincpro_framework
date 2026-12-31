@@ -193,7 +193,10 @@ def test_two_buses_of_one_artifact_share_the_service_and_keep_their_context(monk
     ]
 
     assert {identity.service_name for identity in identities} == {"sincpro-odoo-mcp"}
-    assert [identity.bus for identity in identities] == ["common-mcp", "sales-mcp"]
+    assert [identity.bounded_context for identity in identities] == [
+        "common-mcp",
+        "sales-mcp",
+    ]
 
 
 def test_neither_the_release_nor_the_service_name_carries_the_bus(monkeypatch):
@@ -205,7 +208,7 @@ def test_neither_the_release_nor_the_service_name_carries_the_bus(monkeypatch):
 
     assert identity.release == "sincpro-odoo-mcp:0.8.0"
     assert identity.service_name == "sincpro-odoo-mcp"
-    assert identity.bus == "sales-mcp"
+    assert identity.bounded_context == "sales-mcp"
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +265,7 @@ def test_the_scan_runs_at_most_once_per_process(monkeypatch):
 
 def test_identity_is_frozen():
     """Two backends read it; neither may rewrite what the other reports."""
-    identity = ObservabilityIdentity(artifact="a", version="1", bus="b")
+    identity = ObservabilityIdentity(artifact="a", version="1", bounded_context="b")
 
     with pytest.raises(ValidationError):
         setattr(identity, "artifact", "other")

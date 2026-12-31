@@ -48,7 +48,7 @@ A table that predates the convention maps its own column names onto the `Entity`
 - `engine_options` go straight to `create_engine` (`pool_size=10, pool_pre_ping=True`); the
   framework picks no driver and no pool.
 - `actor` answers who is writing, for `AuditedMixin`:
-  `Database(url, actor=lambda: bus.current_context().get("user_id"))`. Read on every flush.
+  `Database(url, actor=lambda: billing.current_context().get("user_id"))`. Read on every flush.
 - `enforce_foreign_keys=True` makes SQLite refuse orphans as Postgres does (tests).
 - Every statement is logged at DEBUG (as `sincpro_framework.sql`, or to `logger`), gets a span when
   tracing is on, and every failure goes to the error tracker when a Sentry/GlitchTip DSN is set.

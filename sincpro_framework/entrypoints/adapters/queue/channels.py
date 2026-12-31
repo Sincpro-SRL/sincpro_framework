@@ -32,8 +32,8 @@ def event_names(subscriber: Subscriber) -> list[str]:
     A name two buses registered is listed once; a Command registered is not an event.
     """
     names: dict[str, None] = {}
-    for bus in subscriber.buses:
-        for name, registered in bus.dto_registry.items():
+    for bounded_context in subscriber.bounded_contexts:
+        for name, registered in bounded_context.dto_registry.items():
             if isinstance(registered, type) and issubclass(registered, DomainEvent):
                 names[name] = None
     return list(names)

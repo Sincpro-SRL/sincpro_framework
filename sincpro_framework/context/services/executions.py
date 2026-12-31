@@ -86,17 +86,17 @@ def _identified(dto: Any, new_id: Callable[[], str]) -> tuple[str, Chain]:
 
 def opened_execution(
     dto: Any,
-    bus: str,
+    bounded_context: str,
     level: ContextLevel,
     new_id: Callable[[], str] = new_entity_id,
     owner: Any = None,
 ) -> ScopedValue[ContextNode]:
-    """The node of one execution of `dto` on `bus`, in play until the block ends.
+    """The node of one execution of `dto` on `bounded_context`, in play until the block ends.
 
         with opened_execution(CreateInvoice(...), "billing", ContextLevel.FEATURE) as node:
             node.execution   ->  Execution(execution_id="01J9", causation_id="01J8",
                                            correlation_id="01J7", use_case="CreateInvoice",
-                                           bus="billing", level=ContextLevel.FEATURE)
+                                           bounded_context="billing", level=ContextLevel.FEATURE)
                                  # called by execution 01J8 of flow 01J7
             node.label       ->  "CreateInvoice"
 
@@ -104,7 +104,12 @@ def opened_execution(
     the context, under its own `execution_id`."""
     own, chain = _identified(dto, new_id)
     execution = Execution(
-        own, chain.causation_id, chain.correlation_id, type(dto).__name__, bus, level
+        own,
+        chain.causation_id,
+        chain.correlation_id,
+        type(dto).__name__,
+        bounded_context,
+        level,
     )
     node = ContextNode(level, current(), label=execution.use_case, owner=owner)
     node.execution = execution

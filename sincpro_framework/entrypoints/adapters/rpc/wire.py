@@ -4,7 +4,7 @@ the build refuses, what is served — and `dispatch`, the one call path every mo
     billing.issue_invoice          # {namespace}.{operation}
     billing.v2.issue_invoice       # a breaking version in the namespace
 
-Context: the namespace is the context's group (`group(bus, namespace=...)`, the alias by
+Context: the namespace is the context's group (`group(billing, namespace=...)`, the alias by
 default); the operation is the DTO's name without `Command`/`Query`, in snake_case. No layer
 is in any name: promoting a Feature to an ApplicationService changes no public method. A
 project's own route calls `dispatch(gateway.surface(), payload, ...)` and gets exactly what the
@@ -113,9 +113,11 @@ class RpcSurface:
         """What `rpc.discover` answers — the document."""
         return self.document
 
-    def buses(self) -> list[BoundedContext]:
+    def bounded_contexts(self) -> list[BoundedContext]:
         """The buses the methods run on, each once, in the order first published."""
-        return list(dict.fromkeys(one.operation.bus for one in self.methods.values()))
+        return list(
+            dict.fromkeys(one.operation.bounded_context for one in self.methods.values())
+        )
 
 
 class JsonRpcWire(Wire[RpcBinding]):
@@ -298,7 +300,7 @@ def http_status(
     if error.get("code") == UNAUTHENTICATED:
         served = surface if isinstance(surface, RpcSurface) else RpcSurface(surface)
         challenges = security.challenges(
-            served.buses(), Unauthenticated.from_error_body(data)
+            served.bounded_contexts(), Unauthenticated.from_error_body(data)
         )
         return 401, {"www-authenticate": ", ".join(challenges)} if challenges else {}
     return 200, {}

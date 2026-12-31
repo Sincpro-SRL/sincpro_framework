@@ -350,7 +350,7 @@ cashier = Identity.user("ana", permissions=[FinancePermission.RECEIVE])
 assert finance_auth.may_run(finance, CommandRegisterPayment, cashier)        # one among them
 outbound = CommandRegisterPayment(direction=Direction.OUTBOUND)
 assert not finance_auth.may_run(finance, CommandRegisterPayment, cashier, dto=outbound)
-assert finance_auth.requirements_of(CommandRegisterPayment, bus=finance) is not None
+assert finance_auth.requirements_of(CommandRegisterPayment, bounded_context=finance) is not None
 ```
 
 ### Open, skipping, disabled, the system
@@ -583,7 +583,7 @@ assert auth.verify() == []
 |---|---|
 | `with security.as_identity(identity)` | A test, and code that already knows who it is |
 | `with security.as_system("why")` | A cron, a migration. Everything is allowed, and the reason stays in the log |
-| `with security.authenticated_as(bus, credentials)` | What each gateway does with what arrived |
+| `with security.authenticated_as(billing, credentials)` | What each gateway does with what arrived |
 
 ### `AccessControl`
 
@@ -593,9 +593,9 @@ assert auth.verify() == []
 | `enabled=False` | Nothing is checked |
 | `publisher` | Is told what was refused, and each change of who may do what |
 | `policies=True` | An administrator may ask for more of a use case, with `.policies.require(…)`. Never for less |
-| `.on(bus)`, `.on(hooks)` | What it guards |
+| `.on(billing)`, `.on(hooks)` | What it guards |
 | `.record_rule(…)`, `.field_rule(…)` | Which rows and which fields each one sees and changes: [row and field access](../../core/persistence/access.md) |
-| `.may_run(bus, command, identity)`, `.refusal_of(…)` | Whether somebody may, and why not, with nothing run |
+| `.may_run(billing, command, identity)`, `.refusal_of(…)` | Whether somebody may, and why not, with nothing run |
 | `.describe()`, `.verify()` | Everything that is declared, and what would not work as it is |
 
 ### `AuthProvider`: a provider of the project

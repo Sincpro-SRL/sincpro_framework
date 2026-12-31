@@ -1,5 +1,5 @@
 """The one call path of the REST wire: what a generated route runs, and what a route
-of the project's runs through `Depends(bus_call(bus))` — so neither skips a component.
+of the project's runs through `Depends(bus_call(billing))` — so neither skips a component.
 
     @router.post("/invoices", status_code=201)
     async def issue(cmd: CommandIssueInvoice, call: BusCall = Depends(bus_call(billing))) -> Issued:
@@ -8,7 +8,7 @@ of the project's runs through `Depends(bus_call(bus))` — so neither skips a co
 Context — the contextvar trap. Identity is a `ContextVar`, and FastAPI runs each synchronous
 dependency in a worker thread with a *copy* of the context: an identity set there is gone in the
 next thread. So the credentials are only read here, in an async dependency with no I/O, and
-authentication and `bus(dto)` run together on one of the bus's async threads (`on_async_thread`).
+authentication and `billing(dto)` run together on one of the bus's async threads (`on_async_thread`).
 The bus is called, never `execute`: the access guard, idempotency, caching, the Feature's span and
 Sentry apply by construction. A FastAPI dependency is never authorization — `AccessControl` inside
 the bus stays the only guard.
@@ -131,11 +131,11 @@ async def request_context(request: Request) -> RequestContext:
     )
 
 
-def requires_idempotency_key(bus: BoundedContext, command: type) -> bool:
+def requires_idempotency_key(bounded_context: BoundedContext, command: type) -> bool:
     """A use case that runs once, whose Command says nothing of what identifies it: only the
     header tells a retry from a new request with the same fields. A read never asks for one —
     running it twice changes nothing (`only_reads`)."""
-    handler = bus.handler_of(command)
+    handler = bounded_context.handler_of(command)
     return (
         handler is not None
         and Idempotency.declared_by(handler)
@@ -145,12 +145,12 @@ def requires_idempotency_key(bus: BoundedContext, command: type) -> bool:
 
 
 def run_on_bus(
-    bus: BoundedContext,
+    bounded_context: BoundedContext,
     dto: Any,
     credentials: Credentials | None,
     context: RequestContext,
 ) -> Any:
-    """Run `dto` on `bus` as the request's caller — in the worker thread `call` hands it to.
+    """Run `dto` on `bounded_context` as the request's caller — in the worker thread `call` hands it to.
 
         run_on_bus(billing, CommandIssueInvoice(total=10), creds, context)
         ->  ResponseIssueInvoice(...)
@@ -159,10 +159,10 @@ def run_on_bus(
     2. The request's context keys (`Idempotency-Key`, correlation id) into the bus context.
     3. The trace: the host's span when its instrumentation opened one, else the caller's
        `traceparent`; no second root.
-    4. Final: `bus(dto)`; its failure carries the trace it belongs to (`Problem.trace_id`).
+    4. Final: `billing(dto)`; its failure carries the trace it belongs to (`Problem.trace_id`).
     """
     with ExitStack() as stack:
-        stack.enter_context(security.authenticated_as(bus, credentials))
+        stack.enter_context(security.authenticated_as(bounded_context, credentials))
         extra = context.bus_context()
         if context.accepts:
             # For this use case only: one it calls inside the process answers objects.
@@ -171,24 +171,24 @@ def run_on_bus(
                 "types": list(context.accepts),
             }
         if extra:
-            stack.enter_context(bus.context(extra, kind=EntrypointKind.REST))
+            stack.enter_context(bounded_context.context(extra, kind=EntrypointKind.REST))
         if process.trace_ids():
-            stack.enter_context(bus.with_parent_trace())
+            stack.enter_context(bounded_context.with_parent_trace())
         elif context.traceparent:
             carrier: Mapping[str, str] = {
                 "traceparent": context.traceparent,
                 **({"tracestate": context.tracestate} if context.tracestate else {}),
             }
-            stack.enter_context(bus.with_trace(carrier=carrier))
-        return bus(dto)
+            stack.enter_context(bounded_context.with_trace(carrier=carrier))
+        return bounded_context(dto)
 
 
-def bus_call(bus: BoundedContext) -> Callable[..., Awaitable[BusCall]]:
-    """A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bus` the way
+def bus_call(bounded_context: BoundedContext) -> Callable[..., Awaitable[BusCall]]:
+    """A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bounded_context` the way
     every generated route does — on the bus's async threads: its own (`async_threads=`), or the
     process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`).
 
-    Context: a hand-written route that called `bus(dto)` itself would run in the event loop,
+    Context: a hand-written route that called `billing(dto)` itself would run in the event loop,
     and lose the identity to a thread copy; through `call` it is the generated route's path,
     component for component.
 
@@ -221,13 +221,17 @@ def bus_call(bus: BoundedContext) -> Callable[..., Awaitable[BusCall]]:
                not identify itself, is refused before the bus (400).
             3. Final: `run_on_bus` on the bus's async threads.
             """
-            setattr(request.state, BUSES_STATE, [bus])
-            if context.idempotency_key is None and requires_idempotency_key(bus, type(dto)):
+            setattr(request.state, BUSES_STATE, [bounded_context])
+            if context.idempotency_key is None and requires_idempotency_key(
+                bounded_context, type(dto)
+            ):
                 raise exceptions.IdempotencyKeyMissing(
                     f"{type(dto).__name__} runs once per request: send an Idempotency-Key "
                     "header"
                 )
-            return await on_async_thread(bus, run_on_bus, bus, dto, credentials, context)
+            return await on_async_thread(
+                bounded_context, run_on_bus, bounded_context, dto, credentials, context
+            )
 
         return call
 

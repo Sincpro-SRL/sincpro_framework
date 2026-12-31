@@ -352,7 +352,7 @@ def test_wrap_is_refused_because_this_wire_never_calls_the_wrapped_run() -> None
 def test_verify_finds_a_hand_written_route_colliding_with_a_generated_one(
     api: RestGateway,
 ) -> None:
-    bus = api.buses()[0]
+    bus = api.bounded_contexts()[0]
     app = FastAPI(separate_input_output_schemas=False)
     install_problem_handlers(app)
     app.include_router(api.router(bus))
@@ -494,7 +494,7 @@ def test_the_body_omits_what_the_path_carries_and_both_are_documented() -> None:
 
 def test_a_hand_written_route_documents_itself_like_a_generated_one() -> None:
     api = _guarded_api()
-    bus = api.buses()[0]
+    bus = api.bounded_contexts()[0]
     extra = operation_extra(bus, CommandIssueInvoice)
     assert extra["x-sincpro-requires"] == ["billing.invoice.issue"]
     assert {401, 403, 422, 500} <= set(problem_responses(bus, CommandIssueInvoice))

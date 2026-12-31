@@ -226,9 +226,9 @@ def _runtime_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) 
             )
         lines += ["});", ""]
     lines.append("const createDependencies = (calls) => ({")
-    for context, found in declared["dependencies_by_context"].items():
+    for bounded_context, found in declared["dependencies_by_context"].items():
         lines += [
-            f"  {camel_case(context)}: {{",
+            f"  {camel_case(bounded_context)}: {{",
             *(f"    {camel_case(name)}: {built[member]}," for name, member in found.items()),
             "  },",
         ]
@@ -237,8 +237,8 @@ def _runtime_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) 
         for name, member in declared["additional_dependencies"].items()
     ]
     use_cases = {
-        context: [camel_case(snake(context)), found]
-        for context, found in declared["use_cases"].items()
+        bounded_context: [camel_case(snake(bounded_context)), found]
+        for bounded_context, found in declared["use_cases"].items()
     }
     lines += [
         "});",
@@ -321,9 +321,9 @@ def _types_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) ->
             )
         lines += ["}", ""]
     opened = []
-    for context, found in declared["dependencies_by_context"].items():
+    for bounded_context, found in declared["dependencies_by_context"].items():
         opened += [
-            f"  readonly {camel_case(context)}: {{",
+            f"  readonly {camel_case(bounded_context)}: {{",
             *(
                 f"    readonly {camel_case(name)}: {named[member]}Dependency;"
                 for name, member in found.items()
@@ -334,18 +334,22 @@ def _types_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) ->
         f"  readonly {camel_case(name)}: {named[member]}Dependency;"
         for name, member in declared["additional_dependencies"].items()
     ]
-    contexts = declared["use_cases"]
+    bounded_contexts = declared["use_cases"]
     lines += [
-        f"export type {class_name(context)}UseCase = {_union(found)};"
-        for context, found in contexts.items()
+        f"export type {class_name(bounded_context)}UseCase = {_union(found)};"
+        for bounded_context, found in bounded_contexts.items()
     ]
     every_one = (
-        " | ".join(f"{class_name(context)}UseCase" for context in contexts) or "string"
+        " | ".join(
+            f"{class_name(bounded_context)}UseCase" for bounded_context in bounded_contexts
+        )
+        or "string"
     )
     lines += [
         (
             f"export type {service}UseCase = {every_one};"
-            if f"{service}UseCase" not in {f"{class_name(one)}UseCase" for one in contexts}
+            if f"{service}UseCase"
+            not in {f"{class_name(one)}UseCase" for one in bounded_contexts}
             else ""
         ),
         f"export interface {service}Dependencies {{",
@@ -353,9 +357,9 @@ def _types_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) ->
         "}",
         f"export interface {service}Executions extends BoundedContextExecutions<{every_one}> {{",
         *(
-            f"  readonly {camel_case(snake(context))}: "
-            f"BoundedContextExecutions<{class_name(context)}UseCase>;"
-            for context in contexts
+            f"  readonly {camel_case(snake(bounded_context))}: "
+            f"BoundedContextExecutions<{class_name(bounded_context)}UseCase>;"
+            for bounded_context in bounded_contexts
         ),
         "}",
         "",

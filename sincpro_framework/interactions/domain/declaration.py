@@ -214,7 +214,7 @@ def _public(cls: type, base: type) -> dict[str, Callable[..., Any]]:
 
 
 def _methods(cls: type, base: type) -> dict[str, Callable[..., Any]]:
-    """The operations the class wrote: each method marked `@<bus>.interaction.operation`, and
+    """The operations the class wrote: each method marked `@<bounded context>.interaction.operation`, and
     a base operation it writes again (`start`, `read`, …), marked or not."""
     return {
         name: value
@@ -225,7 +225,7 @@ def _methods(cls: type, base: type) -> dict[str, Callable[..., Any]]:
 
 def _unmarked(cls: type, base: type) -> tuple[str, ...]:
     """Public methods that take an interaction's call yet are no operation — most likely a
-    missing `@<bus>.interaction.operation`."""
+    missing `@<bounded context>.interaction.operation`."""
     found: list[str] = []
     for name, value in _public(cls, base).items():
         if name in OPERATIONS or marked_by(value) is not None:

@@ -31,9 +31,9 @@ class IssueInvoice(Feature): ...
 
 | Decorator | Records on each **successful** run | Named |
 |---|---|---|
-| `@metrics.counts(by=)` | one more | `{context}.{use_case}.runs` |
-| `@metrics.sums(field_path(X).field, by=, unit=)` | the field's value, added (a counter; a negative is dropped) | `{context}.{use_case}.{field}` |
-| `@metrics.measures(field_path(X).field, by=, unit=, buckets=)` | the field's value, as a distribution | `{context}.{use_case}.{field}` |
+| `@metrics.counts(by=)` | one more | `{bounded_context}.{use_case}.runs` |
+| `@metrics.sums(field_path(X).field, by=, unit=)` | the field's value, added (a counter; a negative is dropped) | `{bounded_context}.{use_case}.{field}` |
+| `@metrics.measures(field_path(X).field, by=, unit=, buckets=)` | the field's value, as a distribution | `{bounded_context}.{use_case}.{field}` |
 
 `X` is the use case's Command, its Response, or its context type (`field_path(BillingContext)["channel"]`,
 read off the execution context) — a path into any other DTO or context is refused at import. A

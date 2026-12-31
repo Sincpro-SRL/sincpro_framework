@@ -342,7 +342,7 @@ class InteractionEntries:
             return owners[self.owner]
         raise ProgrammingError(
             f"{self.name} {interaction_id} is open for {len(owners)} owners: signal it inside "
-            "the context of the one it is for — with bus.context({...}): ..."
+            "the context of the one it is for — with bounded_context.context({...}): ..."
         )
 
     def save(

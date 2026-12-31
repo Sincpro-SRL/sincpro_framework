@@ -63,7 +63,7 @@ class ContextStore(ABC):
     Only the four context methods are required: a store that saves no entries, leases or
     key-value section still serves a context shared across replicas, and says what it lacks
     the moment a draft or a pipeline run asks for it — never at wiring time. Set for the
-    process with `store_context_in(store)`, for one bus with `bus.store_context_in(store)`.
+    process with `store_context_in(store)`, for one bus with `billing.store_context_in(store)`.
     """
 
     entry_ttl: timedelta | None = None
@@ -173,8 +173,8 @@ class StoreSection(StrEnum):
 
     | Section | Saved there |
     |---|---|
-    | `cache` | `bus.cache`, `Cache`, a Query's cached answers |
-    | `idempotency` | `bus.idempotency`: the records of the writes that ran once |
+    | `cache` | `billing.cache`, `Cache`, a Query's cached answers |
+    | `idempotency` | `billing.idempotency`: the records of the writes that ran once |
     | `drafts` | the drafts of a form (`Edit`, `use_context().drafts()`) |
     | `sessions` | `use_context().sessions()` |
     | `interactions` | each interaction's state, who is present, its owners |

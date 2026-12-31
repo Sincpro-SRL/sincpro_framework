@@ -133,7 +133,7 @@ from billing_two_processes import (
     billing,
 )
 from sincpro_framework.remote_execution.domain.payload import Payload
-from sincpro_framework.remote_execution import ContextTimeout
+from sincpro_framework.remote_execution import BoundedContextTimeout
 from sincpro_framework.remote_execution.domain import failure_codec
 
 wire: list[bytes] = []
@@ -173,7 +173,7 @@ except InvoiceRefused as error:
 try:
     billing(CommandSlow(seconds=3.5))  # past the 3 s the environment gives every call
     timed_out = False
-except ContextTimeout:
+except BoundedContextTimeout:
     timed_out = True
 
 large = bytes(range(256)) * (6 * 1024 * 1024 // 256)  # past gRPC's 4 MB

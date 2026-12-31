@@ -49,9 +49,9 @@ deep docs it names live in the framework repository, not in the package.
 | `KeyValueRuns` | `CronRuns` over any `KeyValueStore` (Redis/Valkey/Memcached) — shared by replicas | adapter | `from sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs import KeyValueRuns` |
 | `Run` / `RunOutcome` / `CronStatus` | One claimed tick / `SUCCEEDED`, `FAILED`, `SKIPPED` / `last_run`, `last_success`, `next_tick` | DTO | `from sincpro_framework.entrypoints.adapters.cron import Run, RunOutcome, CronStatus` |
 | `ManualClock` | A clock that moves when the test says (`advance(minutes=2)`) | adapter | `from sincpro_framework.test_environment.unit import ManualClock` |
-| `ContextMigrations` | What one context migrates: its name, its folder, one engine per store | registry | `from sincpro_framework.data_layer.migrations import ContextMigrations` |
+| `BoundedContextMigrations` | What one context migrates: its name, its folder, one engine per store | registry | `from sincpro_framework.data_layer.migrations import BoundedContextMigrations` |
 | `Chain` | One (context × store): steps run in order, position stored in the store itself | dataclass (frozen) | `from sincpro_framework.data_layer.migrations import Chain` |
-| `Step` | One migration: UUIDv7 `id`, `parent`, `requires` (`context/store/id`), `irreversible`, `checksum`; built by name | immutable DTO | `from sincpro_framework.data_layer.migrations import Step` |
+| `Step` | One migration: UUIDv7 `id`, `parent`, `requires` (`bounded_context/store/id`), `irreversible`, `checksum`; built by name | immutable DTO | `from sincpro_framework.data_layer.migrations import Step` |
 | `Migrations` | The composition root: every context merged into one timeline; `status`, `upgrade`, `downgrade`, `revision`, `hash`, `check`, `resolve`, `adopt`, `warnings`, `*_plan` | registry | `from sincpro_framework.data_layer.migrations import Migrations` |
 | Timeline | `migrations.status().timeline`: every step of every chain in run order, with whether it is applied | function | — |
 | `command_line` | The CLI the Makefile calls; exit 1 on refusal, failure or a `check` problem | function | `from sincpro_framework.data_layer.migrations import command_line` |
@@ -74,7 +74,7 @@ stay applied.
 **In the framework.** `sincpro_framework.entrypoints.adapters.cron` (`domain/` Cron, Tick, policies, `CronRuns` port;
 `adapters/` InMemoryRuns, KeyValueRuns, clocks; `registry` Crons; `entrypoint/` CronGateway,
 CronProcess) needs only the stdlib. `sincpro_framework.data_layer.migrations` (`domain/` Chain, Step, engine
-port, ContextMigrations, ChainStatus/MigrationStatus; `adapters/` InMemoryEngine, `Manifest`
+port, BoundedContextMigrations, ChainStatus/MigrationStatus; `adapters/` InMemoryEngine, `Manifest`
 meta_migration.json; `infrastructure/` StepIds; `services/` timeline, MigrationSystem, Moves,
 Authoring; `entrypoint/` the `Migrations` facade, command_line) needs no database. Optional extras: `AlembicEngine` in
 `sincpro_framework.data_layer.orm` (`[migrations]` = sqlalchemy + alembic); the Redis/Valkey or
@@ -96,7 +96,7 @@ myapp/
     entrypoints/
       crons.py                     # cron_payments = Crons[...]("cron-payments"); @cron_payments.cron classes
       migrations/
-        __init__.py                # payments_migrations = ContextMigrations("payments", Path(__file__).parent)
+        __init__.py                # payments_migrations = BoundedContextMigrations("payments", Path(__file__).parent)
         meta_migration.json        # written by revision/hash, never by hand
         main/                      # step bodies of the store "main"
   entrypoints/
@@ -198,13 +198,13 @@ dependency the registry lacks fails when the gateway is built, not at 02:00. Ful
 ```python
 from pathlib import Path
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations, command_line
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations, command_line
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
 )
 
 # domains/billing/entrypoints/migrations/__init__.py
-billing_migrations = ContextMigrations("billing", Path(__file__).parent)
+billing_migrations = BoundedContextMigrations("billing", Path(__file__).parent)
 billing_migrations.store("main", AlembicEngine(billing_tables, database))
 
 # entrypoints/migrations.py

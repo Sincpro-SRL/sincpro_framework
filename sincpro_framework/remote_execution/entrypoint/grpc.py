@@ -23,7 +23,7 @@ from sincpro_framework.observability import process
 from sincpro_framework.plugins.auth import Credentials
 from sincpro_framework.remote_execution.adapters.grpc import (
     ACCEPTED_HEADER,
-    CONTEXT_HEADER,
+    BOUNDED_CONTEXT_HEADER,
     ERROR_DETAILS,
     ERROR_KIND,
     ERROR_MODULE,
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from sincpro_framework.bounded_context import BoundedContext
 
 
-def open_host_handler(contexts: "Mapping[str, BoundedContext]") -> Any:
+def open_host_handler(bounded_contexts: "Mapping[str, BoundedContext]") -> Any:
     """`/sincpro.Contexts/Execute` for `contexts`, keyed by their names.
 
         server.add_generic_rpc_handlers((open_host_handler({"billing": billing}),))
@@ -62,7 +62,7 @@ def open_host_handler(contexts: "Mapping[str, BoundedContext]") -> Any:
         """One call from a calling service, answered as a stream of chunks.
 
         1. `sp-accepted` sent first, before the DTO is read — a call lost after it may have
-           run, and the caller says so (`ContextOutcomeUnknown`).
+           run, and the caller says so (`BoundedContextOutcomeUnknown`).
         2. The context from the metadata, the chunks joined into the message, the trace and
            the credentials taken from the metadata; executed (`execute_hosted`).
         3. `BoundedContextNotHosted`: aborted `NOT_FOUND`.
@@ -72,11 +72,14 @@ def open_host_handler(contexts: "Mapping[str, BoundedContext]") -> Any:
         """
         call.send_initial_metadata(((ACCEPTED_HEADER, "1"),))
         metadata = call.invocation_metadata()
-        name = next((value for key, value in metadata if key == CONTEXT_HEADER), None) or ""
+        name = (
+            next((value for key, value in metadata if key == BOUNDED_CONTEXT_HEADER), None)
+            or ""
+        )
         answer = b""
         try:
             answer = execute_hosted(
-                contexts,
+                bounded_contexts,
                 name,
                 b"".join(requests),
                 {key: value for key, value in metadata if key in TRACE_HEADERS},
@@ -108,22 +111,22 @@ class OpenHostDoor:
     map says."""
 
     def __init__(
-        self, contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]"
+        self, bounded_contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]"
     ) -> None:
         """The contexts by name — as given, or each under its own name — each told to run in
         this process (`run_here`), whatever the context map says — a service whose map names
         itself never calls itself."""
-        self.contexts: "dict[str, BoundedContext]" = (
-            dict(contexts)
-            if isinstance(contexts, Mapping)
-            else {one.name: one for one in contexts}
+        self.bounded_contexts: "dict[str, BoundedContext]" = (
+            dict(bounded_contexts)
+            if isinstance(bounded_contexts, Mapping)
+            else {one.name: one for one in bounded_contexts}
         )
-        for bus in self.contexts.values():
-            bus.run_here()
+        for bounded_context in self.bounded_contexts.values():
+            bounded_context.run_here()
 
     def is_ready(self) -> bool:
         """Whether every context it hosts is ready — what the health service answers."""
-        return all(one.is_ready for one in self.contexts.values())
+        return all(one.is_ready for one in self.bounded_contexts.values())
 
     def handlers(self, health: bool = True) -> tuple[Any, ...]:
         """`sincpro.Contexts/Execute` and, with `health`, `grpc.health.v1.Health` for it.
@@ -133,7 +136,7 @@ class OpenHostDoor:
 
         Without `grpcio-health-checking` there is no health handler to add.
         """
-        found: list[Any] = [open_host_handler(self.contexts)]
+        found: list[Any] = [open_host_handler(self.bounded_contexts)]
         probe = health_handler([SERVICE], self.is_ready) if health else None
         if probe is not None:
             found.append(probe)
@@ -151,15 +154,15 @@ class OpenHostDoor:
 
         Context: its port is its own. gRPC shares one by default (`SO_REUSEPORT`), and two hosts
         on one port would each be handed some of the connections meant for the other."""
-        for bus in self.contexts.values():
-            bus.build_root_bus()
+        for bounded_context in self.bounded_contexts.values():
+            bounded_context.build_root_bus()
         return self.mount(
             server(max_workers, options=[("grpc.so_reuseport", 0)]), health=True
         )
 
 
 def open_host(
-    contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]",
+    bounded_contexts: "Sequence[BoundedContext] | Mapping[str, BoundedContext]",
 ) -> OpenHostDoor:
     """The internal door for `contexts` — see `OpenHostDoor`."""
-    return OpenHostDoor(contexts)
+    return OpenHostDoor(bounded_contexts)

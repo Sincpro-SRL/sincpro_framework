@@ -59,7 +59,7 @@ class Metrics:
     # declared — decorate, and it measures
 
     def counts[T: type](self, by: Labels = None, description: str = "") -> Callable[[T], T]:
-        """One more for each successful run, per label — `{context}.{use_case}.runs`."""
+        """One more for each successful run, per label — `{bounded context}.{use_case}.runs`."""
         return declaring(
             MetricDeclaration(
                 measure=MetricDecorator.COUNTS,
@@ -72,7 +72,7 @@ class Metrics:
         self, value: Any, by: Labels = None, unit: str = "", description: str = ""
     ) -> Callable[[T], T]:
         """A field of the Command or the Response, added up on each successful run —
-        `{context}.{use_case}.{field}`; a money by its currency, one series each."""
+        `{bounded context}.{use_case}.{field}`; a money by its currency, one series each."""
         read = FieldPath.required(value, "what is summed").numeric()
         return declaring(
             MetricDeclaration(
@@ -93,7 +93,7 @@ class Metrics:
         description: str = "",
     ) -> Callable[[T], T]:
         """A field of the Command or the Response as a distribution —
-        `{context}.{use_case}.{field}`; a money by its currency, one series each."""
+        `{bounded context}.{use_case}.{field}`; a money by its currency, one series each."""
         read = FieldPath.required(value, "what is measured").numeric()
         return declaring(
             MetricDeclaration(
@@ -159,7 +159,7 @@ class Metrics:
 
     def measured(
         self,
-        context: str,
+        bounded_context: str,
         dto: Any,
         handler: Any,
         layer: str,
@@ -171,7 +171,7 @@ class Metrics:
             with metrics.measured("billing", command, IssueInvoice(), "feature", who) as run:
                 run.answered(response)
         """
-        return measured(context, dto, handler, layer, who)
+        return measured(bounded_context, dto, handler, layer, who)
 
     def outcome_of(
         self, error: BaseException | None, fault: bool | None = None

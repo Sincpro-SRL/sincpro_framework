@@ -435,7 +435,7 @@ for contract in (TestSyncQueue(), TestKafkaQueue()):
 |---|---|
 | `QueueGateway(broker, buses, options=None, exposure=Exposure.DECLARED, port=None)` | `sincpro_framework.entrypoints`; a broker is a FastStream broker or any `Broker` (`SqsBroker`) |
 | `gateway.build()` | Validates the surface and registers one subscription per channel and consumer group; returns the `Subscription`s |
-| `gateway.group(bus, prefix=..., namespace=...)` | A channel prefix and a consumer group for that context |
+| `gateway.group(billing, prefix=..., namespace=...)` | A channel prefix and a consumer group for that context |
 | `gateway.bind(Command, QueueBinding(...))`, `gateway.override(Command, max_attempts=...)` | Shape a binding at the composition root |
 | `gateway.manifest()`, `gateway.asyncapi()` | The surface for a CI snapshot; the AsyncAPI 3.0 document FastStream generates |
 | `await gateway.consume(message, as_=Command, decode=None, channel=None)` | Full control: a hand-written subscriber (`ack_policy=AckPolicy.MANUAL`) runs the same path and gets the `Verdict` |

@@ -503,7 +503,7 @@ def exported(
     for, every page then comes from one snapshot (`_snapshot`), and each chunk is produced in
     the context the use case ran in.
 
-        @bus.feature(QueryExportEntries)
+        @billing.feature(QueryExportEntries)
         class ExportEntries(Feature):
             def execute(self, dto: QueryExportEntries) -> Streamed:
                 return exported(self.repository, Entry, dto.criteria, dto.format)

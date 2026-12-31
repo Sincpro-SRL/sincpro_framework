@@ -85,7 +85,7 @@ event point at the same failure.
 `context.tenant_id`, `dto.amount`, `kind`, `fault`. A pager hears only
 `when=Condition(field="fault", value=True)`.
 
-**A bus, or the whole process.** `bus.on_completion(listener)` hears one bounded context.
+**A bus, or the whole process.** `payments.on_completion(listener)` hears one bounded context.
 `completion_listeners.subscribe(listener)` hears every bus of the process; `start_listeners` and
 `failure_listeners` do the same for the other two. A listener of the process is registered where
 no bus shows it, which is why the [service map](../entrypoints/remote-contexts.md#configure-the-move)
@@ -388,13 +388,13 @@ for listeners in (start_listeners, completion_listeners, failure_listeners):
 
 | API | Hears |
 |---|---|
-| `bus.on_start(listener, use_cases=None, when=None)` | `ExecutionStarted` of this bus |
-| `bus.on_completion(listener, use_cases=None, when=None)` | `ExecutionCompleted` of this bus |
-| `bus.on_failure(listener, use_cases=None, when=None)` | `ExecutionFailed` of this bus |
-| `bus.publish_starts(to, ...)`, `bus.publish_completions(to, ...)`, `bus.publish_failures(to, ...)` | Hands the same events to a `Publisher`; a failed delivery is logged |
+| `payments.on_start(listener, use_cases=None, when=None)` | `ExecutionStarted` of this bus |
+| `payments.on_completion(listener, use_cases=None, when=None)` | `ExecutionCompleted` of this bus |
+| `payments.on_failure(listener, use_cases=None, when=None)` | `ExecutionFailed` of this bus |
+| `payments.publish_starts(to, ...)`, `payments.publish_completions(to, ...)`, `payments.publish_failures(to, ...)` | Hands the same events to a `Publisher`; a failed delivery is logged |
 | `start_listeners`, `completion_listeners`, `failure_listeners` | Every bus of the process: `.subscribe(listener, use_cases, when)`, `.unsubscribe(listener)`, `.clear()`, `.listening()` |
 
-All three decorate as well: `@bus.on_failure` above a function registers it. `use_cases` takes
+All three decorate as well: `@payments.on_failure` above a function registers it. `use_cases` takes
 Command classes or names (`"payments.CommandPayOrder"`); `when` takes a `Condition`, `All`,
 `Any`, `Not`, their JSON, or a list that must all hold.
 
@@ -403,7 +403,7 @@ Command classes or names (`"payments.CommandPayOrder"`); `when` takes a `Conditi
 | Field | Meaning |
 |---|---|
 | `use_case` | The DTO's identity: `payments.CommandPayOrder` |
-| `bus` | The bounded context it ran in |
+| `bus` | The name of the bounded context it ran in |
 | `level` | `feature` or `application_service` |
 | `dto` | The DTO as JSON values, as it was handed |
 | `execution_id` | The execution it is about; the same in its start and its end |

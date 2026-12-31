@@ -27,7 +27,7 @@ class Order:
 
 
 wrapped: list[tuple[str, str]] = []
-"""The bus and the Command of each execution the interceptor saw."""
+"""The bounded context and the Command of each execution the interceptor saw."""
 
 
 class Counted[T](Feature, BringsInterceptors):
@@ -35,10 +35,10 @@ class Counted[T](Feature, BringsInterceptors):
 
     @classmethod
     def interceptors_of(
-        cls, command: type, answered: Collection[type], bus: str
+        cls, command: type, answered: Collection[type], bounded_context: str
     ) -> list[InterceptorRegistration]:
         def seen(dto: Any, call_next: CallNext[Any]) -> Any:
-            wrapped.append((bus, type(dto).__name__))
+            wrapped.append((bounded_context, type(dto).__name__))
             return call_next(dto)
 
         return [InterceptorRegistration(seen, (command,))]

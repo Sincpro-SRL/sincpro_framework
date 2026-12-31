@@ -16,11 +16,11 @@
     context.store_in_use(section=StoreSection.DRAFTS)        the store drafts are saved on
 
 **Two ways to write, on purpose.** As a mapping — `context[key] = value`, `update`, `del` — a write
-lands on the scope of the call: the `bus.context(...)` block, or the call itself; every execution of
+lands on the scope of the call: the `billing.context(...)` block, or the call itself; every execution of
 that call sees it, the way `self.context` always behaved. `set` writes the node in play only — a
 Feature's own value, reaching what it runs and never its siblings or its caller.
 
-`self.context` in a handler and `bus.current_context()` are this same object.
+`self.context` in a handler and `billing.current_context()` are this same object.
 """
 
 from collections.abc import Generator, Mapping, Sequence
@@ -60,7 +60,7 @@ class Context(dict[Any, Any]):
 
     def __init__(self, node: ContextNode, owner: Any = None, writable: bool = True) -> None:
         """`owner` is the bus a mapping write belongs to — `self.context` is its bus's.
-        `writable=False` refuses every write: what `bus.current_context()` answers."""
+        `writable=False` refuses every write: what `billing.current_context()` answers."""
         super().__init__(node.flattened())
         self._node = node
         self._owner = owner
@@ -82,7 +82,7 @@ class Context(dict[Any, Any]):
         Context: `context[key] = value` has always meant "for the whole call", so it lands on
         the call's scope, not on the Feature's own node — `set` is the way to write that one.
 
-        1. A read-only context (`bus.current_context()`) refuses: `TypeError`.
+        1. A read-only context (`billing.current_context()`) refuses: `TypeError`.
         2. The nearest entrypoint or scope — of this context's bus, when it has one.
         3. Else the bus's own node, when it is this context's bus.
         Final: else the process — warned, since a write outside every scope reaches every
@@ -90,7 +90,7 @@ class Context(dict[Any, Any]):
         """
         if not self._writable:
             raise TypeError(
-                "this context is read-only: open a scope with bus.context({...}), or write it "
+                "this context is read-only: open a scope with bounded_context.context({...}), or write it "
                 "where it runs — self.context, use_context()"
             )
         found = self._node.scope(self._owner)
@@ -101,7 +101,7 @@ class Context(dict[Any, Any]):
             return bus
         logger.warning(
             "the context was written outside every scope: the process context changed — "
-            "open one with bus.context(...) or use_context().scoped(...)"
+            "open one with bounded_context.context(...) or use_context().scoped(...)"
         )
         return ROOT
 
@@ -128,7 +128,7 @@ class Context(dict[Any, Any]):
                     break
                 ...
 
-        Always `False` for a call run where no event loop awaits it (`bus(dto)` from sync code).
+        Always `False` for a call run where no event loop awaits it (`billing(dto)` from sync code).
         """
         flag = call_cancelled.get()
         return flag is not None and flag.is_set()
@@ -264,7 +264,7 @@ class Context(dict[Any, Any]):
         self, given: ContextStore | None = None, section: StoreSection | None = None
     ) -> ContextStore | None:
         """The `ContextStore` this context saves `section` in: the one given, else the nearest
-        level that set one — a scope, a bus (`bus.store_context_in`), the process
+        level that set one — a scope, a bus (`billing.store_context_in`), the process
         (`store_context_in`) —, its store for the section when it named one, else its store;
         `None` when no level set any.
 

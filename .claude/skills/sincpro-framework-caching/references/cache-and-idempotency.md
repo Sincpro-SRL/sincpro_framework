@@ -3,7 +3,7 @@
 Deeper, in the framework repo: `docs/application_components/reliability/cache.md` and
 `docs/application_components/reliability/idempotency.md`.
 
-## `bus.cache`, `bus.idempotency`
+## `billing.cache`, `billing.idempotency`
 
 Every bus has them, stored where its context is stored (its `store_context_in`, else the process's
 `store_context_in`, else memory), keys apart by the bus's name and by whose the call is (the
@@ -123,14 +123,14 @@ class IssueReceipt(Feature): ...
 - It wraps the use case's own `execute`; the use case still runs inside the bus (Sentry,
   span, access guard), so a replayed answer is still authorized. A subclass that inherits `execute`
   inherits it; a `replaces=` handler declares its own. An `async def execute` is refused; async
-  callers reach it through `bus.get_async_bus()`. `execute` must declare its return type (the
+  callers reach it through `billing.get_async_bus()`. `execute` must declare its return type (the
   replayed answer is decoded as it).
 - By hand, around anything: `bus.idempotency.run(key, write, IdempotencyPolicy(expires_after=...),
   JsonCodec(Answer), payload=body)`.
 - Underneath it needs a place replicas share to claim a key and store its answer:
   `KeyValueRecords(store)` (best effort for a replica that dies after the side effect), or
   `DatabaseIdempotencyRecords(database, template_table.idempotency_table(...))` with
-  `bus.idempotency.exactly_once(records)`: the claim commits on its own, the use case runs in a
+  `billing.idempotency.exactly_once(records)`: the claim commits on its own, the use case runs in a
   unit of work every repository on that database joins, and the answer commits with the write —
   a crash before the commit leaves neither. Records of yours answer `transaction()` and prove
   themselves with `IdempotencyRecordsContract`.

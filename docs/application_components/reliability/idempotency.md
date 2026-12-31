@@ -263,9 +263,9 @@ assert written == replayed and Repository(database).count(Receipt).value == 1
 
 | Written | Effect |
 |---|---|
-| `@bus.idempotency` on the use case | Once per request, in the store of the [context](../../core/context.md#store-selection) |
-| `@bus.idempotency.exactly_once(records)` | The answer in the transaction of the write |
-| `bus.idempotency.declare_for(Command, …)` | Every use case whose Command is of that type. One that declares its own keeps it |
+| `@ledger.idempotency` on the use case | Once per request, in the store of the [context](../../core/context.md#store-selection) |
+| `@ledger.idempotency.exactly_once(records)` | The answer in the transaction of the write |
+| `ledger.idempotency.declare_for(Command, …)` | Every use case whose Command is of that type. One that declares its own keeps it |
 | `from sincpro_framework import idempotency` | The same for the whole service: `idempotency.declare_for(…)` reaches every bus |
 | `idempotency_key(self)` on the Command | What identifies a request: a value, or a tuple of them |
 
@@ -299,10 +299,10 @@ whole Command is compared too.
 
 | Name | What it answers |
 |---|---|
-| `bus.idempotency.completed(dto)` | Whether running it now would replay an answer |
-| `with bus.idempotency.outcomes() as seen:` | What each run did: `CLAIMED`, `REPLAYED`, `IN_PROGRESS`, `KEY_REUSED` |
-| `bus.idempotency.run(key, function, policy, codec)` | Once per key, around anything that is no use case |
-| `bus.idempotency.policies()` | Which use cases declared it, and how |
+| `ledger.idempotency.completed(dto)` | Whether running it now would replay an answer |
+| `with ledger.idempotency.outcomes() as seen:` | What each run did: `CLAIMED`, `REPLAYED`, `IN_PROGRESS`, `KEY_REUSED` |
+| `ledger.idempotency.run(key, function, policy, codec)` | Once per key, around anything that is no use case |
+| `ledger.idempotency.policies()` | Which use cases declared it, and how |
 
 ### Records
 

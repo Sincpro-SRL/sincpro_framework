@@ -123,7 +123,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `free_name` | `name`, or the first of `name-2`, `name-3`, … that `taken` does not hold. |
 | `imported_object` | The object `module:name` names, its module imported. |
 | `kebab` | A CamelCase name in kebab-case — acronyms whole; what a REST path segment is. |
-| `local_name` | `name` as the context `context` knows it alone: its identity without the context. |
+| `local_name` | `name` as `bounded_context` knows it alone: its identity without the bounded context. |
 | `pascal` | A snake_case name in PascalCase — an inner capital is preserved. |
 | `qualified_name` | The module and the name in it of a class or a function; those of its class for an instance. |
 | `registered_name` | What a registered class is known by on every wire, in every registry and every signal. |
@@ -179,7 +179,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `ContextKey` | The context keys the framework itself reads and writes. `USER_ID`, `TENANT_ID`, `TENANT_IDS`, `EXECUTION_ID`, `CAUSATION_ID`, `CORRELATION_ID`, `LANG`, `PREFERRED_LANGS`, `TIMEZONE`, `WEEK_STARTS_ON`, `PIPELINE_CONTEXT`, `ENTITY_DRAFT_CONTEXT`, `INTERACTION_CONTEXT`, `INTERACTION_PRESENCE`, `INTERACTION_OWNERS`, `INTERACTION_INDEX`, `SKIP_CHECKS` |
 | `ContextLevel` | A node's place in the tree — the layers of the architecture, outermost first. `GLOBAL`, `ROOT`, `BUS`, `ENTRYPOINT`, `APPLICATION`, `FEATURE`, `HOOK`, `SCOPE` |
 | `ContextNode` | One node: its level, its own values, its parent, and what it is named after. |
-| `ContextProvider` | One registered provider: the function, the keys it needs and the keys it gives — what `bus.context_provider(needs, gives)` records. |
+| `ContextProvider` | One registered provider: the function, the keys it needs and the keys it gives — what `billing.context_provider(needs, gives)` records. |
 | `ContextStore` | The port a project implements to store the context outside the process — contexts by key (`save`/`load`/`delete`/`version`), and versioned entries beside them (`save_entry`/ `get_entry`/`delete_entry`/`list_entries`) for drafts and pipeline runs. |
 | `ContextThread` | A `threading.Thread` that starts in the context of whoever created it. |
 | `Draft` | One stored draft: the form's values, as JSON, and the versions that guard them. |
@@ -188,7 +188,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `EntryConflict` | A save named a version that is no longer the entry's: another writer — a tab, a device, a replica — saved in between, or the entry expired. |
 | `EntrypointKind` | Which entrance opened a flow. `DIRECT`, `REST`, `RPC`, `GRPC`, `MCP`, `QUEUE`, `CRON`, `REMOTE` |
 | `Execution` | One execution of a use case. |
-| `FrameworkContext` | `bus.context(...)`: a scope of the bus for the block — or, with `global_scope`, what the bus publishes for every execution of its own. |
+| `FrameworkContext` | `billing.context(...)`: a scope of the bus for the block — or, with `global_scope`, what the bus publishes for every execution of its own. |
 | `Origin` | The node a value came from. |
 | `Owner` | Whose something saved is — the keys that name an owner, and the owner a context names by them. |
 | `Session` | One session: the id a client holds, what the backend keeps for it, and until when it lasts if nobody uses it again. |
@@ -286,15 +286,15 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
+| `BoundedContextMigrations` | What one bounded context migrates: a name, the folder of its manifest and step bodies, and one engine per store it declares. |
 | `Chain` | One store of one context: its steps run in order, and it has a position of its own. |
 | `ChainState` | What a store's position means against the steps the code knows for its chain. `UP_TO_DATE`, `BEHIND`, `AHEAD`, `DIRTY` |
 | `ChainStatus` | Where one chain stands: its store's position, the state that position means against the steps the code knows, the steps it has not applied yet and the ones it has. |
-| `ContextMigrations` | What one bounded context migrates: a name, the folder of its manifest and step bodies, and one engine per store it declares. |
 | `MigrationEngine` | The contract a store implements to be migrated: it reads and records where the store stands, runs and reverts one step, and writes a new step's body. |
 | `MigrationFailed` | A step failed; the steps before it stay applied, the ones after it did not run. |
 | `MigrationRefused` | Nothing ran: the system is not where the command can start from, or it asked for something the code does not have. |
-| `MigrationStatus` | Where the whole system stands: every chain by its key (`context/store`), and the one timeline every `upgrade` and `downgrade` walks. |
-| `Migrations` | The orchestrator: every registered context's chains as one timeline, read, checked and moved forward or back as one. |
+| `MigrationStatus` | Where the whole system stands: every chain by its key (`bounded_context/store`), and the one timeline every `upgrade` and `downgrade` walks. |
+| `Migrations` | The orchestrator: every registered bounded context's chains as one timeline, read, checked and moved forward or back as one. |
 | `Position` | Where a store stands: the last step it applied — `None` before the first — and whether a step that could not run in a transaction failed part-way. |
 | `Step` | One migration of one chain. |
 | `TenantMigration` | What one tenant's run answered: the steps it applied, where its stores stand, or why it stopped — the other tenants went on. |
@@ -381,7 +381,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `AlembicEngine` | The chain of one context's `MetaData` on one `Database`. |
-| `version_table` | The Alembic version table of one chain — one per (context × store), lower-cased and reduced to `[a-z0-9_]`. |
+| `version_table` | The Alembic version table of one chain — one per (bounded context × store), lower-cased and reduced to `[a-z0-9_]`. |
 
 ## `sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering`
 
@@ -840,24 +840,24 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Wire` | A transport the framework publishes on — a project implements one for its CLI, its webhook receiver, its queue consumer. |
 | `architecture_markdown` | A view (`architecture_view`) as a Markdown page: tables a person scans, the integrations drawn as a Mermaid graph — the same facts, in the same order, as the JSON an agent reads. |
 | `architecture_of` | The architecture map of `targets` — one bus, every bus a process serves (`registry.all()`), or the gateways that serve them, which add how each use case is reached from outside. |
-| `architecture_review` | A prompt for an agent to review the architecture of `targets`, followed by what it reviews: the view by priority (`architecture_view`) as Markdown — the composition, then each context, or `context` alone —; with `full`, the whole map as compact JSON instead (`focused` on `context` when given), for a review that needs every shape and route. |
-| `architecture_view` | The map (`architecture_of`) read by priority: the whole composition, or `context` alone — domain, use cases, events, integrations, access, surface, health, in that order. |
-| `architecture_views` | The views of a map: the whole `composition`, and each of its `contexts` by name — or, with `context`, that one alone (an unknown one raises `ProgrammingError`). |
+| `architecture_review` | A prompt for an agent to review the architecture of `targets`, followed by what it reviews: the view by priority (`architecture_view`) as Markdown — the composition, then each bounded context, or `bounded_context` alone —; with `full`, the whole map as compact JSON instead (`focused` on it when given), for a review that needs every shape and route. |
+| `architecture_view` | The map (`architecture_of`) read by priority: the whole composition, or `bounded_context` alone — domain, use cases, events, integrations, access, surface, health, in that order. |
+| `architecture_views` | The views of a map: the whole `composition`, and each of its `contexts` by name — or, with `bounded_context`, that one alone (an unknown one raises `ProgrammingError`). |
 | `bus_call` | A hand-written servicer's call to the bus, on the path a generated method takes — the `[grpc]` extra. |
 | `client_contracts` | The client contract of each bounded context `gateways` publish — one gateway per wire, or a single one —, by the alias they publish it under. |
 | `declare` | Record `binding` for the handler `cls` — what every exposure decorator does, and what a project's own transport's decorator does with its own binding type. |
 | `effective_patterns` | How many mechanisms answer one question, weighed by use: `exp(H)`, the Shannon entropy `H = −Σ pᵢ·ln pᵢ` of their shares (Hill number of order 1), to two decimals. |
 | `export_architecture` | Write the architecture map of `targets` to `path` as JSON — keys sorted, indented, ending in a newline, so the same code writes the same bytes and a diff shows only what changed — and answer its version. |
-| `export_architecture_view` | Write the architecture view of `targets` into `directory`: `index.md` and `index.json` for the whole composition, `<context>.md` and `<context>.json` for each context — or for `context` alone — and answer the map's version. |
+| `export_architecture_view` | Write the architecture view of `targets` into `directory`: `index.md` and `index.json` for the whole composition, `<name>.md` and `<name>.json` for each bounded context — or for `bounded_context` alone — and answer the map's version. |
 | `export_client_contract` | Write each bounded context's contract to `<out_dir>/<alias>.contract.json` — for a build or a CI step, nothing served — and answer where each one went, by alias. |
-| `focused` | The map seen from one context: that context alone in `contexts`, the problems that name it, every integration — whole where it takes part, the bare edge elsewhere, so cycles and layers still read — and `summary`, `patterns` and `complexity` the composition's, so the context is read against the whole. |
+| `focused` | The map seen from one bounded context: that one alone in `contexts`, the problems that name it, every integration — whole where it takes part, the bare edge elsewhere, so cycles and layers still read — and `summary`, `patterns` and `complexity` the composition's, so it is read against the whole. |
 | `grpc` | A gRPC method — the context's `{Alias}Service` and the DTO's name without its kind, unless given. |
 | `internal` | Mark this Feature, ApplicationService or Command as on no entrypoint. |
 | `mcp` | An MCP tool — its name derived from the DTO, `read_only` from the Command's kind. |
 | `queue` | The queue decorator — `@queue.consumes(channel)` for a Command, `@queue.hears()` for an event. |
 | `rest` | The REST decorator — `@rest.post("/invoices")`, `@rest()` to derive it all, or `@rest.resource("/orders")` for a component. |
 | `rpc` | A JSON-RPC method — `name` derived (`billing.issue_invoice`) when not given. |
-| `sqs_handler` | The function Lambda calls: every record run through the queue wire of a `QueueGateway` over `buses`, the ones it did not ack answered as failures. |
+| `sqs_handler` | The function Lambda calls: every record run through the queue wire of a `QueueGateway` over `bounded_contexts`, the ones it did not ack answered as failures. |
 | `subscribe` | Subscribe the broker to the channel of every event the buses registered; answer the channels. |
 
 ## `sincpro_framework.entrypoints.__main__`
@@ -881,7 +881,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Run` | One claimed tick — a DTO because the shared record stores it as JSON. |
 | `RunOutcome` | How a claimed tick ended — `SKIPPED` when it was claimed but not run, because the previous run still held the cron (`overlap=SKIP`). `SUCCEEDED`, `FAILED`, `SKIPPED` |
 | `Tick` | The run in progress: which cron, and the tick it answers. |
-| `interaction_sweeps` | A cron registry with one cron per interaction `bus` registered, each sweeping it `every` — named `<bus>.<Class>.sweep` in runs, logs and status. |
+| `interaction_sweeps` | A cron registry with one cron per interaction `bounded_context` registered, each sweeping it `every` — named `<bounded context>.<Class>.sweep` in runs, logs and status. |
 
 ## `sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs`
 
@@ -955,11 +955,11 @@ each component says how its names are used: [every page](README.md#every-page).
 | `RequestContext` | What of a request reaches the bus besides the DTO and the credentials. |
 | `RestWire` | The REST wire: what it derives, what it refuses, what it builds. |
 | `acting_credentials` | Who the request says is calling — read, never checked: the bus's `AccessControl` authenticates them, in the thread that runs the use case. |
-| `bus_call` | A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bus` the way every generated route does — on the bus's async threads: its own (`async_threads=`), or the process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`). |
+| `bus_call` | A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bounded_context` the way every generated route does — on the bus's async threads: its own (`async_threads=`), or the process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`). |
 | `failure_answer` | The answer to `error` (`_answered`), told inside the context the request carried — in its language: the `lang` it carried, else the first of its `Accept-Language`. |
 | `install_problem_handlers` | Every failure of `app` answered as a problem, and its document saying so. |
-| `operation_extra` | `openapi_extra` of the operation answering `command` on `bus` — its `security`, what it requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the schemes it names, whether it runs once. |
-| `problem_responses` | `responses=` of the operation answering `command` on `bus`: every problem it can answer, as `application/problem+json` — `errors` adds the domain errors it declares. |
+| `operation_extra` | `openapi_extra` of the operation answering `command` on `bounded_context` — its `security`, what it requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the schemes it names, whether it runs once. |
+| `problem_responses` | `responses=` of the operation answering `command` on `bounded_context`: every problem it can answer, as `application/problem+json` — `errors` adds the domain errors it declares. |
 | `request_context` | The `Idempotency-Key`, the W3C trace headers, the identity of the request and the context the caller carried (`baggage`, `sincpro-context`). |
 
 ## `sincpro_framework.entrypoints.adapters.rpc`
@@ -1123,7 +1123,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Sweep` | Whose expired interactions a sweep gives back. `EVERY_OWNER`, `OWNER_IN_PLAY` |
 | `TransitionNotAllowed` | The class's `transitions` do not list this method for the status the state is in. |
 | `Turns` | Whether two writes of one interaction may run at the same time. `ONE_AT_A_TIME`, `CONCURRENT` |
-| `find_interaction_problems` | What the interactions `bus` registered declare that will hurt, one sentence each. |
+| `find_interaction_problems` | What the interactions `bounded_context` registered declare that will hurt, one sentence each. |
 
 ## `sincpro_framework.introspection`
 
@@ -1139,9 +1139,9 @@ each component says how its names are used: [every page](README.md#every-page).
 | `describe` | What answers `command` on this bus: the handler that runs, what it replaced, and the interceptors around it. |
 | `dtos` | DTO classes keyed by name, feature and application service DTOs both included. |
 | `entity_tags` | Tags the Feature, ApplicationService or Command it decorates with the entities it concerns, and returns the class as it is. |
-| `export_metamodel` | Write the metamodel of `bus` to `path` as JSON (`document_text`) — the same code writes the same bytes, so a diff shows only what changed — and answer its version. |
+| `export_metamodel` | Write the metamodel of `bounded_context` to `path` as JSON (`document_text`) — the same code writes the same bytes, so a diff shows only what changed — and answer its version. |
 | `features` | Feature registry keyed by DTO name, described. |
-| `metamodel_of` | Every model `bus` reaches, the operations a client calls, and the version of the whole — of the `operations` named (their Commands' class names), when a wire publishes only what it exposes. |
+| `metamodel_of` | Every model `bounded_context` reaches, the operations a client calls, and the version of the whole — of the `operations` named (their Commands' class names), when a wire publishes only what it exposes. |
 | `operations_of` | Every operation of the bus — built now if it was not yet; a reference is described from its registrations. |
 | `role_of` | What the operation answering `dto` is for its entity, read off the DTO's type. |
 
@@ -1259,7 +1259,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `WhenUnavailable` | What a credential gets while the revocations store does not answer. `REFUSE`, `ADMIT` |
 | `canonical_resource` | `uri` in the one form a token's `aud` carries: scheme and host lower-case, the default port dropped, no trailing slash, no fragment — the spellings a client may send of one resource compare equal. |
 | `security` | The one `SecurityContext` of the process — what every wire and every test uses. |
-| `select_tenants` | `selection` decides the tenant of every call the guard of `bus` lets in. |
+| `select_tenants` | `selection` decides the tenant of every call the guard of `bounded_context` lets in. |
 
 ## `sincpro_framework.plugins.auth.accounts`
 
@@ -1554,7 +1554,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `SubscriptionReason` | Why a person follows a conversation — what a notification says it was sent for, as GitHub's `reason` does. `AUTHOR`, `MENTIONED`, `ASSIGNED`, `MANUAL`, `MEMBER`, `LEFT` |
 | `Timeline` | A record's messages — and its own events when the response names their class — in one page, newest first; the next page is older. |
 | `TimelineEntry` | One entry of a timeline: a message — with what the reader may do with it — or one of the record's events. |
-| `find_conversation_problems` | What the conversations `bus` registered leave that will hurt, one sentence each. |
+| `find_conversation_problems` | What the conversations `bounded_context` registered leave that will hurt, one sentence each. |
 
 ## `sincpro_framework.plugins.conversations.adapters.in_memory_channel`
 
@@ -1675,7 +1675,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `TenantStatusChanged` | A tenant moved in its lifecycle — set up, suspended, reactivated, taken down. |
 | `TenantUseCases` | The Feature that answers every built-in use case of tenancy, each overridable alone. |
 | `WhenMissing` | What an isolated use case does when the execution names no tenant — auth's `WhenDenied`, for tenants. `RAISE`, `SKIP`, `SHARED` |
-| `WhenUndeclared` | What a bus does with a use case that declares nothing about tenants — chosen where tenancy is put on it: `tenancy.on(bus, when_undeclared=WhenUndeclared.ISOLATE)`. `ISOLATE`, `WARN`, `IGNORE` |
+| `WhenUndeclared` | What a bus does with a use case that declares nothing about tenants — chosen where tenancy is put on it: `tenancy.on(billing, when_undeclared=WhenUndeclared.ISOLATE)`. `ISOLATE`, `WARN`, `IGNORE` |
 
 ## `sincpro_framework.plugins.tenancy.adapters.active_tenants`
 
@@ -1707,10 +1707,10 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `Attach` | How a host runs beside the rest of this process. `FOREGROUND`, `THREAD`, `PROCESS` |
-| `ContextFailed` | The hosting service raised something this process cannot raise as itself — its class is not imported here. |
-| `ContextOutcomeUnknown` | It may have run: the call was sent and no answer came back. |
-| `ContextTimeout` | The hosting service did not answer before the call's deadline. |
-| `ContextUnavailable` | It did not run: nobody answered where the context is hosted, the service there does not host it, or the address's circuit is open — calls that went on not reaching it stopped for a while. |
+| `BoundedContextFailed` | The hosting service raised something this process cannot raise as itself — its class is not imported here. |
+| `BoundedContextOutcomeUnknown` | It may have run: the call was sent and no answer came back. |
+| `BoundedContextTimeout` | The hosting service did not answer before the call's deadline. |
+| `BoundedContextUnavailable` | It did not run: nobody answered where the context is hosted, the service there does not host it, or the address's circuit is open — calls that went on not reaching it stopped for a while. |
 | `DTODoesNotFit` | A DTO or an answer does not fit the class that rebuilds it — a required field missing, a value of another type. |
 | `HostTls` | The certificate a gRPC host serves with: PEM files by path, so a host started in a subprocess reads them too. |
 | `HostedAt` | Where a bounded context is hosted: the scheme, `host:port`, each call's deadline, and — when asked for — the circuit breaker that stops calling it while it does not answer. |
@@ -1719,13 +1719,13 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Scheme` | How a context is reached — the scheme of its address: grpc, grpcs, http or https. `GRPC`, `GRPCS`, `HTTP`, `HTTPS` |
 | `open_host` | The internal door for `contexts` — see `OpenHostDoor`. |
 | `open_host_routes` | The route that hosts `contexts` for calling services, keyed by their names — they run in this process, whatever the context map says. |
-| `serve_contexts` | Host `contexts` for calling services at `address` — `host:port`, `:0` for any free port — in plaintext, or over TLS with `tls` (callers reach it at `grpcs://`). |
+| `serve_bounded_contexts` | Host `contexts` for calling services at `address` — `host:port`, `:0` for any free port — in plaintext, or over TLS with `tls` (callers reach it at `grpcs://`). |
 
 ## `sincpro_framework.settings`
 
 | Name | What it is |
 |---|---|
-| `ContextAddress` | One entry of `context_map`, as it is written: a bounded context and where it is hosted. |
+| `BoundedContextAddress` | One entry of `context_map`, as it is written: a bounded context and where it is hosted. |
 | `FrameworkSettings` | The framework's own settings — the shape of `settings.framework_settings`, built at import from the framework's file and the environment. |
 | `LogBackend` | Where the log of the framework goes. `PRINT`, `STDLIB`, `FILE` |
 | `LogLevel` | What the framework logs. `INFO`, `DEBUG` |
@@ -1812,7 +1812,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `FakeTokenEndpoint` | An `HttpClient` that is an authorization server. |
 | `FreshnessContract` | Inherit, answer `make_freshness`, and run with pytest. |
 | `GrantStoreContract` | Inherit, answer `make_store` with a new, empty store, and run with pytest. |
-| `HostedContextContract` | Inherit, answer `make_context` and `calls` — `refusals` when some calls must fail — and run with pytest. |
+| `HostedBoundedContextContract` | Inherit, answer `make_context` and `calls` — `refusals` when some calls must fail — and run with pytest. |
 | `IdempotencyRecordsContract` | Inherit, answer `make_records` with new, empty records, and run with pytest. |
 | `ImportCycle` | Modules that import each other when they load, in import order — the last imports the first. |
 | `KeyValueStoreContract` | Inherit, answer `make_store` with a new, empty store, and run with pytest. |
@@ -1829,15 +1829,15 @@ each component says how its names are used: [every page](README.md#every-page).
 | `RevocationsContract` | Inherit, answer `make_revocations` with new, empty revocations, and run with pytest. |
 | `ScriptedHttp` | An `HttpClient` answering what it was scripted to, and remembering what was sent. |
 | `SessionAttributesContract` | Inherit, answer `make_store` with a new, empty store, and run with pytest. |
-| `SettingsScopeViolation` | A module of one context reading the settings section of another, and where. |
+| `SettingsScopeViolation` | A module of one bounded context reading the settings section of another, and where. |
 | `TenantCatalogContract` | Inherit, answer `make_catalog` with a new, empty catalog, and run with pytest. |
-| `TenantIsolationContract` | Inherit, answer `make_bus` and `seed`, and run with pytest: what one tenant holds is never answered to another — by any read of the bus, nor by one naming its record. |
+| `TenantIsolationContract` | Inherit, answer `make_bounded_context` and `seed`, and run with pytest: what one tenant holds is never answered to another — by any read of the bus, nor by one naming its record. |
 | `TokenSourceContract` | Inherit, answer `make_source` and `secret_values`, and run with pytest. |
 | `fresh_context` | The process level as a new interpreter has it, on `store` — a new memory by default — for the block; everything as it was once it ends. |
 | `granting` | Act as a user who holds exactly `permissions` — no provider, no bus, no token. |
 | `import_cycles` | Every group of modules in ``package`` that import each other when they load. |
 | `layer_violations` | Imports in ``package`` that break the framework's layering conventions. |
-| `override_dependencies` | Every Feature and ApplicationService of ``framework`` sees ``doubles`` inside the block. |
+| `override_dependencies` | Every Feature and ApplicationService of `bounded_context` sees ``doubles`` inside the block. |
 | `settings_scope_violations` | Readings, in ``package``, of a section of ``shape`` from a module of another context. |
 | `signed_token` | A compact JWS of `claims` as an issuer would sign it — by its `key` (its algorithm and key id), or HS256 by a `secret` shared under `kid` (`SharedSecrets({kid: secret})`). |
-| `unregistered_dependencies` | Each handler that declares a dependency nobody registered on ``framework`` → those names, sorted — empty when the wiring is whole. |
+| `unregistered_dependencies` | Each handler that declares a dependency nobody registered on `bounded_context` → those names, sorted — empty when the wiring is whole. |

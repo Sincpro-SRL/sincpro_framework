@@ -6,8 +6,8 @@ saves — `billing.store()`, `billing.store(StoreSection.CACHE)`.
     billing.store(StoreSection.CACHE)   ->  the store named for its cache, else the same chain
 
 Context: every component that saves something for a bus — its cache and idempotency
-(`bus.cache`, `bus.idempotency`), its drafts, its pipeline runs, its leases, its interactions —
-asks `bus.store(section)` at every call, so a store set after a component was wired is the one
+(`billing.cache`, `billing.idempotency`), its drafts, its pipeline runs, its leases, its interactions —
+asks `billing.store(section)` at every call, so a store set after a component was wired is the one
 it saves on.
 """
 
@@ -49,16 +49,16 @@ class BusStoreMixin:
         return found if isinstance(found, ContextStore) else process_store(section)
 
 
-def notices_of(bus: Any) -> ChangeNotices:
-    """Where `bus`'s change notices are saved and what wakes whoever waits on them — its
+def notices_of(bounded_context: Any) -> ChangeNotices:
+    """Where `bounded_context`'s change notices are saved and what wakes whoever waits on them — its
     notices' store and channel, else the process's, else this process's memory: what a stream
     of changes reads outside any execution of the bus.
 
         notices_of(billing)   ->  ChangeNotices(billing's notices store, RedisNoticeChannel(…))
     """
-    own: Any = bus._published.current.get(NoticeChannel)
+    own: Any = bounded_context._published.current.get(NoticeChannel)
     process: Any = use_context().root.get(NoticeChannel)
-    saved_on = bus.store(StoreSection.NOTICES).key_value_store()
+    saved_on = bounded_context.store(StoreSection.NOTICES).key_value_store()
     channel = (
         own
         if isinstance(own, NoticeChannel)

@@ -16,7 +16,7 @@ from types import ModuleType
 import pytest
 
 from sincpro_framework import BoundedContext, DataTransferObject, Feature
-from sincpro_framework.remote_execution import Attach, HostTls, serve_contexts
+from sincpro_framework.remote_execution import Attach, HostTls, serve_bounded_contexts
 from sincpro_framework.remote_execution.domain import exceptions
 
 HOSTED = """
@@ -90,12 +90,12 @@ def test_a_thread_host_answers_until_it_is_stopped():
     assert caller(CommandPing(), ResponsePing).pid == os.getpid()
 
     host.stop(0)
-    with pytest.raises(exceptions.ContextUnavailable):
+    with pytest.raises(exceptions.BoundedContextUnavailable):
         caller(CommandPing(), ResponsePing)
 
 
 def test_one_host_serves_several_contexts():
-    host = serve_contexts(
+    host = serve_bounded_contexts(
         [_ping("hosts-one"), _ping("hosts-two")], "127.0.0.1:0", Attach.THREAD
     )
     try:
@@ -118,7 +118,7 @@ def test_two_hosts_never_share_one_port():
 
 
 def test_a_process_host_answers_from_its_own_process_by_import_path(hosted_module):
-    host = serve_contexts(
+    host = serve_bounded_contexts(
         ["hosts_contexts:billing", "hosts_contexts:catalog"], "127.0.0.1:0", Attach.PROCESS
     )
     assert host.pid != os.getpid()
@@ -131,7 +131,7 @@ def test_a_process_host_answers_from_its_own_process_by_import_path(hosted_modul
     finally:
         host.stop(1)
 
-    with pytest.raises(exceptions.ContextUnavailable):
+    with pytest.raises(exceptions.BoundedContextUnavailable):
         hosted_module.billing(hosted_module.CommandWhere(), hosted_module.ResponseWhere)
 
 
@@ -149,7 +149,7 @@ def test_a_bus_hosted_in_a_process_is_found_by_the_module_that_holds_it(hosted_m
 
 def test_a_process_host_that_cannot_start_says_why():
     with pytest.raises(RuntimeError, match="could not start: ModuleNotFoundError"):
-        serve_contexts(["nowhere_to_be_found:billing"], "127.0.0.1:0", Attach.PROCESS)
+        serve_bounded_contexts(["nowhere_to_be_found:billing"], "127.0.0.1:0", Attach.PROCESS)
 
 
 def test_a_bus_no_module_holds_cannot_be_hosted_in_a_process():
@@ -161,9 +161,9 @@ PARENT = """
 import json
 import time
 
-from sincpro_framework.remote_execution import Attach, HostTls, serve_contexts
+from sincpro_framework.remote_execution import Attach, HostTls, serve_bounded_contexts
 
-host = serve_contexts(["hosts_contexts:billing"], "127.0.0.1:0", Attach.PROCESS)
+host = serve_bounded_contexts(["hosts_contexts:billing"], "127.0.0.1:0", Attach.PROCESS)
 print(json.dumps({"child": host.pid}), flush=True)
 time.sleep(60)
 """
@@ -269,7 +269,9 @@ def test_a_host_given_tls_answers_over_tls_only(tmp_path):
 
 def test_a_process_host_given_tls_answers_over_tls_only(hosted_module, tmp_path):
     tls = _certificate(tmp_path)
-    host = serve_contexts(["hosts_contexts:billing"], "127.0.0.1:0", Attach.PROCESS, tls)
+    host = serve_bounded_contexts(
+        ["hosts_contexts:billing"], "127.0.0.1:0", Attach.PROCESS, tls
+    )
     try:
         assert _speaks_tls(host.address, tls)
     finally:

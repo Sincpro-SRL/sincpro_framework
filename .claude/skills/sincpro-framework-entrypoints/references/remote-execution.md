@@ -15,9 +15,9 @@ Full depth: `docs/entrypoints/remote-contexts.md`.
 ```yaml
 # the conf file
 context_map:
-  - context: billing
+  - bounded_context: billing
     at: grpc://billing-service:50051?timeout=5
-  - context: catalog
+  - bounded_context: catalog
     at: http://catalog-service:8000
 ```
 
@@ -45,7 +45,7 @@ production wiring — leave the address to its configuration. `billing.hosted_at
 
 Typed: the URL is read into `HostedAt(scheme: Scheme, address: "host:port", timeout, circuit,
 circuit_breaker_failures, circuit_breaker_open_for)` — `Scheme` is a `StrEnum` (`GRPC`, `HTTP`, `HTTPS`).
-`context_map:` entries are `ContextAddress(context, at)`: a misspelt key is refused when the conf
+`context_map:` entries are `BoundedContextAddress(bounded_context, at)`: a misspelt key is refused when the conf
 file loads. A wrong address raises `InvalidAddress` when the first bus is created, saying what to
 write and where it is written: `context_map.N.at`, or `SINCPRO_CONTEXT_MAP`.
 
@@ -54,10 +54,10 @@ write and where it is written: `context_map.N.at`, or `SINCPRO_CONTEXT_MAP`.
 that is off is refused) or in code, which wins: `hosted_by(address, circuit_breaker=True)` the address's
 own, `circuit_breaker=CircuitBreaker("billing", failures=3)` the project's, `circuit_breaker=False` none. Once on, after
 the calls in a row that did not reach the context (5) the calls fail at once with
-`ContextUnavailable` — `retry_after` is what is left of the time open (30 s, never under 1 s) —
+`BoundedContextUnavailable` — `retry_after` is what is left of the time open (30 s, never under 1 s) —
 then one is let through to try, shutting the others out for two `timeout`s. It counts only what
-this process's transport raised (`ContextUnavailable` / `ContextOutcomeUnknown` /
-`ContextTimeout`, whose `unreached` is true); whatever the host raised — even its own `CircuitOpen`,
+this process's transport raised (`BoundedContextUnavailable` / `BoundedContextOutcomeUnknown` /
+`BoundedContextTimeout`, whose `unreached` is true); whatever the host raised — even its own `CircuitOpen`,
 or the same classes rebuilt from it — is its answer, arrives as itself (a `retry_after:
 timedelta` comes back a `timedelta`) and never counts. A project's `CircuitBreaker` counts by its own
 `counts=` (default: every `UNAVAILABLE`, host answers included) —
@@ -86,7 +86,7 @@ billing.serve("0.0.0.0:50051")                             # its own deployment:
 host = billing.serve("0.0.0.0:50051", Attach.THREAD)       # beside a REST API, one process
 host = billing.serve("0.0.0.0:50051", Attach.PROCESS)      # a subprocess of its own
 app.router.routes.extend(open_host_routes([catalog]))      # on the REST API's own port
-serve_contexts([billing, catalog], address, attach)
+serve_bounded_contexts([billing, catalog], address, attach)
 ```
 
 An `OpenHost` has `.address`, `.pid`, `.stop(grace=5)`. In a FastAPI lifespan, start in the yield
@@ -116,7 +116,7 @@ and `host.stop()` after.
     with `ServiceTokenProvider(..., system=SystemCalls.CROSS)` (`sincpro_framework.plugins.auth.server`);
     the default `SystemCalls.STAY` warns once.
 
-Prove the context answers the same locally and remotely with `HostedContextContract`
+Prove the context answers the same locally and remotely with `HostedBoundedContextContract`
 (`sincpro_framework.test_environment.unit`); see where each operation runs with
 `python -m sincpro_framework.entrypoints map module:targets` (`runs`: `here` or `hosted at …`).
 
@@ -134,12 +134,12 @@ Prove the context answers the same locally and remotely with `HostedContextContr
 | What happened | On the caller | Kind |
 |---|---|---|
 | a class the caller imported | that class, with its `args` and attributes | its own |
-| a class the caller did not import | `ContextFailed` (`.kind` names it) | `internal` |
+| a class the caller did not import | `BoundedContextFailed` (`.kind` names it) | `internal` |
 | the DTO or the answer does not fit | `DTODoesNotFit` (`.fields`) | `invalid` |
 | the host does not answer that DTO (renamed/moved) | `UnknownDTOToExecute` | `internal` |
-| nobody answering / not hosting it — it did not run | `ContextUnavailable` | `unavailable` |
-| the host took the call, the connection was lost | `ContextOutcomeUnknown` | `unknown_outcome` |
-| the deadline passes | `ContextTimeout` (an `ContextOutcomeUnknown`) | `unknown_outcome` |
+| nobody answering / not hosting it — it did not run | `BoundedContextUnavailable` | `unavailable` |
+| the host took the call, the connection was lost | `BoundedContextOutcomeUnknown` | `unknown_outcome` |
+| the deadline passes | `BoundedContextTimeout` (an `BoundedContextOutcomeUnknown`) | `unknown_outcome` |
 
 `unknown_outcome` — it may have run: verify, or retry with an idempotency key, before doing it
 again or undoing it.

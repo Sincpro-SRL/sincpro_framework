@@ -1,7 +1,7 @@
 """What a unit of reading touched: every repository read notes its aggregate.
 
     with noting_reads() as reads:
-        answer = bus(QueryInvoiceSummary(...))
+        answer = billing(QueryInvoiceSummary(...))
     reads            →  {'billing.domain.Invoice', 'billing.domain.Customer'}
 
 Context: what reads the aggregates is the store, not the use case, so the store notes them and

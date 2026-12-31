@@ -2,7 +2,7 @@
 
 A test earns its place when its failure would be an incident: a duplicate created, a partial write
 from an ApplicationService, an adapter error that becomes a generic 500, a Feature that cannot see
-its dependency. A test that only proves Pydantic accepted a field or that `@bus.feature` registered
+its dependency. A test that only proves Pydantic accepted a field or that `@billing.feature` registered
 is noise.
 
 ## Exercise the use case the way production does
@@ -84,4 +84,4 @@ rules passes that rule's name in `ignore=`.
 against (`KeyValueStoreContract`, `IdempotencyRecordsContract`, `AuthProviderContract`).
 
 Layout: `tests/` mirroring the package closely enough to find a test
-(`tests/domains/<context>/<layer>/test_*.py`). Runner: `make test`.
+(`tests/domains/<bounded_context>/<layer>/test_*.py`). Runner: `make test`.

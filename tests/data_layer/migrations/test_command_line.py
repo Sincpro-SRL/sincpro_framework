@@ -4,7 +4,7 @@ refused or found a problem — so `make` stops there."""
 from pathlib import Path
 
 from sincpro_framework.data_layer.migrations import (
-    ContextMigrations,
+    BoundedContextMigrations,
     Migrations,
     command_line,
 )
@@ -12,7 +12,7 @@ from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryE
 
 
 def _migrations(tmp_path: Path) -> Migrations:
-    common = ContextMigrations("common", tmp_path / "common")
+    common = BoundedContextMigrations("common", tmp_path / "common")
     common.store("main", InMemoryEngine())
     return Migrations([common])
 
@@ -74,9 +74,9 @@ def test_hash_offline_rehashes_an_applied_step_and_says_to_rebuild_its_store(
 
 
 def test_every_command_a_makefile_calls(tmp_path, capsys):
-    common = ContextMigrations("common", tmp_path / "common")
+    common = BoundedContextMigrations("common", tmp_path / "common")
     common.store("main", InMemoryEngine(transactional=False))
-    billing = ContextMigrations("billing", tmp_path / "billing")
+    billing = BoundedContextMigrations("billing", tmp_path / "billing")
     billing.store("main", InMemoryEngine())
     migrations = Migrations([common, billing])
     partner = migrations.revision("common", "main", "partner")
@@ -146,7 +146,7 @@ class CautiousEngine(InMemoryEngine):
 def test_what_a_step_would_lose_is_said_when_it_is_written_and_before_it_runs(
     tmp_path, capsys
 ):
-    common = ContextMigrations("common", tmp_path / "common")
+    common = BoundedContextMigrations("common", tmp_path / "common")
     common.store("main", CautiousEngine())
     migrations = Migrations([common])
 

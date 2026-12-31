@@ -44,7 +44,7 @@ needs one more step, and the module is copied to add it.
 
 ```mermaid
 flowchart LR
-    Call["bus(CommandCreateInvoice)"] --> Audit["audit<br/>every Command"]
+    Call["billing(CommandCreateInvoice)"] --> Audit["audit<br/>every Command"]
     Audit --> Credit["credit_check<br/>this Command"]
     Credit -->|call_next| Handler["CreateInvoice.execute"]
     Credit -. "no credit: raises" .-> Audit
@@ -287,7 +287,7 @@ assert [
 
 ## Reference
 
-### `@bus.interceptor(*commands, …)`
+### `@billing.interceptor(*commands, …)`
 
 | Option | Default | Effect |
 |---|---|---|
@@ -301,9 +301,9 @@ assert [
 |---|---|
 | `def one(dto, call_next)` | A function. It may return without calling `call_next`, call it with another DTO of the same class, or call it more than once |
 | `class One(Interceptor)`, `intercept(self, dto, call_next)` | A class, with `self.<dependency>` and `self.context` |
-| `bus.without_interceptor(one)` | Switches it off, registered before or after |
+| `billing.without_interceptor(one)` | Switches it off, registered before or after |
 
-One registered after the first call wraps from the next one. `features(bus)` and `describe(bus, Command)`
+One registered after the first call wraps from the next one. `features(billing)` and `describe(billing, Command)`
 of [introspection](introspection.md) answer what wraps each use case, in its order.
 
 ### What the framework already brings

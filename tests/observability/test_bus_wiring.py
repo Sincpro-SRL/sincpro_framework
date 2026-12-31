@@ -69,8 +69,8 @@ def test_two_frameworks_never_share_observability():
     billing = build_framework("billing")
 
     assert payments.observability is not billing.observability
-    assert payments.observability.identity.bus == "payments"
-    assert billing.observability.identity.bus == "billing"
+    assert payments.observability.identity.bounded_context == "payments"
+    assert billing.observability.identity.bounded_context == "billing"
 
 
 def test_two_frameworks_never_share_a_bus():

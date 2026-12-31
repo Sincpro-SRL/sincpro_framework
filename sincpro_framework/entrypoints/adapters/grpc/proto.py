@@ -60,7 +60,7 @@ class GrpcMethodSpec(DataTransferObject):
     service: str
     method: str
     path: str
-    framework: BoundedContext
+    bounded_context: BoundedContext
     operation: Operation
     deprecated: bool = False
 

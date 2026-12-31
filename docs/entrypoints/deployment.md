@@ -71,8 +71,8 @@ A context runs elsewhere when the configuration says so. The calling process the
 **reference**: a `BoundedContext` with the same registrations that forwards each execution to the host,
 never builds its Features and never resolves its dependencies. `payments(command, Response)` is
 the same call in both topologies; the answer is the declared DTO, and a domain error arrives as
-its own class. Only failures of the network itself are new (`ContextUnavailable`,
-`ContextTimeout`, `ContextOutcomeUnknown`), described in
+its own class. Only failures of the network itself are new (`BoundedContextUnavailable`,
+`BoundedContextTimeout`, `BoundedContextOutcomeUnknown`), described in
 [remote bounded contexts](remote-contexts.md#remote-failure).
 
 ```mermaid
@@ -96,8 +96,8 @@ Where a context runs is decided in this order, the last one applied winning:
 
 1. Creating the bus applies the configuration: the `context_map` of the settings file, then
    `SINCPRO_CONTEXT_MAP` per context.
-2. `bus.hosted_by(address)` in code replaces it for that bus.
-3. `bus.run_here()`, which serving the context also applies, keeps the context in this process
+2. `billing.hosted_by(address)` in code replaces it for that bus.
+3. `billing.run_here()`, which serving the context also applies, keeps the context in this process
    whatever the map says. A host whose map names itself never calls itself.
 
 The host side is one line in the shape its deployment already has. `payments.serve(address)`
@@ -290,7 +290,7 @@ def service_map_text() -> str:
 monolith = service_map_text()
 assert "/billing/command-issue-invoice" in monolith
 assert monolith.count("  here\n") == 2
-assert "billing.invoice.v1.paid  audit    RecordPaidInvoice" in monolith
+assert "billing.invoice.v1.paid  audit            RecordPaidInvoice" in monolith
 ```
 
 Placing Payments on another host changes one line of composition and one column of the map. The
@@ -315,8 +315,8 @@ POST    /billing/command-issue-invoice     CommandIssueInvoice    IssueInvoice  
 POST    /payments/command-capture-payment  CommandCapturePayment  CapturePayment  open    command  hosted at grpcs://payments.internal:50051?timeout=5
 
 events heard
-event                    context  handler
-billing.invoice.v1.paid  audit    RecordPaidInvoice
+event                    bounded context  handler
+billing.invoice.v1.paid  audit            RecordPaidInvoice
 
 process listeners
 none
@@ -396,7 +396,7 @@ products share, not for a separate wire.
 | `python -m sincpro_framework.entrypoints export-client-contract <module:gateways> <out_dir> [--events]` | Command | Writes `<alias>.contract.json` per bounded context. |
 | `APP_RELEASE` | Environment | The release identity: verbatim `release`, derived `service.name` and `service.version`. |
 | `OTEL_SERVICE_NAME` | Environment | The deployment's name when `APP_RELEASE` is absent. |
-| `context_map` | Settings | `[{context, at}]`: the bounded contexts another service hosts. |
+| `context_map` | Settings | `[{bounded_context, at}]`: the bounded contexts another service hosts. |
 | `SINCPRO_CONTEXT_MAP` | Environment | `billing=grpc://host:port?timeout=5,...`, winning over `context_map` per context. |
 | `BoundedContext.hosted_by(address, circuit_breaker=None)` | Method | Places the context on a host in code; `address` is a URL or a `HostedAt`. |
 | `BoundedContext.run_here()` | Method | Keeps the context in this process whatever the map says. |

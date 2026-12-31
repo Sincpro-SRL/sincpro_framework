@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations
 from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 from sincpro_framework.data_layer.migrations.adapters.manifest import Manifest
 from sincpro_framework.data_layer.migrations.domain import exceptions
@@ -178,7 +178,7 @@ def _v1(path: Path) -> str:
 
 
 def _project(tmp_path: Path) -> Migrations:
-    common = ContextMigrations("common", tmp_path / "common")
+    common = BoundedContextMigrations("common", tmp_path / "common")
     common.store("main", InMemoryEngine())
     return Migrations([common])
 
@@ -188,7 +188,7 @@ def test_a_service_upgrades_on_another_python_than_the_one_that_sealed_its_steps
     tmp_path, python
 ):
     migrations = _project(tmp_path)
-    context, chain = migrations.contexts["common"], migrations.chain("common", "main")
+    context, chain = migrations.bounded_contexts["common"], migrations.chain("common", "main")
     step = migrations.revision("common", "main", "keep the notes")
     body = _body(chain.folder, WITH_DATA, "keep_the_notes.py")
     manifest = Manifest.read(context.folder, "common")
@@ -206,7 +206,7 @@ def test_a_service_upgrades_on_another_python_than_the_one_that_sealed_its_steps
 
 
 def _hashed_with_v1(migrations: Migrations) -> None:
-    context = migrations.contexts["common"]
+    context = migrations.bounded_contexts["common"]
     manifest = Manifest.read(context.folder, "common")
     entry = manifest.stores["main"]
     entry.steps = [

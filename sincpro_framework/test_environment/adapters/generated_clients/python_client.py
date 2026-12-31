@@ -179,14 +179,16 @@ def python_client(contract: Mapping[str, Any]) -> str:
             ),
             "",
         ]
-    contexts: list[str] = []
+    bounded_contexts: list[str] = []
     opened: list[str] = []
-    for context, found in declared["dependencies_by_context"].items():
-        context_class = claimed.claim(f"{class_name(context)}ContextDependencies")
-        opened.append(f"        self.{context} = {context_class}(calls)")
-        contexts += [
-            f"class {context_class}:",
-            f'    """The dependencies of {context}."""',
+    for bounded_context, found in declared["dependencies_by_context"].items():
+        bounded_context_class = claimed.claim(
+            f"{class_name(bounded_context)}ContextDependencies"
+        )
+        opened.append(f"        self.{bounded_context} = {bounded_context_class}(calls)")
+        bounded_contexts += [
+            f"class {bounded_context_class}:",
+            f'    """The dependencies of {bounded_context}."""',
             "",
             "    def __init__(self, calls: RemoteCalls) -> None:",
             *([f"        self.{name} = {built[member]}" for name, member in found.items()]),
@@ -201,17 +203,17 @@ def python_client(contract: Mapping[str, Any]) -> str:
     use_cases = declared["use_cases"]
     names = [
         (
-            f"type {class_name(context)}UseCase = Literal[{', '.join(map(repr, found))}]"
+            f"type {class_name(bounded_context)}UseCase = Literal[{', '.join(map(repr, found))}]"
             if found
-            else f"type {class_name(context)}UseCase = str"
+            else f"type {class_name(bounded_context)}UseCase = str"
         )
-        for context, found in use_cases.items()
+        for bounded_context, found in use_cases.items()
     ]
     body = [
         *types.source(),
         *datasets,
         *dependencies,
-        *contexts,
+        *bounded_contexts,
         *names,
         "",
         "",
@@ -226,8 +228,8 @@ def python_client(contract: Mapping[str, Any]) -> str:
         '    """What the application executed, by bounded context."""',
         "",
         *(
-            f"    {snake(context)}: BoundedContextExecutions[{class_name(context)}UseCase]"
-            for context in use_cases
+            f"    {snake(bounded_context)}: BoundedContextExecutions[{class_name(bounded_context)}UseCase]"
+            for bounded_context in use_cases
         ),
         "",
         "",
@@ -239,8 +241,8 @@ def python_client(contract: Mapping[str, Any]) -> str:
         f'    alias = "{contract["alias"]}"',
         "    use_cases = {",
         *(
-            f'        "{context}": frozenset({sorted(found)!r}),'
-            for context, found in use_cases.items()
+            f'        "{bounded_context}": frozenset({sorted(found)!r}),'
+            for bounded_context, found in use_cases.items()
         ),
         "    }",
         "",

@@ -155,7 +155,7 @@ assert booked == [120, 80, 5]
 | `start()`, `stop()` | Its loop and the connection, where the process begins and ends |
 | `Publisher(queue).publish(event)`, `await AsyncPublisher(queue).publish(event)` | Publish, and wait until the broker has it. If it does not take it, `ServiceUnavailableError` |
 | `Publisher(queue, forwarding=True)` | Do not wait: it is held in line and sent when the broker comes back ([events](events.md)) |
-| `subscribe(broker, Subscriber(bus, ...))` | The events that those buses registered for, heard on that broker |
+| `subscribe(broker, Subscriber(accounting, ...))` | The events that those buses registered for, heard on that broker |
 
 The extra is `sincpro-framework[faststream]`, and the driver is of the service: `faststream[kafka]`,
 `faststream[rabbit]`, `faststream[redis]` or `faststream[nats]`. Amazon has queues of its own, `SnsQueue`, `SqsQueue`

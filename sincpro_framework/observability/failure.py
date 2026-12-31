@@ -58,7 +58,7 @@ class Failure:
 
     error: BaseException
     dto: object
-    bus: str
+    bounded_context: str
     handler: str
     layer: str
     chain: tuple[str, ...]
@@ -87,7 +87,7 @@ class Failure:
         """
         where = f" at {self.error_at}" if self.error_at else ""
         path = f"{' → '.join(self.chain)}: " if len(self.chain) > 1 else ""
-        who = f"{self.handler} ({self.bus})"
+        who = f"{self.handler} ({self.bounded_context})"
         return f"{NOTE_PREFIX}{path}{who} failed{where} executing {self.dto!r}"
 
     def fields(self) -> dict[str, Any]:
@@ -110,14 +110,14 @@ class Failure:
         """
         fields: dict[str, Any] = {
             "dto": repr(self.dto),
-            "failed_in": self.bus,
+            "failed_in": self.bounded_context,
             "handler": self.handler,
             "layer": self.layer,
             "error_type": type(self.error).__name__,
             "chain": " → ".join(self.chain),
             # Where it failed, under the keys every signal shares (the metric labels' names).
-            "sincpro_context": self.bus,
-            "sincpro_use_case": registered_name(type(self.dto), self.bus),
+            "sincpro_context": self.bounded_context,
+            "sincpro_use_case": registered_name(type(self.dto), self.bounded_context),
             "sincpro_layer": self.layer,
         }
         if self.error_at:
@@ -245,7 +245,7 @@ def failure_of(error: BaseException) -> Failure | None:
 def remember(
     error: BaseException,
     dto: object,
-    bus: str,
+    bounded_context: str,
     handler: object,
     layer: str,
     trace_ids: dict[str, str] | None = None,
@@ -253,7 +253,7 @@ def remember(
     """Record the failure of a use case's handler with `error`, located in the code.
 
     Context: ``None`` when an inner handler already recorded it — the innermost knows.
-    ``bus`` is where the handler is registered: the outermost bus logs the failure, and
+    ``bounded_context`` is where the handler is registered: the outermost bus logs the failure, and
     ``failed_in`` still names where it happened.
 
         remember(KeyError("x"), CreateInvoice(...), "billing", feature, "feature")
@@ -269,7 +269,7 @@ def remember(
     failure = Failure(
         error,
         dto,
-        bus,
+        bounded_context,
         type(handler).__name__,
         layer,
         _chain.get(),

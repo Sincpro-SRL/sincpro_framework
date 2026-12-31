@@ -91,10 +91,10 @@ def package_of(group: Group) -> str:
     return f"{base}.v{major_of(group.version)}"
 
 
-def default_package(bus_name: str) -> str:
+def default_package(bounded_context: str) -> str:
     """The package a bus added by itself is served under — what `bus_call` names as the domain of
     its errors when the servicer says none."""
-    return package_of(Group(alias=alias_of(bus_name)))
+    return package_of(Group(alias=alias_of(bounded_context)))
 
 
 def path_of(package: str, service: str, method: str) -> str:
@@ -227,7 +227,7 @@ class GrpcWire(Wire[GrpcBinding]):
                 service=f"{package}.{resolved.binding.service}",
                 method=str(resolved.binding.method),
                 path=path,
-                framework=resolved.operation.bus,
+                bounded_context=resolved.operation.bounded_context,
                 operation=resolved.operation,
                 deprecated=resolved.binding.deprecated is not None,
             )

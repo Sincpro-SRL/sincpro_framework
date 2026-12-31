@@ -57,7 +57,7 @@ kept in sync by discipline.
 **One operation, many wires.** The operation is the Feature or ApplicationService and its
 DTO. `@mcp()` is a declaration on it, beside `@rpc()`, `@grpc()` or `@rest.post(...)`. Each
 gateway derives its own surface from the same typed registration, and every surface calls
-`bus(dto)`. A permission, an idempotency key or a tenant filter is declared once and holds on
+`billing(dto)`. A permission, an idempotency key or a tenant filter is declared once and holds on
 every wire. The REST, JSON-RPC, gRPC and MCP clients of one context never disagree on what the
 operation accepts.
 
@@ -130,7 +130,7 @@ sequenceDiagram
     Host->>Host: validate arguments against the signature
     Host->>Wire: tool function (async)
     Wire->>Wire: identity of the call (bearer, credentials or process)
-    Wire->>Bus: bus(CommandRegisterPayment) on an async thread
+    Wire->>Bus: billing(CommandRegisterPayment) on an async thread
     Bus->>Bus: AccessControl, idempotency, tenancy, span
     Bus->>F: execute(dto)
     alt answered
@@ -385,16 +385,16 @@ A desktop client configuration that launches the stdio server:
 
 | Symbol | Role |
 |---|---|
-| `McpGateway(instances, layers=, title="sincpro-mcp", version="1.0.0", exposure=Exposure.DECLARED, port=None)` | The declared surface of one or more buses as tools. `port` is a `McpWire` subclass that derives names its own way. |
-| `.add(alias, framework_instance=None, include=, exclude=, wrap=)` | Publish a bus under an alias, narrowed and with wrapped runs. |
-| `.group(bus, prefix=)` | The prefix used when a derived tool name clashes with another context's. |
+| `McpGateway(bounded_contexts, layers=, title="sincpro-mcp", version="1.0.0", exposure=Exposure.DECLARED, port=None)` | The declared surface of one or more buses as tools. `port` is a `McpWire` subclass that derives names its own way. |
+| `.add(alias, bounded_context=None, include=, exclude=, wrap=)` | Publish one under an alias, narrowed and with wrapped runs. |
+| `.group(billing, prefix=)` | The prefix used when a derived tool name clashes with another context's. |
 | `.override(Command, **fields)` / `.bind(Command, McpBinding(...))` | Shape a binding / publish one without a decorator. |
 | `.tools()` | `list[McpTool]`, validated; `ProgrammingError` with every reason when the surface does not hold. |
 | `.tool_names()` | The settled names, prefixes applied. |
 | `.surface()`, `.manifest()`, `.verify()`, `.addresses()` | The resolved surface, its inventory as `ManifestEntry` rows, the reasons it would be refused, `{"tool": name}` per Command. |
 | `.server(name=None, auth=None, base_url=None)` | A FastMCP server, returned and not run. `auth` is an `AccessControl` whose providers verify bearer tokens. |
 | `.run(name=None, **kwargs)` | Build and run; kwargs go to `FastMCP.run` (`transport`, `host`, `port`, `path`). stdio without `transport`. |
-| `Entrypoint(bus)` | The catalog of one bus with no declaration: every JSON-safe use case, named by its DTO class (`CommandRegisterPayment`). `.include()`, `.exclude()`, `.wrap()`, `.tools()`, `.to_callables()`, `.server()`, `.run()`. |
+| `Entrypoint(billing)` | The catalog of one bus with no declaration: every JSON-safe use case, named by its DTO class (`CommandRegisterPayment`). `.include()`, `.exclude()`, `.wrap()`, `.tools()`, `.to_callables()`, `.server()`, `.run()`. |
 
 ### Declaration
 
@@ -422,7 +422,7 @@ A desktop client configuration that launches the stdio server:
 | `openWorldHint` | Declared, `False` by default |
 | `tags` | The layer (`features`, `app_services`) and the entities the operation concerns |
 | `meta["x-sincpro-tenancy"]` | What tenancy does with the operation, when a `Tenancy` is on the bus |
-| resource `metamodel://<alias>` | `metamodel_of(bus, operations)` for the tools of that context |
+| resource `metamodel://<alias>` | `metamodel_of(billing, operations)` for the tools of that context |
 
 ### Build refusals (`ProgrammingError`, every reason at once)
 

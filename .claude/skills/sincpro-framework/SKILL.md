@@ -57,14 +57,14 @@ What it is not:
 |---|---|---|---|
 | `BoundedContext` | One bounded context, as an object: registers handlers by DTO, holds dependencies and is called, `billing(dto, Response)`. Its **bus** runs each call with span, error report and context. | class | `from sincpro_framework import BoundedContext` |
 | Bounded context | A vocabulary with its own lifecycle: a folder with its own `BoundedContext`, `infrastructure/` and `services/`. | convention | — |
-| `Feature` | One atomic use case. `@bus.feature(Command)` on a class with `execute(self, dto)`. Talks to adapters and domain. | base class | `from sincpro_framework import Feature` |
-| `ApplicationService` | Composes two or more Features of the **same** bus that succeed or fail together, through `self.feature_bus`. `@bus.app_service(Command)`. | base class | `from sincpro_framework import ApplicationService` |
+| `Feature` | One atomic use case. `@billing.feature(Command)` on a class with `execute(self, dto)`. Talks to adapters and domain. | base class | `from sincpro_framework import Feature` |
+| `ApplicationService` | Composes two or more Features of the **same** bus that succeed or fail together, through `self.feature_bus`. `@billing.app_service(Command)`. | base class | `from sincpro_framework import ApplicationService` |
 | `DataTransferObject` | Pydantic model for every value a project declares: Commands, Queries, Responses, messages, settings and their items. A `@dataclass` is for an entity, a domain event, an object holding live ones (session, lock, function, class) or a list shared with who gave it. | base class | `from sincpro_framework import DataTransferObject` |
 | `ImmutableDataTransferObject` | A DTO that never changes: equal by its values, a dictionary's key; `model_copy(update={…})` answers another. Never pass `frozen=True` to a class. | base class | `from sincpro_framework import ImmutableDataTransferObject` |
 | Command / Response naming | `Command<VerbNoun>` in, `Response<VerbNoun>` out. Sincpro convention; the framework routes by class and never requires the prefix. | convention | — |
 | `Query` | DTO for a read: carries `criteria: Criteria`. Answered with `ResponsePaginatedQuery`. | base class | `from sincpro_framework.ddd import Query, ResponsePaginatedQuery` |
 | `DependencyContextType` | Per-context typing mixin declaring each injected attribute (`token_adapter: TokenAdapter`). Never instantiated; mixed into the context's `Feature`/`ApplicationService` bases. | convention | defined in `infrastructure/dependencies.py` |
-| Dependencies registry | `bus.add_dependency("name", instance)` → `self.name` inside a handler, `bus.deps.name` outside. Registering a name twice raises. | method | on `BoundedContext` |
+| Dependencies registry | `billing.add_dependency("name", instance)` → `self.name` inside a handler, `billing.deps.name` outside. Registering a name twice raises. | method | on `BoundedContext` |
 | `feature_bus` / `app_service_bus` | The two halves of the root bus. `self.feature_bus` is injected into every ApplicationService and executes **Features only**; `app_service_bus` is internal and never injected — an ApplicationService cannot call another one. | attribute | `from sincpro_framework.bus import FeatureBus` (typing only) |
 | `Entity` / aggregate | `@dataclass` with `id`, `created_at`, `updated_at`. The aggregate is the Entity a `Repository` reads and writes as one unit. Not a DTO. | base class | `from sincpro_framework.ddd import Entity` |
 | `IRepository` | The read/write aggregate port. `Analyzes`, `WritesInBulk` and `Transacts` are separate capabilities; the SQL adapter is `orm.Repository`. | port | `from sincpro_framework.ddd import IRepository` |
@@ -84,7 +84,7 @@ What it is not:
 |---|---|---|
 | `domain/` | DTOs shared by several use cases, aggregates, value objects, ports (`Protocol`) the use cases call, pure rules, policy constants | its own `domain/`, a lower context's `domain/`, `sincpro_framework.ddd` |
 | `adapters/` | One class per external system or replaceable mechanism (client, repository impl, classifier) | `domain/`; never another adapter |
-| `services/` | One file per use case: DTOs + `@bus.feature`/`@bus.app_service` handler — **only that**: no module-level function, no helper module shared by use cases | `domain/`, the context package (for `bus`, `Feature`), other services' **DTOs only** |
+| `services/` | One file per use case: DTOs + `@billing.feature`/`@billing.app_service` handler — **only that**: no module-level function, no helper module shared by use cases | `domain/`, the context package (for `bounded_context`, `Feature`), other services' **DTOs only** |
 | `settings.py` (context root) | The context's settings shape and its object, built at `<pkg>.<ctx>` | `common/settings.py`, the framework |
 | `infrastructure/` | Wiring: `framework.py`, `dependencies.py`, tables, logger | everything inside the context |
 | `entrypoints/` | Gateways and, at most, hand-written routes that translate and call the bus | the buses and their DTOs; nothing imports `entrypoints/` |
@@ -110,7 +110,7 @@ my_service/
       domain/  adapters/  infrastructure/  services/  __init__.py
     billing/
       settings.py                        # BillingSettings(SharedSettings) + its object
-      __init__.py                        # bus = config_billing_framework(...); then services
+      __init__.py                        # billing = config_billing_framework(...); then services
       infrastructure/framework.py        # typed Feature / ApplicationService bases
       infrastructure/dependencies.py     # BillingDependencyContextType + register_dependencies
       infrastructure/tables.py           # tables + Active Record bindings (when it persists)
@@ -149,7 +149,7 @@ HTTP / MCP / RPC / cron / test / another context
         │  Command DTO
         ▼
   gateway (entrypoints/)  ── auth, Idempotency-Key header → context, failure kind → status
-        │  bus(Command, Response)
+        │  billing(Command, Response)
         ▼
   BoundedContext ── its bus: context, interceptors, span, error report
         ├── FeatureBus ──────────► Feature.execute(dto)        (@idempotency.once wraps it here)
@@ -191,13 +191,13 @@ Silent ones first: the top rows work in a demo and fail in production without ra
 |---|---|---|
 | Registering a Feature/ApplicationService or a `BoundedContext` inside `entrypoints/` to get a route | A second surface: MCP, RPC and tests never see it, and it exists only if that module was imported | Decorate the existing handler in `services/` with `@rest.post(...)`/`@mcp()`; `entrypoints/` only builds the gateway (`sincpro-framework-entrypoints`) |
 | Writing `@app.exception_handler(...)` or catching to build a JSON error | Two classifications drift; the gateway's RFC 9457 problems, logging and Sentry rules are bypassed | Subclass `DomainError`, declare `failure_kind`; raise it from the Feature |
-| Calling `Feature().execute(dto)` or `handler.execute(...)` directly, in code or tests | No span, no Sentry event, no context, no interceptors, no auth; dependencies are missing | `bus(Command(...), Response)`; `self.feature_bus(...)` inside an ApplicationService |
+| Calling `Feature().execute(dto)` or `handler.execute(...)` directly, in code or tests | No span, no Sentry event, no context, no interceptors, no auth; dependencies are missing | `billing(Command(...), Response)`; `self.feature_bus(...)` inside an ApplicationService |
 | Importing a Feature class (or a helper function) from another service | Bypasses the bus: no span, no error report, no interceptors | Import that use case's DTOs and execute them on the bus |
 | A function `def x(feature_bus, ...)` or `def x(client, ...)` exported from `services/` or `domain/` | Hidden dispatcher; orchestration nobody traces | Execute the Command; shared I/O is an adapter |
 | A module-level `def` (or a helper module) in `services/` that two use cases share — `def chosen_dues(repository, selection)` | Outside the bus: no span, no context, no interceptor, an untyped dependency; the rule it holds has no owner, and the next use case copies it | Only Features and ApplicationServices live in `services/`. A rule over what was read → a method on the domain model (`selection.pending_of(read)`), the read stays in each handler; logic of one handler → its own method; shared I/O → an adapter; a whole step reused → a Feature an ApplicationService composes |
 | Writing request data to `self` in `execute` | Concurrent calls read each other's data | Locals; pass values as arguments |
 | `class X(sincpro_framework.Feature)` in `services/`, or `Feature[Command, Response]` with two parameters | No typed dependencies — `self.<dep>` without autocomplete, a rename missed; two parameters is a `TypeError` | Inherit the context's `Feature` from `framework.py`; type `self.context` with all three parameters or none |
-| Registering after the first execution or after a gateway was built, expecting the error at startup | The registration answers from the next execution, and its wiring error waits for it | Follow the bootstrap order above; `bus.build_root_bus()` after installing modules |
+| Registering after the first execution or after a gateway was built, expecting the error at startup | The registration answers from the next execution, and its wiring error waits for it | Follow the bootstrap order above; `billing.build_root_bus()` after installing modules |
 | An ApplicationService calling another ApplicationService | `feature_bus` only knows Features: `UnknownDTOToExecute` at runtime | Compose Features; or make the outer use case the only ApplicationService |
 | Swallowing an exception in an error handler that only logs | The handler's return becomes the answer: `None` | Re-raise to delegate (`sincpro-framework-core`) |
 | Reaching into another context's `services/` or adapters instead of its bus | Couples to internals; the context cannot be extracted as a service | `add_dependency("common", common)` and `self.common(Command(...), Response)` |
@@ -216,7 +216,7 @@ Ask in order. Stop at the first yes.
 2. **I/O against an external system, or a replaceable mechanism?** → named adapter in `adapters/`,
    registered in `dependencies.py`; typed against a port when a double is a real consumer.
 3. **One atomic operation?** → `Feature`: one file in `services/` with the Command, the Response,
-   `@bus.feature(Command)` and `class VerbNoun(Feature)`.
+   `@billing.feature(Command)` and `class VerbNoun(Feature)`.
 4. **Two or more use cases that must succeed or fail together?** → `ApplicationService`, executing
    child Commands on `self.feature_bus`.
 5. **A whole new vocabulary with its own lifecycle?** → new bounded context (own bus).
@@ -232,12 +232,12 @@ Anything that fits none of these: stop and ask. Do not invent a fourth kind of s
 | Know where a file goes, pick the repo variant | [references/module-structure.md](references/module-structure.md) |
 | Decide a cross-context import, `common/`, domain vs adapters | [references/context-boundaries.md](references/context-boundaries.md) |
 | The context, the memory of what is running: what is known of a call (`use_context()`, levels, threads, providers, propagation) and where everything that outlives it is saved (`store_context_in`: cache, drafts, sessions, leases…) | `sincpro-framework-context` |
-| Interceptors, `replaces=`, error handlers, opening `bus.context` | `sincpro-framework-core` |
+| Interceptors, `replaces=`, error handlers, opening `billing.context` | `sincpro-framework-core` |
 | Show what a write would do before it runs (`DryRunnable`, `preview`, `Preview`) | `sincpro-framework-core` |
 | Aggregate, table, repository, unit of work, hooks, mixins | `sincpro-framework-persistence` |
 | Filter, order, page, count, aggregate, relations | `sincpro-framework-criteria` |
 | Domain events, publishing on commit, forwarding, event sourcing, brokers | `sincpro-framework-domain-events` |
-| Cache a function or a Query's answer (`bus.cache`), idempotency (`bus.idempotency`) | `sincpro-framework-caching` |
+| Cache a function or a Query's answer (`billing.cache`), idempotency (`billing.idempotency`) | `sincpro-framework-caching` |
 | Traces, errors, logs, metrics | `sincpro-framework-observability` |
 | Configuration, secrets, environment | `sincpro-framework-settings` |
 | REST / RPC / gRPC / MCP / queue, context map | `sincpro-framework-entrypoints` |

@@ -82,13 +82,16 @@ def test_every_execution_is_one_with_its_parent_named(seen):
     sales(CommandConfirmSale())
 
     head, first, second, reserve = seen
-    assert (head.use_case, head.level, head.bus) == (
+    assert (head.use_case, head.level, head.bounded_context) == (
         "CommandConfirmSale",
         ContextLevel.APPLICATION,
         "identity-sales",
     )
     assert head.causation_id is None and head.correlation_id == head.execution_id
-    assert (first.level, reserve.bus) == (ContextLevel.FEATURE, "identity-warehouse")
+    assert (first.level, reserve.bounded_context) == (
+        ContextLevel.FEATURE,
+        "identity-warehouse",
+    )
     assert len({one.execution_id for one in seen}) == 4
     for child in (first, second, reserve):
         assert child.causation_id == head.execution_id

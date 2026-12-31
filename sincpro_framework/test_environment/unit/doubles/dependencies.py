@@ -15,19 +15,19 @@ from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.test_environment.unit import exceptions
 
 
-def _built_handlers(framework: BoundedContext) -> list[Any]:
-    """Every Feature and ApplicationService instance of ``framework``'s bus, built now if it
+def _built_handlers(bounded_context: BoundedContext) -> list[Any]:
+    """Every Feature and ApplicationService instance of `bounded_context`'s bus, built now if it
     was not — refused for a bus hosted by another service, whose handlers are not here."""
-    if framework.is_reference:
+    if bounded_context.is_reference:
         raise exceptions.SincproFrameworkNotBuilt(
-            f"'{framework.name}' is hosted by another service: nothing of it is built here, so "
+            f"'{bounded_context.name}' is hosted by another service: nothing of it is built here, so "
             "it has no dependency to replace — replace it where it runs"
         )
-    framework.build_root_bus()
-    bus = framework.bus
+    bounded_context.build_root_bus()
+    bus = bounded_context.bus
     if bus is None:
         raise exceptions.SincproFrameworkNotBuilt(
-            f"'{framework.name}' was built, but it has no bus"
+            f"'{bounded_context.name}' was built, but it has no bus"
         )
     features = bus.feature_bus.feature_registry.values()
     app_services = bus.app_service_bus.app_service_registry.values()
@@ -36,9 +36,9 @@ def _built_handlers(framework: BoundedContext) -> list[Any]:
 
 @contextmanager
 def override_dependencies(
-    framework: BoundedContext, **doubles: Any
+    bounded_context: BoundedContext, **doubles: Any
 ) -> Generator[BoundedContext, None, None]:
-    """Every Feature and ApplicationService of ``framework`` sees ``doubles`` inside the block.
+    """Every Feature and ApplicationService of `bounded_context` sees ``doubles`` inside the block.
 
     Context: meant for tests. Each double takes the place of the real one for the executions
     that start inside the block; one already running retains what it had.
@@ -55,27 +55,27 @@ def override_dependencies(
         with override_dependencies(sales, partner_lookup=FakePartnerLookup()):
             result = sales(CommandCreateContact(name="Ana"), ResponseCreateContact)
     """
-    unknown = sorted(set(doubles) - set(framework.dynamic_dep_registry))
+    unknown = sorted(set(doubles) - set(bounded_context.dynamic_dep_registry))
     if unknown:
-        available = ", ".join(sorted(framework.dynamic_dep_registry)) or "(none)"
+        available = ", ".join(sorted(bounded_context.dynamic_dep_registry)) or "(none)"
         raise exceptions.DependencyNotRegistered(
             f"Cannot override {', '.join(unknown)}: not registered with add_dependency. "
             f"Available: {available}"
         )
-    if framework.is_reference:
+    if bounded_context.is_reference:
         raise exceptions.SincproFrameworkNotBuilt(
-            f"'{framework.name}' is hosted by another service: nothing of it is built here, so "
+            f"'{bounded_context.name}' is hosted by another service: nothing of it is built here, so "
             "it has no dependency to replace — replace it where it runs"
         )
 
-    previous = {name: framework.dynamic_dep_registry[name] for name in doubles}
+    previous = {name: bounded_context.dynamic_dep_registry[name] for name in doubles}
     for name, double in doubles.items():
-        framework.add_dependency(name, double, replaces=previous[name])
+        bounded_context.add_dependency(name, double, replaces=previous[name])
     try:
-        yield framework
+        yield bounded_context
     finally:
         for name, real in previous.items():
-            framework.add_dependency(name, real, replaces=doubles[name])
+            bounded_context.add_dependency(name, real, replaces=doubles[name])
 
 
 def _declared(handler: type) -> set[str]:
@@ -89,8 +89,8 @@ def _declared(handler: type) -> set[str]:
     return names
 
 
-def unregistered_dependencies(framework: BoundedContext) -> dict[str, tuple[str, ...]]:
-    """Each handler that declares a dependency nobody registered on ``framework`` → those
+def unregistered_dependencies(bounded_context: BoundedContext) -> dict[str, tuple[str, ...]]:
+    """Each handler that declares a dependency nobody registered on `bounded_context` → those
     names, sorted — empty when the wiring is whole.
 
         assert unregistered_dependencies(billing) == {}
@@ -100,9 +100,9 @@ def unregistered_dependencies(framework: BoundedContext) -> dict[str, tuple[str,
     runs. Spring and NestJS refuse to start instead; here it is one assertion in the project's
     suite, so a service that registers some dependencies late still starts as it does.
     """
-    registered = set(framework.dynamic_dep_registry)
+    registered = set(bounded_context.dynamic_dep_registry)
     missing: dict[str, tuple[str, ...]] = {}
-    for handler in _built_handlers(framework):
+    for handler in _built_handlers(bounded_context):
         declared = type(handler)
         absent = sorted(_declared(declared) - registered)
         if absent:

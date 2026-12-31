@@ -120,7 +120,7 @@ class KeyValueStore(Protocol):
     def shared(self) -> bool:
         """Whether other processes read what is written here — every engine but one in this
         process's memory. A component that stores objects rather than bytes when nothing
-        leaves the process (`Cache` behind `bus.cache`) asks this.
+        leaves the process (`Cache` behind `billing.cache`) asks this.
 
             RedisKeyValue(redis).shared()   ->  True
             InMemoryKeyValue().shared()     ->  False

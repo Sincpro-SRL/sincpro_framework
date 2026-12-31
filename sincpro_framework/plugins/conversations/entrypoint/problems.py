@@ -30,12 +30,12 @@ if TYPE_CHECKING:
     from sincpro_framework.bounded_context import BoundedContext
 
 
-def _stored(bus: "BoundedContext") -> list[type]:
-    """Every class the conversations of `bus` read and write in its repository: each timeline's
+def _stored(bounded_context: "BoundedContext") -> list[type]:
+    """Every class the conversations of `bounded_context` read and write in its repository: each timeline's
     message class, and what the events, the inbox, the listing and the deliveries keep — the
     deliveries once a subscriber tells through a channel."""
     found: list[type] = []
-    for dto, handler in bus.feature_handlers().items():
+    for dto, handler in bounded_context.feature_handlers().items():
         held: list[type | None] = []
         if issubclass(handler, EntityConversation) and issubclass(dto, Timeline):
             held.append(generic_arguments(declared_by(dto)[1], ResponseTimeline)[0])
@@ -57,8 +57,8 @@ def _stored(bus: "BoundedContext") -> list[type]:
     return found
 
 
-def find_conversation_problems(bus: "BoundedContext") -> list[str]:
-    """What the conversations `bus` registered leave that will hurt, one sentence each.
+def find_conversation_problems(bounded_context: "BoundedContext") -> list[str]:
+    """What the conversations `bounded_context` registered leave that will hurt, one sentence each.
 
     - A conversation whose `may` is the framework's: whoever reads the record writes and reads
       its internal notes.
@@ -73,7 +73,7 @@ def find_conversation_problems(bus: "BoundedContext") -> list[str]:
       the first call that needs it fails.
     """
     problems: list[str] = []
-    handlers = set(bus.feature_handlers().values())
+    handlers = set(bounded_context.feature_handlers().values())
     conversations = sorted(
         (one for one in handlers if issubclass(one, EntityConversation)),
         key=lambda one: one.__name__,
@@ -81,46 +81,46 @@ def find_conversation_problems(bus: "BoundedContext") -> list[str]:
     for conversation in conversations:
         if conversation.may is EntityConversation.may:
             problems.append(
-                f"{bus.name}.{conversation.__name__} does not override may: whoever reads the "
+                f"{bounded_context.name}.{conversation.__name__} does not override may: whoever reads the "
                 "record writes and reads its internal notes"
             )
     if conversations and not any(issubclass(one, ConversationEvents) for one in handlers):
         problems.append(
-            f"{bus.name} holds conversations and registers no ConversationEvents: nobody "
+            f"{bounded_context.name} holds conversations and registers no ConversationEvents: nobody "
             "follows them, nobody is told, and a screen streaming one never hears it changed"
         )
     heard = {
         dto
-        for dto, handler in bus.feature_handlers().items()
+        for dto, handler in bounded_context.feature_handlers().items()
         if issubclass(handler, ConversationEvents) and issubclass(dto, MessageEvent)
     }
     if heard:
-        for kind in _stored(bus):
+        for kind in _stored(bounded_context):
             recorded = getattr(kind, "event_class", None)
             if isinstance(recorded, type) and recorded not in heard:
                 problems.append(
-                    f"{bus.name} keeps {kind.__name__}, which records {recorded.__name__} and no "
+                    f"{bounded_context.name} keeps {kind.__name__}, which records {recorded.__name__} and no "
                     f"ConversationEvents hears it: say event_class = "
                     f"{' or '.join(sorted(one.__name__ for one in heard))}"
                 )
         for event in sorted(heard, key=lambda one: one.__name__):
             if not issubclass(event, DeliverableEventMixin):
                 problems.append(
-                    f"{bus.name} hears {event.__name__}, which is not deliverable: "
+                    f"{bounded_context.name} hears {event.__name__}, which is not deliverable: "
                     "publish_on_commit never hands it on — class "
                     f"{event.__name__}(DeliverableEventMixin, MessageEvent)"
                 )
-    repository = bus.dynamic_dep_registry.get("repository")
+    repository = bounded_context.dynamic_dep_registry.get("repository")
     if not isinstance(repository, IRepository):
         return problems
-    for kind in _stored(bus):
+    for kind in _stored(bounded_context):
         try:
             repository.search(
                 kind, Criteria(pagination=Pagination(limit=1), count=CountMode.NONE)
             )
         except Exception as error:
             problems.append(
-                f"{bus.name} keeps {kind.__name__} in its repository, which does not read it "
+                f"{bounded_context.name} keeps {kind.__name__} in its repository, which does not read it "
                 f"— map its table: {type(error).__name__}: {error}"
             )
     return problems

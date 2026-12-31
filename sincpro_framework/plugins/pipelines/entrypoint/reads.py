@@ -49,7 +49,7 @@ class PipelineReads(Feature):
         """
         execution = context_executions.current()
         return registered_name(
-            type(dto).pipeline_command(), execution.bus if execution else ""
+            type(dto).pipeline_command(), execution.bounded_context if execution else ""
         )
 
     def get(self, dto: Any) -> PipelineRun:

@@ -10,8 +10,8 @@ from sincpro_framework.plugins.auth import OPEN, AccessControl, DeclarationKind
 from sincpro_framework.plugins.tenancy import Tenancy
 
 
-def operation_security(bus: Any, dto: type) -> dict[str, Any]:
-    """`security` and `x-sincpro-requires` of the operation answering `dto` on `bus`, when the
+def operation_security(bounded_context: Any, dto: type) -> dict[str, Any]:
+    """`security` and `x-sincpro-requires` of the operation answering `dto` on `bounded_context`, when the
     bus is guarded — the fragment every OpenAPI host of the REST wire shares.
 
         operation_security(billing, CommandIssueInvoice)    # @auth.requires("invoice.issue")
@@ -32,7 +32,7 @@ def operation_security(bus: Any, dto: type) -> dict[str, Any]:
     Final: a `requires` declaration also says its requirements and what happens when they
     are denied.
     """
-    access = AccessControl.of(bus)
+    access = AccessControl.of(bounded_context)
     if access is None:
         return {"security": [], "x-sincpro-access": OPEN}
     declaration = access.requirements_of(dto)
@@ -47,21 +47,21 @@ def operation_security(bus: Any, dto: type) -> dict[str, Any]:
     return described
 
 
-def operation_tenancy(bus: Any, dto: type) -> dict[str, str]:
-    """`x-sincpro-tenancy` of the operation answering `dto` on `bus` — what tenancy does with it,
+def operation_tenancy(bounded_context: Any, dto: type) -> dict[str, str]:
+    """`x-sincpro-tenancy` of the operation answering `dto` on `bounded_context` — what tenancy does with it,
     in `tenancy.describe()`'s words —, when a `Tenancy` is on the bus: a frontend reads whether
     it must name a tenant; nothing when no `Tenancy` is.
 
         operation_tenancy(billing, CommandIssueInvoice)   ->  {"x-sincpro-tenancy": "isolated"}
         operation_tenancy(<a bus with no Tenancy>, X)     ->  {}
     """
-    tenancy = Tenancy.of(bus)
-    decided = None if tenancy is None else tenancy.decision_of(bus, dto)
+    tenancy = Tenancy.of(bounded_context)
+    decided = None if tenancy is None else tenancy.decision_of(bounded_context, dto)
     return {} if decided is None else {"x-sincpro-tenancy": decided}
 
 
-def security_schemes(buses: Iterable[Any]) -> dict[str, Any]:
-    """Every provider of the guarded `buses` as an OpenAPI security scheme, once each.
+def security_schemes(bounded_contexts: Iterable[Any]) -> dict[str, Any]:
+    """Every provider of the guarded `bounded_contexts` as an OpenAPI security scheme, once each.
 
         security_schemes([billing, sales])      # StaticProvider and an ApiKeyProvider
         ->  {"static": {"type": "http", "scheme": "bearer"},
@@ -71,8 +71,8 @@ def security_schemes(buses: Iterable[Any]) -> dict[str, Any]:
     out.
     """
     schemes: dict[str, Any] = {}
-    for bus in buses:
-        access = AccessControl.of(bus)
+    for bounded_context in bounded_contexts:
+        access = AccessControl.of(bounded_context)
         for provider in access.providers if access else ():
             scheme = provider.security_scheme()
             if scheme is not None:

@@ -200,7 +200,7 @@ else:
 
 | API | Behavior |
 |---|---|
-| `bus.configure_active_record_model(Mixin, repository)` | Binds the context's mixin, and every model that inherits it, to `repository` — the instance its Features use. Binding another repository to the same mixin is refused |
+| `billing.configure_active_record_model(Mixin, repository)` | Binds the context's mixin, and every model that inherits it, to `repository` — the instance its Features use. Binding another repository to the same mixin is refused |
 | `Model.get(id, detail=...)` | The aggregate or `None`, with the repository's locking options |
 | `Model.browse(ids)` | The visible records in the order asked; check completeness when every key is required |
 | `Model.search(criteria)` | One page (`EntityCollection`) with its metadata |

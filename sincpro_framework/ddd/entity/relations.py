@@ -91,9 +91,9 @@ class Resolver(Protocol):
 class BusResolver:
     """A command on another bounded context's bus, carrying the reflected criteria."""
 
-    def __init__(self, bus: Any, command: type) -> None:
+    def __init__(self, bounded_context: Any, command: type) -> None:
         """`command` is the other context's search DTO; it is built with `criteria=` alone."""
-        self.bus = bus
+        self.bounded_context = bounded_context
         self.command = command
 
     def __call__(self, keys: Sequence[Any], criteria: Criteria) -> Any:
@@ -103,7 +103,7 @@ class BusResolver:
             BusResolver(projects_bus, CommandSearchEvents)(["p1"], criteria)
             ->  projects_bus(CommandSearchEvents(criteria=criteria))
         """
-        return self.bus(self.command(criteria=criteria))
+        return self.bounded_context(self.command(criteria=criteria))
 
 
 class RelationKind(StrEnum):
@@ -206,7 +206,7 @@ class Relation:
     def bus(
         cls,
         related: type,
-        bus: Any,
+        bounded_context: Any,
         command: type,
         identified_by: str = "",
         scope: Criteria | None = None,
@@ -220,7 +220,7 @@ class Relation:
             RelationKind.RESOLVER,
             related,
             identified_by,
-            BusResolver(bus, command),
+            BusResolver(bounded_context, command),
             scope=scope,
             parent_field=parent_field,
             related_field=related_field,

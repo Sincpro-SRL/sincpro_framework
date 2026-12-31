@@ -353,14 +353,14 @@ efficiency. Here are its core features:
 
 See [docs/core/interceptors.md](docs/core/interceptors.md) for the contract and runnable recipes.
 
-- `@bus.interceptor(CommandX)` runs a function **around** one use case — `@bus.interceptor()`
+- `@billing.interceptor(CommandX)` runs a function **around** one use case — `@billing.interceptor()`
   around all of them — however it is executed: at the entry, from an ApplicationService, a workflow
   step or a scheduled tick.
 - It can veto, adjust the Command (`model_copy`), adjust the response, or answer by itself; it
   never changes their class.
 - Recipes: credit check, audit trail, idempotency, cache, retry on a stale write, feature flags,
   timing.
-- `@bus.feature(CommandX, replaces=CoreFeature)` has another handler answer **instead** of the
+- `@billing.feature(CommandX, replaces=CoreFeature)` has another handler answer **instead** of the
   core's — explicitly: the build log, the span and `introspection.describe()` say who replaced it.
 
 ### 📡 The Context: the Memory of What Is Running
@@ -540,7 +540,7 @@ See [docs/application_components/brokers.md](docs/application_components/brokers
 See [Cache](docs/application_components/reliability/cache.md) and [Idempotency](docs/application_components/reliability/idempotency.md).
 
 - Infrastructure the use case never sees: the composition says which Queries cache their answers —
-  `bus.cache.queries(Query, QueryCachePolicy(ttl=…))`.
+  `billing.cache.queries(Query, QueryCachePolicy(ttl=…))`.
 - An answer is partitioned by tenant unless its policy says `owned_by=()` (reference data), and by
   caller under auth's record or field rules: no caller is served an answer computed for another.
 - An answer is tagged by the aggregates the repository noted it read, and invalidated when a commit
@@ -570,7 +570,7 @@ See [Authentication and authorization](docs/application_components/identity/READ
 
 See [Tenancy](docs/application_components/identity/tenancy.md).
 
-- Opt-in: `tenancy.on(bus)`. The tenant is resolved from the verified token, a header, the
+- Opt-in: `tenancy.on(billing)`. The tenant is resolved from the verified token, a header, the
   subdomain or the deployment (`TenantIdentifier`); `Memberships` decides which tenants a caller may
   act in, and a tenant named by a caller who is no member is refused.
 - Isolation is a data filter — a global query filter, as EF Core and ABP call it — applied to every
@@ -698,7 +698,7 @@ my_service/
     └── http/app.py                     # optional: publishes the buses over HTTP
 ```
 
-A library imported in-process (an SDK) uses `apps/<context>/` instead of `domains/<context>/`
+A library imported in-process (an SDK) uses `apps/<bounded_context>/` instead of `domains/<bounded_context>/`
 and has no `entrypoints/`; a service with truly one context puts the layers at the package root.
 [The three layouts](docs/core/application-architecture.md#the-shape-of-a-service)
 
@@ -789,7 +789,7 @@ class ApplicationService(_ApplicationService, PaymentsDependencyContextType):
 
 
 class Hook(_Hook, PaymentsDependencyContextType):
-    """Base repository hook of this context: typed deps, `self.context`, `self.bus`."""
+    """Base repository hook of this context: typed deps, `self.context`, `self.bounded_context`."""
 
 
 def config_payments_framework(name: str) -> BoundedContext[PaymentsDependencyContextType]:
@@ -1343,12 +1343,12 @@ store into one timeline and moves the whole system along it.
 ```python
 from pathlib import Path
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations, command_line
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations, command_line
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
 )
 
-billing_migrations = ContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
+billing_migrations = BoundedContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
 billing_migrations.store("main", AlembicEngine(billing_tables, database))
 
 migrations = Migrations([common_migrations, billing_migrations])      # entrypoints/migrations.py
@@ -1490,12 +1490,12 @@ context map. `SINCPRO_CONTEXT_MAP` can override the address per context.
 
 ```yaml
 context_map:
-  - context: billing
+  - bounded_context: billing
     at: grpcs://billing.internal:443?timeout=5
 ```
 
 The Billing service hosts the context with `billing.serve(address)`. `Attach.THREAD` runs the
-host beside an existing server, `serve_contexts(..., Attach.PROCESS)` attaches a subprocess, and
+host beside an existing server, `serve_bounded_contexts(..., Attach.PROCESS)` attaches a subprocess, and
 `open_host_routes([billing])` mounts the HTTP host on an app. A gRPC host can terminate TLS
 directly with `tls=HostTls(certificate_chain, private_key)`. The call forwards the DTO and its
 execution context. The host validates the DTO and runs its own unit of work. Callers receive

@@ -159,59 +159,63 @@ def issued(bus: BoundedContext, tenant: str) -> list[str]:
 
 
 class TestAnIsolatedBus(TenantIsolationContract):
-    def make_bus(self):
+    def make_bounded_context(self):
         return billing("isolation-contract-isolated")
 
-    def seed(self, bus, tenant):
-        return issued(bus, tenant)
+    def seed(self, bounded_context, tenant):
+        return issued(bounded_context, tenant)
 
 
 class LeftAlone(TenantIsolationContract):
     """A bus that leaves alone what declares nothing: its reads read every tenant."""
 
-    def make_bus(self):
+    def make_bounded_context(self):
         return billing("isolation-contract-left-alone", WhenUndeclared.IGNORE)
 
-    def seed(self, bus, tenant):
-        return issued(bus, tenant)
+    def seed(self, bounded_context, tenant):
+        return issued(bounded_context, tenant)
 
 
 class ExportLeftAlone(LeftAlone):
     """Only the export runs: its rows, not its media type, are what it answered."""
 
-    def reads(self, bus):
-        return [one for one in super().reads(bus) if isinstance(one, QueryExportInvoices)]
+    def reads(self, bounded_context):
+        return [
+            one
+            for one in super().reads(bounded_context)
+            if isinstance(one, QueryExportInvoices)
+        ]
 
 
 class ProvesNothing(TenantIsolationContract):
     """A seed that names records no read answers."""
 
-    def make_bus(self):
+    def make_bounded_context(self):
         return billing("isolation-contract-proves-nothing")
 
-    def seed(self, bus, tenant):
+    def seed(self, bounded_context, tenant):
         return [f"never-saved-{tenant}"]
 
 
 class TellsItExists(TenantIsolationContract):
-    def make_bus(self):
+    def make_bounded_context(self):
         return telling_it_exists("isolation-contract-tells-it-exists")
 
-    def seed(self, bus, tenant):
-        return issued(bus, tenant)
+    def seed(self, bounded_context, tenant):
+        return issued(bounded_context, tenant)
 
-    def reads_of(self, bus, record):
-        return super().reads_of(bus, record) + [QueryInvoiceOf(id=record)]
+    def reads_of(self, bounded_context, record):
+        return super().reads_of(bounded_context, record) + [QueryInvoiceOf(id=record)]
 
 
 class NoTenancy(TenantIsolationContract):
-    def make_bus(self):
+    def make_bounded_context(self):
         return BoundedContext("isolation-contract-no-tenancy", log_after_execution=False)
 
 
 def test_the_reads_run_are_every_read_but_the_one_declared_across_tenants():
     contract = TestAnIsolatedBus()
-    bus = contract.make_bus()
+    bus = contract.make_bounded_context()
 
     assert sorted(type(one).__name__ for one in contract.reads(bus)) == [
         "QueryExportInvoices",

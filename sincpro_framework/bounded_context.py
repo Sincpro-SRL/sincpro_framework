@@ -58,7 +58,7 @@ from .observability import Observability
 from .observability.correlation import declare_metric_labels
 from .observability.errors.record_error import ErrorKind
 from .observability.mixins.bus_observability import BusObservabilityMixin
-from .remote_execution.entrypoint.hosted_context import HostedContextMixin
+from .remote_execution.entrypoint.hosted_bounded_context import HostedBoundedContextMixin
 from .sincpro_abstractions import TypeDTO, TypeDTOResponse
 
 if TYPE_CHECKING:
@@ -84,7 +84,7 @@ class BoundedContext(
     BusInteractionsMixin,
     BusErrorHandlersMixin,
     BusObservabilityMixin,
-    HostedContextMixin,
+    HostedBoundedContextMixin,
     BusStoreMixin,
     BusCachingMixin,
     Generic[TDeps],
@@ -103,7 +103,7 @@ class BoundedContext(
     (`BusContextMixin`), interceptors (`BusInterceptorsMixin`), incomes (`BusIncomesMixin`),
     outcomes (`BusOutcomesMixin`), interactions (`BusInteractionsMixin`), error handlers
     (`BusErrorHandlersMixin`), traces (`BusObservabilityMixin`), where the context is hosted
-    (`HostedContextMixin`), where it saves what it saves (`BusStoreMixin`) and its cache and
+    (`HostedBoundedContextMixin`), where it saves what it saves (`BusStoreMixin`) and its cache and
     idempotency (`BusCachingMixin`). What stays here is what its bus is made of and answers:
     registering, building and executing.
     """

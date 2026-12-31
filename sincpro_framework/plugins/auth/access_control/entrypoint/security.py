@@ -9,8 +9,8 @@ project's and a call to another service all authenticate the same way.
         billing(command)
 
     credentials = Credentials.from_asgi(scope)              # or Credentials.from_headers(...)
-    with security.authenticated_as(bus, credentials):       # the bus's AccessControl, if any
-        bus(command)
+    with security.authenticated_as(billing, credentials):       # the bus's AccessControl, if any
+        billing(command)
 
 Context: standard library only — a transport's own library (grpc, fastmcp, starlette) stays in
 its entrypoint, so a project that installs none of them imports this all the same. A bus nobody
@@ -83,9 +83,9 @@ class SecurityContext:
 
     @contextmanager
     def authenticated_as(
-        self, bus: "BoundedContext", credentials: Credentials | None
+        self, bounded_context: "BoundedContext", credentials: Credentials | None
     ) -> Generator[Identity, None, None]:
-        """Act, inside the block, as whoever `credentials` say is calling `bus` — by the
+        """Act, inside the block, as whoever `credentials` say is calling `bounded_context` — by the
         `AccessControl` guarding it. No credentials, or a bus nobody guards: the identity in
         play stays — and with no credentials, what arrived as an outer layer (the
         `IdentityMiddleware` of the project's app) holds it. `Unauthenticated` when the
@@ -99,22 +99,24 @@ class SecurityContext:
 
         Context: the identity is yielded, so the transport can log or answer with it. The
         providers read what auth stores — revocations, refresh tokens, grants — on the store
-        `bus` stores its context in, where its use cases wrote it: a sign-out inside a bounded
+        `bounded_context` stores its context in, where its use cases wrote it: a sign-out inside a bounded
         context with a store of its own is what its next request reads; a bus with none reads
         the process's.
         """
-        access = AccessControl.of(bus)
+        access = AccessControl.of(bounded_context)
         if credentials is None or access is None:
             arrived = nullcontext() if credentials is None else as_arrived(credentials)
             with arrived, nullcontext(current_identity()) as unchanged:
                 yield unchanged
             return
-        caller = access.authenticate(credentials, bus)
+        caller = access.authenticate(credentials, bounded_context)
         with as_authenticated(caller, credentials) as identity:
             yield identity
 
     def challenges(
-        self, buses: Iterable["BoundedContext"], refusal: Unauthenticated | None = None
+        self,
+        bounded_contexts: Iterable["BoundedContext"],
+        refusal: Unauthenticated | None = None,
     ) -> list[str]:
         """Every `WWW-Authenticate` value the buses' providers answer a 401 with, once each.
 
@@ -125,8 +127,8 @@ class SecurityContext:
         Context: in the order the buses and their providers are given; a repeat is dropped.
         """
         found: list[str] = []
-        for bus in buses:
-            access = AccessControl.of(bus)
+        for bounded_context in bounded_contexts:
+            access = AccessControl.of(bounded_context)
             for challenge in access.challenges(refusal) if access else ():
                 if challenge not in found:
                     found.append(challenge)
@@ -144,8 +146,8 @@ class SecurityContext:
         acts for; never logged, never on the identity."""
         return current_presented_token()
 
-    def identity_headers(self, context: str) -> dict[str, str]:
-        """The headers a call to the service hosting `context` carries, so it knows who the
+    def identity_headers(self, bounded_context: str) -> dict[str, str]:
+        """The headers a call to the service hosting `bounded_context` carries, so it knows who the
         call acts for — what the identity's provider issues (`credentials_for`); empty when
         nothing is guarded, nobody is calling, or no provider issues any.
 
@@ -158,10 +160,10 @@ class SecurityContext:
             # nobody calling, or no AccessControl issuing anything  ->  {}
 
         The `AccessControl` guarding the use case in progress is asked first — it vouched for
-        the identity —, then those guarding a bus of `context`, then the rest; one that does not
+        the identity —, then those guarding `bounded_context`, then the rest; one that does not
         know the identity's provider steps aside; the first to issue wins.
         """
-        return find_identity_headers(context)
+        return find_identity_headers(bounded_context)
 
 
 security: SecurityContext = SecurityContext()

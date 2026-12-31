@@ -3,7 +3,7 @@
 ## The three files of a context
 
 ```
-<context>/
+<bounded_context>/
   __init__.py                  # the bounded context FIRST, then import services
   infrastructure/
     dependencies.py            # <Ctx>DependencyContextType + register_dependencies

@@ -85,9 +85,9 @@ def _challenges(request: Request, refusal: Exception | None = None) -> list[str]
     """The `WWW-Authenticate` challenges of a 401 — those of the buses the request called
     (noted by `bus_call`), for `refusal` when it is the auth one; `Bearer` when none says one.
     """
-    buses = getattr(request.state, BUSES_STATE, None) or ()
+    bounded_contexts = getattr(request.state, BUSES_STATE, None) or ()
     said = refusal if isinstance(refusal, Unauthenticated) else None
-    return security.challenges(buses, said) or ["Bearer"]
+    return security.challenges(bounded_contexts, said) or ["Bearer"]
 
 
 def _body(request: Request, told: problem.Problem) -> dict[str, Any]:

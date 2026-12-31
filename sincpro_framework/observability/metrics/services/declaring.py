@@ -178,8 +178,10 @@ class DeclaredInstrument:
         """Learn the use case and the attribute — the last segment of the metric's name."""
         self.owner, self.attribute = owner, name
 
-    def bound_to(self, context: str, who: BusObservability | None = None) -> BoundInstrument:
-        """The instrument as the bus `context` records it — built once per context and stored.
+    def bound_to(
+        self, bounded_context: str, who: BusObservability | None = None
+    ) -> BoundInstrument:
+        """The instrument as `bounded_context` records it — built once for each and stored.
 
         Context: one use case class can run on two buses; each gets its own series
         (`billing.issue_invoice.retries`, `sales.issue_invoice.retries`).
@@ -190,17 +192,17 @@ class DeclaredInstrument:
                 ->  ("sincpro.outcome", "sincpro.fault", "error.type")      # a timer, no by=
 
         1. A context already bound answers what it bound.
-        2. The instrument is named `{context}.{use_case}.{attribute}`; a `timer` also carries
+        2. The instrument is named `{bounded context}.{use_case}.{attribute}`; a `timer` also carries
            `sincpro.outcome`, `sincpro.fault` and `error.type` among its label keys.
-        Final: the `BoundInstrument`, stored for `context`.
+        Final: the `BoundInstrument`, stored for `bounded_context`.
         """
-        known = self._bound.get(context)
+        known = self._bound.get(bounded_context)
         if known is not None:
             return known
         owner = self.owner or object
         keys = tuple(one.key for one in self.labels)
         instrument = Instrument(
-            name=metric_name(context, owner, self.attribute),
+            name=metric_name(bounded_context, owner, self.attribute),
             kind=self.kind,
             unit=self.unit,
             description=self.description,
@@ -208,7 +210,7 @@ class DeclaredInstrument:
             buckets=self.buckets,
         )
         bound = BoundInstrument(instrument, self.labels, owner, who)
-        self._bound[context] = bound
+        self._bound[bounded_context] = bound
         return bound
 
     def __get__(self, instance: Any, owner: type | None = None) -> Any:

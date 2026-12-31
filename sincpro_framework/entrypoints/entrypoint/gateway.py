@@ -61,7 +61,7 @@ from sincpro_framework.sincpro_logger import logger
 
 DEFAULT_LAYERS = (Layer.APP_SERVICES, Layer.FEATURES)
 
-type Buses = Mapping[str, BoundedContext] | Iterable[BoundedContext]
+type BoundedContexts = Mapping[str, BoundedContext] | Iterable[BoundedContext]
 """`{"billing": billing}` names each bus; `[billing, sales]` publishes each under its own name."""
 
 type Published = tuple[str, BoundedContext, PackedFeatureOrAppService]
@@ -122,7 +122,9 @@ def _merged(baseline: Binding | None, declared: Mapping[str, Any]) -> dict[str, 
     return merged
 
 
-def _declared(bus: BoundedContext, command: type, handler: type) -> dict[str, Binding]:
+def _declared(
+    bounded_context: BoundedContext, command: type, handler: type
+) -> dict[str, Binding]:
     """What one use case declares, by wire: its handler's binding — or the one of the handler it
     replaced —, with the fields its DTO declares over it. A component answers many DTOs, so the
     route a DTO says wins over its handler's.
@@ -132,7 +134,7 @@ def _declared(bus: BoundedContext, command: type, handler: type) -> dict[str, Bi
         _declared(sales, QueryOrderSummary, OrderTalk)                    # @rest.get on the DTO
         ->  {"rest": RestBinding(resource="/orders", method="GET", path="/orders/{id}/summary")}
     """
-    found = dict(entrypoint_bindings.of(handler, bus.replaced_for(command)))
+    found = dict(entrypoint_bindings.of(handler, bounded_context.replaced_for(command)))
     if command is handler:
         return found
     for wire, own in entrypoint_bindings.of(command).items():
@@ -150,7 +152,7 @@ class Gateway:
         gateway = RestGateway([billing, sales])
         gateway.group(billing, prefix="/billing").override(CommandIssue, status=201)
         gateway.verify()     ->  []           # every reason it would be refused
-        gateway.manifest()   ->  (ManifestEntry(wire="rest", context="billing", …), …)
+        gateway.manifest()   ->  (ManifestEntry(wire="rest", alias="billing", …), …)
         app = gateway.app()
 
     Context: each wire extends it — `RestGateway`, `RpcGateway`, gRPC, MCP, the queue — and
@@ -167,19 +169,19 @@ class Gateway:
 
     def __init__(
         self,
-        instances: Buses | None = None,
+        bounded_contexts: BoundedContexts | None = None,
         layers: Iterable[str] = DEFAULT_LAYERS,
         title: str = "sincpro",
         version: str = "1.0.0",
         exposure: Exposure = Exposure.DECLARED,
         port: Wire[Any] | None = None,
     ) -> None:
-        """Publish `instances` — `{"ventas": sales}` under each alias, `[billing]` under each
-        bus's own name — in `layers`.
+        """Publish `bounded_contexts` — `{"ventas": sales}` under each alias, `[billing]` under
+        its own name — in `layers`.
 
         `exposure` is the mode of a gateway that names a wire; `port` is a project's own
         transport. `title` and `version` are what a wire's document (OpenAPI, OpenRPC) is titled
-        with. Who may call what is the buses' own business — their `AccessControl`, at the
+        with. Who may call what is each one's own business — its `AccessControl`, at the
         application layer: a gateway publishes, it never polices.
 
             Gateway({"ventas": sales}, layers=("features",))
@@ -187,8 +189,8 @@ class Gateway:
         1. The layers, title, version, exposure and port stored as given.
         2. No catalog, group or composition yet; nothing resolved; `buses` the one readiness
            check.
-        3. `instances` read as aliases to buses when a mapping, as buses otherwise.
-        Final: each one added (`add`) — under its alias, or the bus's own name.
+        3. `bounded_contexts` read by their alias when a mapping, in order otherwise.
+        Final: each one added (`add`) — under its alias, or its own name.
         """
         self._catalogs: dict[str, Catalog] = {}
         self._layers = tuple(layers)
@@ -206,29 +208,29 @@ class Gateway:
         reports it; `buses` (every bus still built) is the first. A gateway of another wire
         in the same process shares it by assignment: `rpc.readiness = rest.readiness`."""
         named = (
-            instances.items()
-            if isinstance(instances, Mapping)
-            else ((None, one) for one in instances or ())
+            bounded_contexts.items()
+            if isinstance(bounded_contexts, Mapping)
+            else ((None, one) for one in bounded_contexts or ())
         )
-        for alias, framework_instance in named:
-            self.add(alias or framework_instance, framework_instance)
+        for alias, bounded_context in named:
+            self.add(alias or bounded_context, bounded_context)
 
     def validate_alias(self, alias: str) -> str:
         """What this wire accepts as a bus's alias — refused with the rule it breaks. The base
         accepts any; a wire narrows it (a gRPC package, a JSON-RPC namespace)."""
         return alias
 
-    def alias_for(self, framework_instance: BoundedContext) -> str:
+    def alias_for(self, bounded_context: BoundedContext) -> str:
         """The alias a bus added by itself is published under — its name, fit for the wire."""
-        return framework_instance.name
+        return bounded_context.name
 
-    def added(self, alias: str, framework_instance: BoundedContext) -> None:
+    def added(self, alias: str, bounded_context: BoundedContext) -> None:
         """Called once a bus is added — what a wire checks or warns about one."""
 
     def add(
         self,
         alias: str | BoundedContext,
-        framework_instance: BoundedContext | None = None,
+        bounded_context: BoundedContext | None = None,
         include: Iterable[type | str] | None = None,
         exclude: Iterable[type | str] | None = None,
         wrap: Mapping[type | str, Wrapper] | None = None,
@@ -246,10 +248,13 @@ class Gateway:
         Final: the resolved surface let go, the wire told (`added`), the gateway returned.
         """
         if isinstance(alias, BoundedContext):
-            framework_instance, alias = alias, self.alias_for(alias)
-        if framework_instance is None:
-            raise TypeError(f"add({alias!r}) names no bus: add({alias!r}, bus) or add(bus)")
-        catalog = Catalog(framework_instance)
+            bounded_context, alias = alias, self.alias_for(alias)
+        if bounded_context is None:
+            raise TypeError(
+                f"add({alias!r}) names no bounded context: add({alias!r}, bounded_context) or "
+                "add(bounded_context)"
+            )
+        catalog = Catalog(bounded_context)
         if include is not None:
             catalog.include(*include)
         if exclude is not None:
@@ -259,7 +264,7 @@ class Gateway:
         validated = self.validate_alias(alias)
         self._catalogs[validated] = catalog
         self._resolved = None
-        self.added(validated, framework_instance)
+        self.added(validated, bounded_context)
         return self
 
     @property
@@ -267,10 +272,10 @@ class Gateway:
         """Each added bus's catalog, by the alias it is published under — a copy."""
         return dict(self._catalogs)
 
-    def buses(self) -> list[BoundedContext]:
+    def bounded_contexts(self) -> list[BoundedContext]:
         """Every bus added, in the order added — one bus added under two aliases is listed
         twice."""
-        return [catalog.framework_instance for catalog in self._catalogs.values()]
+        return [catalog.bounded_context for catalog in self._catalogs.values()]
 
     @property
     def carries_bytes(self) -> bool:
@@ -282,7 +287,7 @@ class Gateway:
         """Every use case of every catalog in this gateway's layers — the catalog view, before
         any binding is resolved. A wire that holds JSON only leaves out what carries bytes."""
         return [
-            (alias, catalog.framework_instance, operation)
+            (alias, catalog.bounded_context, operation)
             for alias, catalog in self._catalogs.items()
             for operation in catalog.get_scalar_use_cases(
                 filter_binaries_schema=not self.carries_bytes
@@ -327,14 +332,14 @@ class Gateway:
                 layers.append(entry)
         return layers, bound
 
-    def _access_of(self, bus: BoundedContext, command: type) -> str:
+    def _access_of(self, bounded_context: BoundedContext, command: type) -> str:
         """Who may call `command` — what it declared to its bus's `AccessControl`; `open` when
         it declared nothing, or its bus has no `AccessControl`.
 
             _access_of(billing, CommandIssue)   ->  "billing.invoice.issue"   # @auth.requires
             _access_of(billing, QueryInvoice)   ->  "open"                    # nothing declared
         """
-        guard = AccessControl.of(bus)
+        guard = AccessControl.of(bounded_context)
         declaration = None if guard is None else guard.requirements_of(command)
         return OPEN if declaration is None else str(declaration)
 
@@ -342,11 +347,11 @@ class Gateway:
         """The facts of one published use case a wire derives from — its kind, schemas,
         access, what tenancy does with it, whether it runs once, and the `run` and `call` that
         go through the bus."""
-        alias, bus, packed = published
-        tenancy = Tenancy.of(bus)
+        alias, bounded_context, packed = published
+        tenancy = Tenancy.of(bounded_context)
         return Operation(
             alias=alias,
-            bus=bus,
+            bounded_context=bounded_context,
             command=packed.dto,
             handler=handler,
             layer=packed.layer,
@@ -356,8 +361,10 @@ class Gateway:
             response_json_schema=packed.response_json_schema,
             is_read_only=(isinstance(packed.dto, type) and issubclass(packed.dto, ReadOnly)),
             idempotent=Idempotency.declared_by(handler),
-            access=self._access_of(bus, packed.dto),
-            tenancy=None if tenancy is None else tenancy.decision_of(bus, packed.dto),
+            access=self._access_of(bounded_context, packed.dto),
+            tenancy=(
+                None if tenancy is None else tenancy.decision_of(bounded_context, packed.dto)
+            ),
             run=packed.run,
             call=packed.call,
             entities=packed.entities,
@@ -381,10 +388,10 @@ class Gateway:
          4. Final: the declared fields over what the port derives from the group and the facts,
             validated against the facts and the fallback access rule.
         """
-        alias, bus, packed = published
+        alias, bounded_context, packed = published
         command = packed.dto
-        handler = packed.handler or bus.handler_of(command) or command
-        declared = _declared(bus, command, handler).get(wire)
+        handler = packed.handler or bounded_context.handler_of(command) or command
+        declared = _declared(bounded_context, command, handler).get(wire)
         layers, bound = self._composed_for(command, handler)
         if declared is not None:
             layers.insert(0, _fields_set(declared))
@@ -424,8 +431,8 @@ class Gateway:
         """A Command a bus of this gateway answers, or the handler answering one."""
         return any(
             target is command or target is handler
-            for bus in self.buses()
-            for command, handler in bus.handlers().items()
+            for bounded_context in self.bounded_contexts()
+            for command, handler in bounded_context.handlers().items()
         )
 
     def _declaration_problems(self, today: date) -> list[str]:
@@ -433,10 +440,10 @@ class Gateway:
         for another wire, `@internal` with a binding, the stage combinations, and a composition naming a
         Command no bus of this gateway answers."""
         problems: list[str] = []
-        for bus in dict.fromkeys(self.buses()):
-            responses = responses_of(bus)
-            for command, handler in bus.handlers().items():
-                declared = _declared(bus, command, handler)
+        for bounded_context in dict.fromkeys(self.bounded_contexts()):
+            responses = responses_of(bounded_context)
+            for command, handler in bounded_context.handlers().items():
+                declared = _declared(bounded_context, command, handler)
                 _, bound = self._composed_for(command, handler)
                 if entrypoint_bindings.is_internal(command, handler) and (declared or bound):
                     wires = ", ".join(sorted(declared)) or str(self.wire_name)
@@ -474,7 +481,7 @@ class Gateway:
         if self.carries_bytes:
             return problems
         for catalog in self._catalogs.values():
-            bus = catalog.framework_instance
+            bounded_context = catalog.bounded_context
             json_safe = {
                 packed.dto
                 for packed in catalog.get_scalar_use_cases(filter_binaries_schema=True)
@@ -483,8 +490,8 @@ class Gateway:
                 if packed.dto in json_safe or packed.layer not in self._layers:
                     continue
                 command = packed.dto
-                handler = packed.handler or bus.handler_of(command) or command
-                declared = _declared(bus, command, handler).get(wire)
+                handler = packed.handler or bounded_context.handler_of(command) or command
+                declared = _declared(bounded_context, command, handler).get(wire)
                 _, bound = self._composed_for(command, handler)
                 if declared is None and not bound:
                     continue
@@ -573,7 +580,7 @@ class Gateway:
     def is_healthy(self) -> bool:
         """Every bus is still built — what every wire's liveness check answers; readiness is
         `readiness`."""
-        return all(one.is_ready for one in self.buses())
+        return all(one.is_ready for one in self.bounded_contexts())
 
     @property
     def exposure(self) -> Exposure:
@@ -590,7 +597,7 @@ class Gateway:
 
     def group(
         self,
-        bus: BoundedContext | str,
+        bounded_context: BoundedContext | str,
         prefix: str | None = None,
         tags: tuple[str, ...] = (),
         version: str | None = None,
@@ -607,10 +614,12 @@ class Gateway:
         aliases = [
             alias
             for alias, catalog in self._catalogs.items()
-            if alias == bus or catalog.framework_instance is bus
+            if alias == bounded_context or catalog.bounded_context is bounded_context
         ]
         if not aliases:
-            named = bus if isinstance(bus, str) else bus.name
+            named = (
+                bounded_context if isinstance(bounded_context, str) else bounded_context.name
+            )
             raise exceptions.ProgrammingError(
                 f"group({named!r}): no bus of this gateway is {named!r} — add it first; it has "
                 f"{', '.join(self._catalogs) or 'none'}"
@@ -689,8 +698,9 @@ class Gateway:
         replacement = None if deprecation is None else deprecation.replacement
         return ManifestEntry(
             wire=binding.wire,
-            context=operation.alias,
-            command=registered_name(operation.command, operation.bus.name),
+            bounded_context=operation.bounded_context.name,
+            alias=operation.alias,
+            command=registered_name(operation.command, operation.bounded_context.name),
             name=(
                 self._port.name_of(resolved)
                 if self._port is not None
@@ -705,7 +715,7 @@ class Gateway:
             replacement=(
                 None
                 if replacement is None
-                else registered_name(replacement, operation.bus.name)
+                else registered_name(replacement, operation.bounded_context.name)
             ),
             binding={
                 name: _json_safe(getattr(binding, name))
@@ -716,9 +726,9 @@ class Gateway:
 
     def manifest(self) -> tuple[ManifestEntry, ...]:
         """The surface as data — per operation: wire, name, kind, method, access, deprecation —
-        for an inventory and a CI snapshot, by context and name so the order never moves."""
+        for an inventory and a CI snapshot, by alias and name so the order never moves."""
         entries = (self._entry(resolved) for resolved, _ in self._resolve_validated())
-        return tuple(sorted(entries, key=lambda one: (one.wire, one.context, one.name)))
+        return tuple(sorted(entries, key=lambda one: (one.wire, one.alias, one.name)))
 
     def addresses(self) -> dict[str, dict[str, Any]]:
         """How a client reaches each operation it publishes, by the Command's identity — what
@@ -729,7 +739,9 @@ class Gateway:
                                                  "path_fields": []}, …}
         """
         return {
-            registered_name(resolved.operation.command, resolved.operation.bus.name): (
+            registered_name(
+                resolved.operation.command, resolved.operation.bounded_context.name
+            ): (
                 self._port.reached_by(resolved)
                 if self._port is not None
                 else {"name": resolved.operation.command.__name__}

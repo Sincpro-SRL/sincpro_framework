@@ -347,7 +347,7 @@ assert "plan" not in carried                                        # the receiv
 |---|---|---|
 | `GLOBAL` | Every service whose process uses the same store. Only when there is one | As long as it is said |
 | `ROOT` | The process | As long as it |
-| `BUS` | A bounded context: `bus.context({…}, global_scope=True)` | As long as it is said |
+| `BUS` | A bounded context: `orders.context({…}, global_scope=True)` | As long as it is said |
 | `ENTRYPOINT` | A request, a message, a tick: what the caller brought | The flow |
 | `APPLICATION`, `FEATURE` | Each execution of a use case | It |
 | `HOOK` | A hook of the repository | It |
@@ -363,13 +363,13 @@ assert "plan" not in carried                                        # the receiv
 | `.origin(key)`, `.own`, `.lineage()` | Who said it; what this node says itself; the way up |
 | `.execution` | The [identity](execution.md) of this execution |
 | `.cancelled` | Whether whoever asked is still [waiting](async.md) |
-| `bus.current_context()` | The same from outside of a use case, to read: `Database(url, actor=…)` |
+| `orders.current_context()` | The same from outside of a use case, to read: `Database(url, actor=…)` |
 
 ### Writing
 
 | Written | Who sees it |
 |---|---|
-| `with bus.context({…})` | Everything called in the block |
+| `with orders.context({…})` | Everything called in the block |
 | `self.context["key"] = value` | The whole call, from then on |
 | `use_context().set("key", value)` | This use case and what it runs |
 | `with use_context().scoped({…})` | What runs in the block |
@@ -401,9 +401,9 @@ assert "plan" not in carried                                        # the receiv
 
 | Name | |
 |---|---|
-| `@bus.context_provider(needs=[…], gives=[…])` | Runs when a scope has what it needs and lacks what it gives |
+| `@orders.context_provider(needs=[…], gives=[…])` | Runs when a scope has what it needs and lacks what it gives |
 | `@requires_context("key", …)` on a use case | Refused with `ContextRequired` when it is not there |
-| `bus.context_schema(Type)` | The keys of a `TypedDict` or of a DTO are validated and typed when a scope is opened |
+| `orders.context_schema(Type)` | The keys of a `TypedDict` or of a DTO are validated and typed when a scope is opened |
 
 <a id="store-sections"></a>
 
@@ -411,7 +411,7 @@ assert "plan" not in carried                                        # the receiv
 
 | Section | What it holds | Whose, unless it is told otherwise |
 |---|---|---|
-| `cache` | What [`bus.cache`](../application_components/reliability/cache.md) computed, and the answers of a `Query` | The user's in the company. The answer of a `Query`, the company's |
+| `cache` | What [`orders.cache`](../application_components/reliability/cache.md) computed, and the answers of a `Query` | The user's in the company. The answer of a `Query`, the company's |
 | `idempotency` | The answer of each [write that runs once](../application_components/reliability/idempotency.md) | The user's in the company |
 | `drafts` | What somebody typed and [did not save](../application_components/drafts.md) | The user's in the company |
 | `sessions` | Each [sign-in](../application_components/identity/sessions.md) that lasts while it is used | Of who has its id |
@@ -435,7 +435,7 @@ What they share is where they are and whose they are.
 |---|---|
 | nothing | This process's memory |
 | `store_context_in(store)` (`sincpro_framework.context`) | The process, and what every bounded context saves |
-| `bus.store_context_in(store)` | All of this one's, and nothing of the others |
+| `orders.store_context_in(store)` | All of this one's, and nothing of the others |
 | either of them, with `cache=`, `idempotency=`, `drafts=`, `sessions=`, `interactions=`, `pipelines=`, `notices=`, `leases=`, `circuits=`, `rate_limits=`, `auth=`, `objects=` | That section on a store of its own |
 | `use_context().drafts(store=…)`, and the same in `leases`, `notices`, `sessions` | This time only |
 
@@ -490,7 +490,7 @@ the store a short timeout and no retries of its own: `RedisKeyValue.from_url(url
 |---|---|
 | A use case has no tenant | `use_context().lineage()`: which node should have said it. In a thread, whether it was [handed on](async.md) |
 | It has one that nobody expected | `use_context().origin("tenant_id")` |
-| A draft is not there on another replica | `bus.store(StoreSection.DRAFTS)` on both, and the keys of its owner |
+| A draft is not there on another replica | `orders.store(StoreSection.DRAFTS)` on both, and the keys of its owner |
 | Two services disagree | Whether they share a store, or one has a copy of what was sent |
 
 ## What it does not do

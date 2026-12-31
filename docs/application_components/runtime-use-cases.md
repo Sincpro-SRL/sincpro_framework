@@ -276,7 +276,7 @@ assert listed.execute("billing.CommandQuote", {"amount": 10}).total == Decimal("
 | Name | What it does |
 |---|---|
 | `RuntimeUseCase(name, source, version=1, active=True, replaces=None)` | A stored use case. One for each name: saving it again is its new version |
-| `BusRegistry(bus, store)` | The bus of the code with what is stored. It reads nothing until the first call |
+| `BusRegistry(billing, store)` | The bus of the code with what is stored. It reads nothing until the first call |
 | `registry.execute("billing.CommandQuote", {...})` | Builds the Command by its name and executes it, on the current generation |
 | `registry.current` | The bus that is answering, for code that has the class of the Command |
 | `registry.check(use_case)` | Builds the generation it would be in, and lets it go. `UseCaseRefused` says what failed |

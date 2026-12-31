@@ -281,7 +281,7 @@ A `@dataclass` is for what validation cannot do, or would undo:
 | Written | What it is |
 |---|---|
 | `class IssueInvoice(Feature)`, `execute(self, dto)` | The use case. What it answers is a DTO, a list, or nothing |
-| `@bus.feature(Command)`, `@bus.app_service(Command)` | Registers it. A list of DTOs registers one class for several |
+| `@billing.feature(Command)`, `@billing.app_service(Command)` | Registers it. A list of DTOs registers one class for several |
 | `replaces=OtherClass` | In the place of the one registered now |
 | `Feature[Command, Response, MyContext]` | Types `self.context`. The three parameters, or none |
 | `preview(self, dto)` | What a [dry run](../application_components/dry-run.md) answers |
@@ -296,14 +296,14 @@ A `@dataclass` is for what validation cannot do, or would undo:
 
 | Name | What it does |
 |---|---|
-| `bus(dto, Response)` | Runs it. The second argument is for the type checker |
-| `bus.add_dependency(name, value, replaces=)` | One name, one value. Taken twice without `replaces`, it is refused |
-| `bus.deps.<name>` | A dependency, from outside of a handler |
-| `bus.build_root_bus()` | Builds it now, so that a mistake in the wiring is told when the service starts |
-| `bus.handler_of(Command)`, `.handlers()`, `.replaced_for(Command)` | Which class answers it; all of them; whose place it took |
-| `bus.fresh()` | The same registrations again, not built: a test's own |
-| `bus.extend(function)` | Registers a component whole, on this one and on each one `fresh()` makes |
-| `bus.get_async_bus()` | `await` it from a coroutine: [asynchronous callers](async.md) |
+| `billing(dto, Response)` | Runs it. The second argument is for the type checker |
+| `billing.add_dependency(name, value, replaces=)` | One name, one value. Taken twice without `replaces`, it is refused |
+| `billing.deps.<name>` | A dependency, from outside of a handler |
+| `billing.build_root_bus()` | Builds it now, so that a mistake in the wiring is told when the service starts |
+| `billing.handler_of(Command)`, `.handlers()`, `.replaced_for(Command)` | Which class answers it; all of them; whose place it took |
+| `billing.fresh()` | The same registrations again, not built: a test's own |
+| `billing.extend(function)` | Registers a component whole, on this one and on each one `fresh()` makes |
+| `billing.get_async_bus()` | `await` it from a coroutine: [asynchronous callers](async.md) |
 
 ### What is refused
 

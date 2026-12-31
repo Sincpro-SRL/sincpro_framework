@@ -1,11 +1,11 @@
-"""Where a bounded context is hosted: an address, typed, and the context map that names one per
-context.
+"""Where a bounded context is hosted: an address, typed, and the context map that names one for
+each.
 
-    # the conf file                                     # or the environment, which wins per context
+    # the conf file                                     # or the environment, which wins
     context_map:                                        SINCPRO_CONTEXT_MAP="billing=grpc://b:50051?timeout=5"
-      - context: billing
+      - bounded_context: billing
         at: grpc://billing-service:50051?timeout=5
-      - context: catalog
+      - bounded_context: catalog
         at: http://catalog-service:8000
 
     HostedAt.parse("grpc://billing-service:50051?timeout=5")
@@ -238,7 +238,7 @@ class HostedAt:
             →  {"billing": HostedAt(Scheme.GRPC, "b:1", 5.0),
                 "catalog": HostedAt(Scheme.HTTP, "c:2", 30.0)}
 
-        1. Each `<context>=<address>`, split by commas; blanks skipped.
+        1. Each `<bounded_context>=<address>`, split by commas; blanks skipped.
         2. Final: refused — naming the entry — what names no context or no valid address.
         """
         hosted: dict[str, HostedAt] = {}
@@ -246,7 +246,7 @@ class HostedAt:
             context, separator, address = entry.partition("=")
             if not separator or not context.strip():
                 raise exceptions.InvalidAddress(
-                    f"{entry!r} is not <context>=<address> — write billing=grpc://<host>:<port>"
+                    f"{entry!r} is not <bounded_context>=<address> — write billing=grpc://<host>:<port>"
                 )
             try:
                 hosted[context.strip()] = cls.parse(address)

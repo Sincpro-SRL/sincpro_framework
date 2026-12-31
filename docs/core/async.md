@@ -50,7 +50,7 @@ sequenceDiagram
     participant EventLoop as Event loop
     participant Pool as Threads of the bus
     participant UseCase as execute
-    EventLoop->>Pool: await bus(CommandExport), with a copy of the context
+    EventLoop->>Pool: await billing(CommandExport), with a copy of the context
     Note over EventLoop: goes on with other requests
     Pool->>UseCase: execute(dto)
     UseCase->>UseCase: page 1, page 2, …
@@ -211,13 +211,13 @@ assert stopped_at and stopped_at[0] < 500
 
 | Name | What it does |
 |---|---|
-| `await bus.get_async_bus()(dto, Response)` | Runs it on the threads of the bus. Ask for it once and share it |
+| `await billing.get_async_bus()(dto, Response)` | Runs it on the threads of the bus. Ask for it once and share it |
 | `BoundedContext("reports", async_threads=8)` | Threads of its own for this bounded context |
 | `SINCPRO_FRAMEWORK_ASYNC_THREADS` | How many the process has for the rest: 40 |
 | `self.context.cancelled` | Whether whoever asked stopped waiting |
 
 REST, JSON-RPC, MCP and the queue use these threads by themselves. A direct
-call, `bus(dto)`, a cron and gRPC do not: they already are on a thread that may wait.
+call, `billing(dto)`, a cron and gRPC do not: they already are on a thread that may wait.
 
 ### Code hands work to other threads (`sincpro_framework.context`)
 

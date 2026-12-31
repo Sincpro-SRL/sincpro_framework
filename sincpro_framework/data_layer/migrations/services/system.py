@@ -1,7 +1,7 @@
-"""`MigrationSystem`: the registered contexts, read and checked — what the code declares and
+"""`MigrationSystem`: the registered bounded contexts, read and checked — what the code declares and
 where each store stands; it moves nothing and writes nothing.
 
-Context: what the code declares is read from each context's manifest, fresh on every call — the
+Context: what the code declares is read from each bounded context's manifest, fresh on every call — the
 files are the truth, and `revision` / `hash` rewrite them between calls; where a store stands is
 asked of its engine.
 """
@@ -17,8 +17,8 @@ from sincpro_framework.data_layer.migrations.adapters.manifest import (
     Manifest,
 )
 from sincpro_framework.data_layer.migrations.domain import exceptions
-from sincpro_framework.data_layer.migrations.domain.context_migrations import (
-    ContextMigrations,
+from sincpro_framework.data_layer.migrations.domain.bounded_context_migrations import (
+    BoundedContextMigrations,
 )
 from sincpro_framework.data_layer.migrations.domain.engine import MigrationEngine
 from sincpro_framework.data_layer.migrations.domain.status import (
@@ -56,7 +56,7 @@ def _linear_problems(key: str, steps: Sequence[Step]) -> list[str]:
 
 
 class MigrationSystem:
-    """Every registered context's chains: looked up, read from the manifests and the stores,
+    """Every registered bounded context's chains: looked up, read from the manifests and the stores,
     and checked — the part `Moves` and `Authoring` share.
 
         system = MigrationSystem([common_migrations, billing_migrations])
@@ -64,80 +64,84 @@ class MigrationSystem:
         system.check()                  what CI refuses, as sentences
     """
 
-    def __init__(self, contexts: Sequence[ContextMigrations]) -> None:
-        """The contexts the system migrates, checked and introduced to each other.
+    def __init__(self, bounded_contexts: Sequence[BoundedContextMigrations]) -> None:
+        """The bounded contexts the system migrates, checked and introduced to each other.
 
             MigrationSystem([common_migrations, billing_migrations])
-                ->  system.contexts == {"common": common_migrations, "billing": ...}
+                ->  system.bounded_contexts == {"common": common_migrations, "billing": ...}
             MigrationSystem([billing_migrations, billing_migrations])
                 ->  ValueError("contexts registered twice: billing")
 
-        1. A context name registered twice is refused.
-        2. Two contexts sharing one folder are refused — each has its own
+        1. A bounded context name registered twice is refused.
+        2. Two bounded contexts sharing one folder are refused — each has its own
            `meta_migration.json`.
         Final: every engine is told which others migrate beside it (`coexist`), so it can
         leave alone what they own — two Alembic engines over one database, for instance.
         """
-        names = [context.name for context in contexts]
+        names = [bounded_context.name for bounded_context in bounded_contexts]
         repeated = sorted({name for name in names if names.count(name) > 1})
         if repeated:
             raise ValueError(f"contexts registered twice: {', '.join(repeated)}")
         folders: dict[Path, str] = {}
-        for context in contexts:
-            if context.folder.resolve() in folders:
+        for bounded_context in bounded_contexts:
+            if bounded_context.folder.resolve() in folders:
                 raise ValueError(
-                    f"{folders[context.folder.resolve()]} and {context.name} share one folder: "
-                    "each context has its own meta_migration.json"
+                    f"{folders[bounded_context.folder.resolve()]} and {bounded_context.name} share one folder: "
+                    "each bounded context has its own meta_migration.json"
                 )
-            folders[context.folder.resolve()] = context.name
-        self.contexts: dict[str, ContextMigrations] = {
-            context.name: context for context in contexts
+            folders[bounded_context.folder.resolve()] = bounded_context.name
+        self.bounded_contexts: dict[str, BoundedContextMigrations] = {
+            bounded_context.name: bounded_context for bounded_context in bounded_contexts
         }
         self.logger: LoggerProxy = create_logger("migrations")
-        everyone = [engine for context in contexts for engine in context.engines.values()]
+        everyone = [
+            engine
+            for bounded_context in bounded_contexts
+            for engine in bounded_context.engines.values()
+        ]
         for engine in everyone:
             engine.coexist([one for one in everyone if one is not engine])
 
-    def context(self, name: str) -> ContextMigrations:
-        """The registered context by its name, refused as `MigrationRefused` naming the
+    def bounded_context(self, name: str) -> BoundedContextMigrations:
+        """The registered bounded context by its name, refused as `MigrationRefused` naming the
         registered ones when there is none — what a typo on the command line answers.
         """
-        if name not in self.contexts:
+        if name not in self.bounded_contexts:
             raise exceptions.MigrationRefused(
-                f"no context {name}: registered are {', '.join(self.contexts)}"
+                f"no bounded context {name}: registered are {', '.join(self.bounded_contexts)}"
             )
-        return self.contexts[name]
+        return self.bounded_contexts[name]
 
     def engine(self, step: Step) -> MigrationEngine:
         """The engine of the store a step belongs to."""
-        return self.contexts[step.context].engines[step.store]
+        return self.bounded_contexts[step.bounded_context].engines[step.store]
 
-    def chain(self, context: str, store: str) -> Chain:
-        """The chain of one store of one context, refused when either is not registered."""
-        return self.context(context).chain(store)
+    def chain(self, bounded_context: str, store: str) -> Chain:
+        """The chain of one store of one bounded context, refused when either is not registered."""
+        return self.bounded_context(bounded_context).chain(store)
 
-    def manifest(self, context: ContextMigrations) -> Manifest:
-        """A context's manifest, read fresh from its folder each time — the files are the
+    def manifest(self, bounded_context: BoundedContextMigrations) -> Manifest:
+        """A bounded context's manifest, read fresh from its folder each time — the files are the
         truth, and `revision` / `hash` rewrite them between calls.
         """
-        return Manifest.read(context.folder, context.name)
+        return Manifest.read(bounded_context.folder, bounded_context.name)
 
     def chains(self) -> list[tuple[Chain, list[Step]]]:
-        """Every chain of every context — each registered store with the steps its manifest
+        """Every chain of every bounded context — each registered store with the steps its manifest
         lists, an empty chain for a store that has no step yet.
         """
         chains: list[tuple[Chain, list[Step]]] = []
-        for context in self.contexts.values():
-            manifest = self.manifest(context)
-            for store in context.engines:
+        for bounded_context in self.bounded_contexts.values():
+            manifest = self.manifest(bounded_context)
+            for store in bounded_context.engines:
                 entry = manifest.stores.get(store)
-                chains.append((context.chain(store), entry.steps if entry else []))
+                chains.append((bounded_context.chain(store), entry.steps if entry else []))
         return chains
 
     def integrity_problems(self) -> list[str]:
         """What the manifests say is wrong with the code itself — no store is read.
 
-        1. For every context's manifest: a store it lists that the code does not register.
+        1. For every bounded context's manifest: a store it lists that the code does not register.
         2. For each of its stores: an engine other than the one its steps were written for, a
            chain that is not linear, and per step a checksum of an unknown algorithm, a missing
            body or a body changed since it was hashed.
@@ -145,15 +149,15 @@ class MigrationSystem:
         Final: a timeline that cannot be built — a cycle, an unknown `requires`.
         """
         problems: list[str] = []
-        for context in self.contexts.values():
-            manifest = self.manifest(context)
-            for store in sorted(set(manifest.stores) - set(context.engines)):
+        for bounded_context in self.bounded_contexts.values():
+            manifest = self.manifest(bounded_context)
+            for store in sorted(set(manifest.stores) - set(bounded_context.engines)):
                 problems.append(
-                    f"{context.name}/{store} is in {MANIFEST} but not registered in code"
+                    f"{bounded_context.name}/{store} is in {MANIFEST} but not registered in code"
                 )
             for store, entry in manifest.stores.items():
-                key = f"{context.name}/{store}"
-                engine = context.engines.get(store)
+                key = f"{bounded_context.name}/{store}"
+                engine = bounded_context.engines.get(store)
                 if engine is not None and engine.name != entry.engine:
                     problems.append(
                         f"{key}: its steps were written for the engine {entry.engine}, and the "
@@ -161,7 +165,7 @@ class MigrationSystem:
                     )
                 problems += _linear_problems(key, entry.steps)
                 for step in entry.steps:
-                    body = context.folder / store / step.file
+                    body = bounded_context.folder / store / step.file
                     if step.checksum.partition(":")[0] not in DIGESTS:
                         problems.append(
                             f"{key} {step.id}: hashed with an algorithm this framework does not "
@@ -175,7 +179,9 @@ class MigrationSystem:
                             "it, then run hash"
                         )
             if manifest.stores and manifest.sum != manifest.computed_sum():
-                problems.append(f"{context.name}: the sum of {MANIFEST} is stale — run hash")
+                problems.append(
+                    f"{bounded_context.name}: the sum of {MANIFEST} is stale — run hash"
+                )
         try:
             timeline([steps for _, steps in self.chains()])
         except ValueError as error:
@@ -191,8 +197,8 @@ class MigrationSystem:
         """
         problems: list[str] = []
         for key, status in statuses.items():
-            context = self.contexts[status.chain.context]
-            recorded = context.engines[status.chain.store].checksums(status.chain)
+            bounded_context = self.bounded_contexts[status.chain.bounded_context]
+            recorded = bounded_context.engines[status.chain.store].checksums(status.chain)
             edited = [
                 f"{step.id} ({step.message})"
                 for step in status.applied
@@ -204,7 +210,7 @@ class MigrationSystem:
                 problems.append(
                     f"{key}: {', '.join(edited)} was applied with another body — put its body "
                     "back and write a new step, rebuild this store, or, when it already holds "
-                    f"what the step leads to, run `resolve {status.chain.context} "
+                    f"what the step leads to, run `resolve {status.chain.bounded_context} "
                     f"{status.chain.store} --at {status.position.head}`"
                 )
         return problems
@@ -231,7 +237,9 @@ class MigrationSystem:
             chain.key: ChainStatus.of(
                 chain,
                 steps,
-                self.contexts[chain.context].engines[chain.store].position(chain),
+                self.bounded_contexts[chain.bounded_context]
+                .engines[chain.store]
+                .position(chain),
             )
             for chain, steps in chains
         }
@@ -254,6 +262,8 @@ class MigrationSystem:
         problems += self.edited_problems(statuses)
         for key, status in statuses.items():
             if status.state == ChainState.UP_TO_DATE:
-                engine = self.contexts[status.chain.context].engines[status.chain.store]
+                engine = self.bounded_contexts[status.chain.bounded_context].engines[
+                    status.chain.store
+                ]
                 problems += [f"{key}: {one}" for one in engine.drift(status.chain) or []]
         return problems

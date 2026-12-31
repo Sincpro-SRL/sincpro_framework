@@ -18,7 +18,7 @@ block, `self.tenancy` reaches it from a handler — the same use case behind eac
 | a tenant's lifecycle, told | the built-in `PutTenant` | `self.tenancy.put_tenant(tenant)` |
 
 The nearest declaration wins and a use case that declares nothing inherits its caller's; called
-alone, it is what the bus says — `tenancy.on(bus, when_undeclared=...)`: isolated (the default),
+alone, it is what the bus says — `tenancy.on(billing, when_undeclared=...)`: isolated (the default),
 watched or left alone. Nothing here is required by the rest of the framework, and nothing of it
 is required here.
 """
@@ -76,7 +76,7 @@ from sincpro_framework.plugins.tenancy.services.migrations_per_tenant import (
 )
 from sincpro_framework.plugins.tenancy.services.per_tenant import PerTenant
 from sincpro_framework.plugins.tenancy.services.resolution import CrossTenant, Resolution
-from sincpro_framework.plugins.tenancy.services.tenant_buses import tenant_buses
+from sincpro_framework.plugins.tenancy.services.tenancies import tenancies
 from sincpro_framework.plugins.tenancy.services.views import IsolatedRepository
 
 if TYPE_CHECKING:
@@ -193,7 +193,7 @@ class Tenancy:
         )
         self._warned: set[tuple[str, type]] = set()
         """The undecided use cases already logged, with the aggregate each touched."""
-        self._buses: list[tuple[BoundedContext, WhenUndeclared]] = []
+        self._bounded_contexts: list[tuple[BoundedContext, WhenUndeclared]] = []
         """The buses it is on, with what their undeclared use cases get."""
         self._declared: set[type] = set()
         """The use cases declared through its decorators."""
@@ -564,22 +564,30 @@ class Tenancy:
         return door if handler is None else door(handler)
 
     # --- what the bus runs --------------------------------------------------------------
-    def _attach(self, bus: "BoundedContext", when_undeclared: WhenUndeclared) -> None:
-        """What `on(bus)` wires, and every generation of the bus wires again: the interceptor
+    def _attach(
+        self, bounded_context: "BoundedContext", when_undeclared: WhenUndeclared
+    ) -> None:
+        """What `on(billing)` wires, and every generation of the bus wires again: the interceptor
         that resolves the tenant and runs what each use case declared — asked by the guard of
         auth too, when there is one —, and `self.tenancy`."""
         interceptor = TenantInterceptor(
-            bus, self.resolution, self.discriminators, when_undeclared, self._warned
+            bounded_context,
+            self.resolution,
+            self.discriminators,
+            when_undeclared,
+            self._warned,
         )
-        bus.interceptor(sequence=TENANCY_SEQUENCE)(interceptor)
-        select_tenants(bus, interceptor)
-        bus.add_dependency("tenancy", self)
-        tenant_buses[bus] = (self, when_undeclared)
+        bounded_context.interceptor(sequence=TENANCY_SEQUENCE)(interceptor)
+        select_tenants(bounded_context, interceptor)
+        bounded_context.add_dependency("tenancy", self)
+        tenancies[bounded_context] = (self, when_undeclared)
 
     def on(
-        self, bus: "BoundedContext", when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE
+        self,
+        bounded_context: "BoundedContext",
+        when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE,
     ) -> "Tenancy":
-        """Resolves and validates the tenant context of every execution of `bus`, runs what its
+        """Resolves and validates the tenant context of every execution of `bounded_context`, runs what its
         use cases declare, and injects this object in its handlers as `self.tenancy`.
         `when_undeclared` is what a use case that declares nothing gets, called alone:
 
@@ -587,25 +595,25 @@ class Tenancy:
             tenancy.on(billing, when_undeclared=WhenUndeclared.WARN)   as written, logged once
             tenancy.on(billing, when_undeclared=WhenUndeclared.IGNORE) as written, nothing said
         """
-        self._buses.append((bus, when_undeclared))
-        bus.extend(lambda one: self._attach(one, when_undeclared))
+        self._bounded_contexts.append((bounded_context, when_undeclared))
+        bounded_context.extend(lambda one: self._attach(one, when_undeclared))
         return self
 
     # --- what it says about itself ------------------------------------------------------
     @classmethod
-    def of(cls, bus: "BoundedContext") -> "Tenancy | None":
-        """The `Tenancy` on `bus`, or `None` when none is — what a wire asks to publish what each
-        use case decided, as `AccessControl.of(bus)` for auth."""
-        found = tenant_buses.get(bus)
+    def of(cls, bounded_context: "BoundedContext") -> "Tenancy | None":
+        """The `Tenancy` on `bounded_context`, or `None` when none is — what a wire asks to publish what each
+        use case decided, as `AccessControl.of(billing)` for auth."""
+        found = tenancies.get(bounded_context)
         return found[0] if found is not None and isinstance(found[0], Tenancy) else None
 
-    def decision_of(self, bus: "BoundedContext", command: type) -> str | None:
-        """What it does with `command` on `bus`, in `describe()`'s words — what a wire publishes
+    def decision_of(self, bounded_context: "BoundedContext", command: type) -> str | None:
+        """What it does with `command` on `bounded_context`, in `describe()`'s words — what a wire publishes
         beside the operation (`x-sincpro-tenancy`).
 
             Tenancy.of(billing).decision_of(billing, CommandIssueInvoice)   ->  "isolated"
         """
-        return description.decision_of(bus, command)
+        return description.decision_of(bounded_context, command)
 
     def describe(self) -> TenancyDescription:
         """Everything this tenancy decides and where — read without building a bus: for an admin
@@ -615,7 +623,9 @@ class Tenancy:
                 ->  {"billing.CommandIssueInvoice": "isolated",
                      "billing.QueryCurrencies": "undeclared: isolated by the bus"}
         """
-        return description.describe(self._buses, self.discriminators, self.resolution)
+        return description.describe(
+            self._bounded_contexts, self.discriminators, self.resolution
+        )
 
     def find_problems(self) -> list[str]:
         """What would not work as declared — a use case declared on no bus this tenancy is on,
@@ -626,5 +636,5 @@ class Tenancy:
             assert tenancy.find_problems() == []
         """
         return description.find_problems(
-            self._buses, self._declared, self.discriminators, self.resolution
+            self._bounded_contexts, self._declared, self.discriminators, self.resolution
         )

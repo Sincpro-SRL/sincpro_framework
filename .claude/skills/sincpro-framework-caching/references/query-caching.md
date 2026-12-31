@@ -1,4 +1,4 @@
-# A Query's answer: `bus.cache.queries`
+# A Query's answer: `billing.cache.queries`
 
 Deeper, in the framework repo: `docs/application_components/reliability/cache.md`.
 
@@ -115,7 +115,7 @@ Each bounded context caches under its own name.
 
 ## Related API
 
-`bus.cache.queries(Query, QueryCachePolicy)` answers what holds them: `.invalidate(Aggregate | None)`, `.invalidated_by({Event: [Aggregate]})`, `.depends_on(query)` (the
+`billing.cache.queries(Query, QueryCachePolicy)` answers what holds them: `.invalidate(Aggregate | None)`, `.invalidated_by({Event: [Aggregate]})`, `.depends_on(query)` (the
 tags the answer held for that query instance depends on), `.policies()`.
 
 `QueryCachePolicy(ttl, owned_by=None, vary_by=(), stale_for=0, jitter=0.1, early_expiry=1.0,

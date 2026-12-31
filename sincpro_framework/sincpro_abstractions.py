@@ -108,8 +108,8 @@ class DryRunnable(DataTransferObject):
     """A Command that may be run dry: `dry_run=True` answers what it would do, and does nothing.
 
         class CommandCreateQuotation(DryRunnable): ...       dry_run: bool = False, inherited
-        bus(CommandCreateQuotation(..., dry_run=True))     ->  the handler's preview: Preview
-        bus(CommandCreateQuotation(...))                   ->  the handler's execute
+        billing(CommandCreateQuotation(..., dry_run=True))     ->  the handler's preview: Preview
+        billing(CommandCreateQuotation(...))                   ->  the handler's execute
 
     The bus runs a dry run as any call — its context, its guards, its interceptors, its span —
     and answers it with the handler's `preview(dto)`, so `execute` never sees one; a handler with

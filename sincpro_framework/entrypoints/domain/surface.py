@@ -56,7 +56,7 @@ class Operation(ImmutableDataTransferObject):
     goes through — the bus, never `execute`, so no guard or stage is skipped."""
 
     alias: str
-    bus: BoundedContext
+    bounded_context: BoundedContext
     command: type
     handler: type
     layer: Layer
@@ -106,11 +106,11 @@ class Resolved[B: Binding]:
 
 
 @runtime_checkable
-class PublishesBuses(Protocol):
+class PublishesBoundedContexts(Protocol):
     """What a gateway says of itself to whoever maps an application: the buses it was given, and how a
     client reaches each use case it publishes."""
 
-    def buses(self) -> list[BoundedContext]:
+    def bounded_contexts(self) -> list[BoundedContext]:
         """Every bus it publishes, once each."""
         ...
 
@@ -125,7 +125,10 @@ class ManifestEntry(ImmutableDataTransferObject):
     """
 
     wire: str
-    context: str
+    bounded_context: str
+    """The name of its bounded context — what the identity of its Command starts with."""
+    alias: str
+    """The name the gateway publishes that bounded context under."""
     command: str
     """The Command, by its identity (`registered_name`) — `billing.CommandIssueInvoice`."""
     name: str

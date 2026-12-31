@@ -16,9 +16,9 @@ class Transport(Protocol):
     """The caller's side of one wire for one address — built once per address, shared by
     every thread and context that calls there."""
 
-    def execute(self, context: str, dto: Any, request: Mapping[str, Any]) -> Payload:
+    def execute(self, bounded_context: str, dto: Any, request: Mapping[str, Any]) -> Payload:
         """Run `dto` on the context hosted at the address, with the caller's `request`
         context; the answer as the message the calling bus rebuilds — or the failure, raised
-        as the remote exception itself or as a `ContextUnavailable`/`ContextTimeout`/
-        `ContextOutcomeUnknown` that says `unreached` when the call itself failed."""
+        as the remote exception itself or as a `BoundedContextUnavailable`/`BoundedContextTimeout`/
+        `BoundedContextOutcomeUnknown` that says `unreached` when the call itself failed."""
         ...

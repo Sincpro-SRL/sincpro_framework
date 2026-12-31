@@ -21,7 +21,7 @@ class _BoundRepository:
         if bound is None:
             raise exceptions.ProgrammingError(
                 f"{owner.__name__} has no repository: its bounded context binds its mixin with "
-                "bus.configure_active_record_model(Mixin, repository) where it registers its "
+                "bounded_context.configure_active_record_model(Mixin, repository) where it registers its "
                 "dependencies"
             )
         return bound
@@ -30,7 +30,7 @@ class _BoundRepository:
 class ActiveRecordMixin:
     """The models of one bounded context, finding and saving their records through the repository
     its Features use. A context subclasses it once and binds it
-    (`bus.configure_active_record_model`); its models inherit that subclass.
+    (`billing.configure_active_record_model`); its models inherit that subclass.
 
         Due.pending_of(member)   ->  Due.fetch_all(...)  ->  repository.fetch_all(Due, ...)
 

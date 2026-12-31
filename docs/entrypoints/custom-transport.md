@@ -183,7 +183,7 @@ else:
 | `Wire.build(surface)` | What serves it. Returned by `Gateway.build()` |
 | `Wire.carries_bytes` | `True` when its payload holds bytes. A DTO with a `bytes` field is left off a wire that does not |
 | `Operation` | The facts of a use case: its Command, its schemas, whether it only reads, who may call it, and `call` |
-| `Gateway([bus, …], port=wire)` | The surface: `add`, `group`, `override`, `bind`, `verify`, `manifest`, `build` |
+| `Gateway([billing, …], port=wire)` | The surface: `add`, `group`, `override`, `bind`, `verify`, `manifest`, `build` |
 
 ## What it does not do
 

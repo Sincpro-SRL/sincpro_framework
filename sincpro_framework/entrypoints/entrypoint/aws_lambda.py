@@ -25,12 +25,12 @@ from sincpro_framework.entrypoints.entrypoint.queue import QueueGateway
 
 
 def sqs_handler(
-    buses: Sequence[BoundedContext],
+    bounded_contexts: Sequence[BoundedContext],
     options: QueueOptions | None = None,
     broker: SqsBroker | None = None,
 ) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
     """The function Lambda calls: every record run through the queue wire of a `QueueGateway`
-    over `buses`, the ones it did not ack answered as failures.
+    over `bounded_contexts`, the ones it did not ack answered as failures.
 
         in      {"Records": [three messages, the second fails]}
         out     {"batchItemFailures": [{"itemIdentifier": "<id of the second>"}]}
@@ -45,10 +45,10 @@ def sqs_handler(
         ->  {"batchItemFailures": [{"itemIdentifier": "m-9"}]}
 
     1. The broker given, else a new `SqsBroker`.
-    2. A `QueueGateway` over the broker and `buses`, with the wire's `options`.
+    2. A `QueueGateway` over the broker and `bounded_contexts`, with the wire's `options`.
     Final: its subscriptions, built once, served by the Lambda batch handler
     (`batch_handler`).
     """
     sqs = broker or SqsBroker()
-    gateway = QueueGateway(sqs, list(buses), options=options)
+    gateway = QueueGateway(sqs, list(bounded_contexts), options=options)
     return batch_handler(sqs, gateway.queue_wire, gateway.build())

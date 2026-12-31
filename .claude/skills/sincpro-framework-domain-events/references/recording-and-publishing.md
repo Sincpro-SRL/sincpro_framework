@@ -59,8 +59,8 @@ class EmailTheCustomer(Feature):
 ```
 
 `Subscriber(notifications)` executes every bus whose registry knows the event's `name`. A bus
-declares nothing extra: an event is a DTO, so `@bus.feature(SomeEvent)` **is** the subscription.
-For several events on one bus, `@bus.feature([Command1, EventA, EventB])` — only when they share
+declares nothing extra: an event is a DTO, so `@billing.feature(SomeEvent)` **is** the subscription.
+For several events on one bus, `@billing.feature([Command1, EventA, EventB])` — only when they share
 one algorithm. An event no bus registered is not an error: `publish` returns and nothing ran.
 
 ## Publisher: the signature of a bus

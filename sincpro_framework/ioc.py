@@ -106,7 +106,7 @@ def _register_service(
     service_type: ServiceType,
     dto: DTORegistration,
     decorated_class: type,
-    context: str,
+    bounded_context: str,
 ) -> None:
     """Register a service (feature or app_service) to the framework container.
 
@@ -143,7 +143,7 @@ def _register_service(
 
     for data_transfer_object in dto if isinstance(dto, list) else [dto]:
         dto_name = data_transfer_object.__name__
-        identity = registered_name(data_transfer_object, context)
+        identity = registered_name(data_transfer_object, bounded_context)
 
         if data_transfer_object in layer.kwargs:
             answered_as = (
@@ -306,7 +306,7 @@ def _registering(
     service_type: ServiceType,
     dto: DTORegistration,
     replaces: type | None,
-    context: str,
+    bounded_context: str,
 ) -> Callable[[T], T]:
     """The decorator both layers share. The bus calls `execute` and never awaits it, so an
     `async def execute` is refused: it would answer an unawaited coroutine, its work never run.
@@ -317,11 +317,11 @@ def _registering(
             raise TypeError(
                 f"{decorated_class.__name__} declares async def execute, and the bus is "
                 "synchronous: declare it def execute — an async caller reaches it with "
-                "bus.get_async_bus(), which runs it off the event loop"
+                "bounded_context.get_async_bus(), which runs it off the event loop"
             )
         if replaces is None:
             _register_service(
-                framework_container, service_type, dto, decorated_class, context
+                framework_container, service_type, dto, decorated_class, bounded_context
             )
         else:
             _replace_service(
@@ -336,7 +336,7 @@ def inject_feature_to_bus(
     framework_container: FrameworkContainer,
     dto: DTORegistration,
     replaces: type | None = None,
-    context: str = "",
+    bounded_context: str = "",
 ) -> Callable[[T], T]:
     """Decorator to register a feature to the framework bus
 
@@ -344,13 +344,13 @@ def inject_feature_to_bus(
         framework_container: The IoC container instance
         dto: DTO or list of DTOs to register with the feature
         replaces: The Feature currently registered for them, when this one answers instead
-        context: The bus's name — what each DTO's identity is namespaced by
+        bounded_context: Its name — what each DTO's identity is namespaced by
 
     Returns:
         Decorated class with feature registration functionality
     """
     return wraps(inject_feature_to_bus)(
-        _registering(framework_container, ServiceType.FEATURE, dto, replaces, context)
+        _registering(framework_container, ServiceType.FEATURE, dto, replaces, bounded_context)
     )
 
 
@@ -358,7 +358,7 @@ def inject_app_service_to_bus(
     framework_container: FrameworkContainer,
     dto: DTORegistration,
     replaces: type | None = None,
-    context: str = "",
+    bounded_context: str = "",
 ) -> Callable[[T], T]:
     """Decorator to register an application service to the framework bus
 
@@ -367,11 +367,13 @@ def inject_app_service_to_bus(
         dto: DTO or list of DTOs to register with the application service
         replaces: The ApplicationService currently registered for them, when this one answers
             instead
-        context: The bus's name — what each DTO's identity is namespaced by
+        bounded_context: Its name — what each DTO's identity is namespaced by
 
     Returns:
         Decorated class with app service registration functionality
     """
     return wraps(inject_app_service_to_bus)(
-        _registering(framework_container, ServiceType.APP_SERVICE, dto, replaces, context)
+        _registering(
+            framework_container, ServiceType.APP_SERVICE, dto, replaces, bounded_context
+        )
     )

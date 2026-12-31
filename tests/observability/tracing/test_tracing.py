@@ -773,7 +773,7 @@ def test_logger_getter_not_registered_when_there_are_no_spans_to_read(monkeypatc
     logger = create_logger("no-endpoint-test")
     assert logger._context_sources == []
 
-    setup.setup_tracing(ObservabilityIdentity(bus="no-endpoint-test"), logger)
+    setup.setup_tracing(ObservabilityIdentity(bounded_context="no-endpoint-test"), logger)
 
     assert logger._context_sources == []
 
@@ -793,7 +793,9 @@ def test_logger_getter_is_registered_when_riding_the_host_provider(monkeypatch):
     monkeypatch.setattr(setup, "host_provider_is_real", lambda: True)
     logger = create_logger("host-provider-test")
 
-    status = setup.setup_tracing(ObservabilityIdentity(bus="host-provider-test"), logger)
+    status = setup.setup_tracing(
+        ObservabilityIdentity(bounded_context="host-provider-test"), logger
+    )
 
     assert status.reason == "host"
     assert setup.current_otel_context in logger._context_sources
@@ -837,7 +839,7 @@ def test_setup_otlp_passes_conf_endpoint_to_the_exporter(monkeypatch):
 
     observability_registry.reset()
     try:
-        status = setup.setup_tracing(ObservabilityIdentity(bus="test-svc"))
+        status = setup.setup_tracing(ObservabilityIdentity(bounded_context="test-svc"))
         assert status.model_dump() == {"active": True, "state": "on", "reason": "init"}
         assert seen["endpoint"] == "http://collector:4317"
     finally:

@@ -3,7 +3,7 @@ call on it recorded on the execution that made it, and a `MonkeyPatch` in its pl
 applies one.
 
     recorded = RecordedDependency(gateway, "payment_gateway", patches, frozenset({"card"}))
-    bus.add_dependency("payment_gateway", recorded, replaces=gateway)
+    billing.add_dependency("payment_gateway", recorded, replaces=gateway)
     recorded.charge(100, card="4111…")
         ->  what the gateway answers
             RecordedCall("payment_gateway", "charge", {"args": [100], "card": "<hidden>"})

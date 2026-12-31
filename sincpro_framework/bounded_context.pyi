@@ -516,7 +516,7 @@ class BoundedContext(BusContextMixin, Generic[TDeps]):
 
     def store(self, section: StoreSection | None = ...) -> ContextStore:
         """Where this bounded context stores `section`: the store it named for the section, else
-        its own store (`bus.store_context_in`), else the process's (`store_context_in`), else
+        its own store (`billing.store_context_in`), else the process's (`store_context_in`), else
         this process's memory."""
         ...
 

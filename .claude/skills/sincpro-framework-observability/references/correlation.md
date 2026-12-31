@@ -5,7 +5,7 @@ configuration and from the **execution context**, so a dashboard's variables fil
 and a `trace_id` opens the span, its lines and its issue. The long form, in the framework repo:
 `docs/application_components/observability.md`.
 
-**The context is the source.** Whatever the entrypoint, `bus.context({...})`, an interceptor, a
+**The context is the source.** Whatever the entrypoint, `billing.context({...})`, an interceptor, a
 hook or `self.context` puts in the execution context goes on the log line, the span and the
 GlitchTip event — nothing to declare, nothing refused for its name. `hide_in_logs` is the only
 filter, and it excludes a key from all four signals. A value counts from the moment it is set: the

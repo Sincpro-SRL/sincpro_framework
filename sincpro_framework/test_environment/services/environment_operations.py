@@ -125,7 +125,7 @@ class EnvironmentOperations:
         self._is_prepared = False
         self._clean_state = CleanState(
             databases=configuration.databases,
-            buses=lambda: configuration.bounded_contexts,
+            bounded_contexts=lambda: configuration.bounded_contexts,
             files=configuration.object_storages if configuration.cleans_data else (),
         )
 

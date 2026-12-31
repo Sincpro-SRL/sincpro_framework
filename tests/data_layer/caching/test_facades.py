@@ -895,7 +895,7 @@ def test_a_write_invalidates_on_the_bounded_contexts_store_from_any_context():
 
 
 def test_the_global_cache_keeps_no_query():
-    with pytest.raises(exceptions.ProgrammingError, match="bus.cache.queries"):
+    with pytest.raises(exceptions.ProgrammingError, match="bounded_context.cache.queries"):
         sincpro_framework.cache.queries(QueryTotal)
 
 

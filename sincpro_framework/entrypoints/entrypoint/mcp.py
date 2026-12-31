@@ -17,7 +17,11 @@ from sincpro_framework.entrypoints.adapters.mcp import mcp
 from sincpro_framework.entrypoints.adapters.mcp.wire import McpTool, McpWire
 from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppService
 from sincpro_framework.entrypoints.domain.surface import Exposure
-from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import (
+    DEFAULT_LAYERS,
+    BoundedContexts,
+    Gateway,
+)
 from sincpro_framework.entrypoints.services.catalog import Catalog
 
 if TYPE_CHECKING:
@@ -29,14 +33,14 @@ class Entrypoint:
     named by its DTO class, with no declaration needed. The declared surface, over one bus
     or several, is `McpGateway`."""
 
-    def __init__(self, framework_instance: BoundedContext):
+    def __init__(self, bounded_context: BoundedContext):
         """A catalog over the bus — every use case, until `include` / `exclude` narrow it."""
-        self.catalog: Catalog = Catalog(framework_instance)
+        self.catalog: Catalog = Catalog(bounded_context)
 
     @property
     def name(self) -> str:
         """The bus's name — the server's name when `server()` is given none."""
-        return self.catalog.framework_instance.name
+        return self.catalog.bounded_context.name
 
     def include(self, *dtos: type | str) -> Self:
         """Publish only these use cases — by Command class or its name.
@@ -93,7 +97,7 @@ class Entrypoint:
         return mcp.catalog_server(
             name or self.name,
             self.catalog.get_scalar_use_cases(filter_binaries_schema=True),
-            self.catalog.framework_instance,
+            self.catalog.bounded_context,
             auth,
             base_url,
         )
@@ -126,7 +130,7 @@ class McpGateway(Gateway):
 
     def __init__(
         self,
-        instances: Buses | None = None,
+        bounded_contexts: BoundedContexts | None = None,
         layers: Iterable[str] = DEFAULT_LAYERS,
         title: str = "sincpro-mcp",
         version: str = "1.0.0",
@@ -136,7 +140,7 @@ class McpGateway(Gateway):
         """The gateway's arguments (`Gateway`), with `McpWire` as the port when none is
         given."""
         super().__init__(
-            instances,
+            bounded_contexts,
             layers,
             title,
             version,

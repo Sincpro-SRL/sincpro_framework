@@ -717,7 +717,7 @@ operation above works on it; `ChatDirectory[Chat]` adds who takes part and
 | `MessageNotFound` | 404: the message is not there, or it is a note the caller does not read |
 | `AggregateNotFound` | 404: the record is outside the caller's reach |
 
-Refusals are told in the caller's language (English and Spanish). `find_conversation_problems(bus)` names, at
+Refusals are told in the caller's language (English and Spanish). `find_conversation_problems(sales)` names, at
 startup, a conversation whose `may` is the framework's, a bus with conversations and no
 `ConversationEvents`, a message class whose events nobody hears, a message event that is not
 deliverable, and a class the repository does not map.

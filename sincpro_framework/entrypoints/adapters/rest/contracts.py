@@ -113,7 +113,7 @@ class CarriedContracts:
         `sent`, `None` for one read from its URL, and of what it is `answered` as."""
         entities = [*operation.entities, *entities_in(operation.response, set())]
         return {
-            "context": operation.alias,
+            "alias": operation.alias,
             "contracts": [self._contract_of(one) for one in dict.fromkeys(entities)],
             "sent": self._named(sent, contracts=False),
             "answered": self._named(answered, contracts=False),
@@ -153,7 +153,7 @@ def contracted_document(document: dict[str, Any]) -> dict[str, Any]:
         names: dict[str, str] = {}
         for one in carried["contracts"]:
             published = components.register(
-                one["name"], one["schema"], one["classes"], carried["context"]
+                one["name"], one["schema"], one["classes"], carried["alias"]
             )
             names.setdefault(one["name"], published)
         for said in ("x-sincpro-entities", "tags"):

@@ -47,8 +47,8 @@ def noticed_reads(
              ("interaction:sales.BuyTicket:", sales, BuyTicketRead)]
     """
     found = [
-        (dto.notice_topic(bus.name, ""), bus, dto)
-        for bus, dto in reads
+        (dto.notice_topic(bounded_context.name, ""), bounded_context, dto)
+        for bounded_context, dto in reads
         if isinstance(dto, type) and issubclass(dto, Noticed)
     ]
     return sorted(found, key=lambda one: len(one[0]), reverse=True)
@@ -60,14 +60,14 @@ def read_of(
     """The bus, the read and its payload that open `topic`: the key after the read's start —
     the payload the DTO makes of it (`notice_payload`), else its `id`, else the caller's own
     read (an inbox). `TopicNotFound` for a topic no read answers."""
-    for start, bus, dto in noticed:
+    for start, bounded_context, dto in noticed:
         if topic.startswith(start):
             key = topic[len(start) :]
             payload_of = getattr(dto, "notice_payload", None)
             if payload_of is not None:
-                return bus, dto, payload_of(key)
+                return bounded_context, dto, payload_of(key)
             fields = getattr(dto, "model_fields", {})
-            return bus, dto, ({"id": key} if "id" in fields else {})
+            return bounded_context, dto, ({"id": key} if "id" in fields else {})
     raise exceptions.TopicNotFound(f"no read answers the topic {topic}")
 
 
@@ -102,8 +102,8 @@ def watched_by_store(
     """Each topic under the store and channel its bus tells it on (`notices_of`) — one group
     per store, every topic `UNSEEN` so its position is told when the stream opens."""
     groups: dict[int, tuple[ChangeNotices, dict[str, str]]] = {}
-    for topic, bus in opened:
-        notices = notices_of(bus)
+    for topic, bounded_context in opened:
+        notices = notices_of(bounded_context)
         group = groups.setdefault(id(notices.store), (notices, {}))
         group[1][topic] = UNSEEN
     return list(groups.values())

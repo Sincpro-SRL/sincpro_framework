@@ -20,8 +20,8 @@ import pytest
 from sqlalchemy import Column, Integer, MetaData, String, Table, inspect
 
 from sincpro_framework.data_layer.migrations import (
+    BoundedContextMigrations,
     ChainState,
-    ContextMigrations,
     MigrationFailed,
     MigrationRefused,
     Migrations,
@@ -47,7 +47,7 @@ class Stores:
 
     def migrations_of(self, tenant: Tenant) -> Migrations:
         self.seen.append((tenant.id, tenant.status))
-        billing = ContextMigrations("billing", self.folder)
+        billing = BoundedContextMigrations("billing", self.folder)
         billing.store("main", self.engines.setdefault(tenant.id, InMemoryEngine()))
         return Migrations([billing])
 
@@ -229,7 +229,7 @@ def test_on_alembic_each_tenant_s_database_gets_the_tables_and_a_position_of_its
     }
 
     def migrations_of(tenant: Tenant) -> Migrations:
-        billing = ContextMigrations("billing", tmp_path / "billing")
+        billing = BoundedContextMigrations("billing", tmp_path / "billing")
         billing.store("main", AlembicEngine(tables, databases[tenant.id]))
         return Migrations([billing])
 

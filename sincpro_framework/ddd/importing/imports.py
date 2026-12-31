@@ -600,7 +600,7 @@ class EntityImports[T](EntityReads[T]):
                 raise exceptions.ProgrammingError(
                     f"the file names records by {KEY}, and {type(repository).__name__} stores no "
                     f"{name}: map one table for them — map_aggregates(registry, {{{name}: "
-                    f'external_key_table("<context>_external_keys", metadata)}})'
+                    f'external_key_table("<bounded_context>_external_keys", metadata)}})'
                 ) from error
             its_own = [one for one in stored if one.entity_type == kind.__name__]
             known = {one.key for one in its_own}

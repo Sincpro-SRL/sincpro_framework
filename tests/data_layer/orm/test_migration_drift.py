@@ -26,7 +26,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations
 from sincpro_framework.data_layer.orm import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
@@ -89,7 +89,7 @@ def database(tmp_path: Path, engine_url: str) -> Database:
 
 def billing(tmp_path: Path, database: Database, metadata: MetaData) -> Migrations:
     """The billing context on this database, declared by these tables."""
-    context = ContextMigrations("billing", tmp_path / "billing")
+    context = BoundedContextMigrations("billing", tmp_path / "billing")
     context.store("main", AlembicEngine(metadata, database))
     return Migrations([context])
 
@@ -297,9 +297,9 @@ def test_an_index_and_a_check_a_module_declares_on_a_shared_table_are_its_own(
         CheckConstraint("zone <> ''", name="ck_move_zone"),
     )
     Index("ix_move_zone", move.c.zone)
-    sales = ContextMigrations("sales", tmp_path / "sales")
+    sales = BoundedContextMigrations("sales", tmp_path / "sales")
     sales.store("main", AlembicEngine(core, database))
-    delivery = ContextMigrations("delivery", tmp_path / "delivery")
+    delivery = BoundedContextMigrations("delivery", tmp_path / "delivery")
     delivery.store("main", AlembicEngine(module, database))
     migrations = Migrations([sales, delivery])
     created = migrations.revision("sales", "main", "create move")

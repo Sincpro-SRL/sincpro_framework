@@ -18,7 +18,7 @@ A cursor belongs to one ordering over one filter; one minted under another order
 **Over a wire, a client never writes the token into the criteria.** It sends the answer's `cursor`
 back in the `Query`'s own `cursor` field, with the same criteria; the Query puts it into its
 criteria on validation, so the Feature reads `dto.criteria` as above and changes nothing. From
-Python (another service, a script), `query.pages(bus, ResponseType, max_pages=None)` walks them:
+Python (another service, a script), `query.pages(billing, ResponseType, max_pages=None)` walks them:
 
 ```python
 for page in QueryInvoices(criteria=big_ones).pages(billing, ResponseInvoices):

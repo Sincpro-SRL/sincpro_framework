@@ -26,9 +26,9 @@ def thirty_days_by_default(dto, call_next: CallNext[ResponseCreateInvoice]) -> R
     return call_next(adjusted)
 ```
 
-- `@bus.interceptor(CommandA, CommandB)` wraps those; `@bus.interceptor()` wraps every Command of
+- `@billing.interceptor(CommandA, CommandB)` wraps those; `@billing.interceptor()` wraps every Command of
   the bus, Features and ApplicationServices alike, nested executions included.
-- Run outermost first, **however the Command is executed**: `bus(dto)`,
+- Run outermost first, **however the Command is executed**: `billing(dto)`,
   `self.feature_bus.execute(dto)`, a workflow step, a scheduled tick.
 - What reaches `call_next` must be the same Command class (change values with `model_copy`); what
   comes back must be the class the handler answered, else `ProgrammingError`, naming
@@ -44,13 +44,13 @@ def thirty_days_by_default(dto, call_next: CallNext[ResponseCreateInvoice]) -> R
 Each is a pattern to copy, not a framework piece.
 
 - **Veto**: a credit check raises `ProgrammingError` (`sincpro_framework.ddd`).
-- **Audit**: `@bus.interceptor(CommandA, CommandB)` records the command,
-  `bus.current_context().get("user_id")` and the response. Name the Commands: with none it also
+- **Audit**: `@billing.interceptor(CommandA, CommandB)` records the command,
+  `billing.current_context().get("user_id")` and the response. Name the Commands: with none it also
   runs on every Feature an ApplicationService calls.
 - **Idempotency**: the key travels in the context; cache the answer, run once (the framework's own
   version is in `sincpro-framework-caching`).
 - **Cache a Query**: keyed by `dto.model_dump_json()` (the framework's own version is
-  `bus.cache.queries`, `sincpro-framework-caching`).
+  `billing.cache.queries`, `sincpro-framework-caching`).
 - **Retry on `StaleAggregate`** (`sincpro_framework.ddd`): attempt up to N, re-raise the last.
 - **Feature flag**: adjust the response for some tenants.
 - **Timing**: a number you act on inside the process (the framework already spans every Command).
@@ -100,7 +100,7 @@ class ComputeTaxBolivia(Feature): ...
 - The core handler **does not run**. Interceptors still wrap whichever answers.
 - `replaces=` must name the handler registered at that point: naming another class, or replacing before the
   core registered, is refused. A replacement of a replacement names the latest
-  (`replaces=ComputeTaxBolivia`). The same parameter exists on `@bus.app_service(...)`.
+  (`replaces=ComputeTaxBolivia`). The same parameter exists on `@billing.app_service(...)`.
 - The contract stays (Liskov): when both declare their response, the replacement answers that class
   or a narrower one.
 - It shows: the build log (`CommandComputeTax is handled by ComputeTaxBolivia (replaces

@@ -90,8 +90,8 @@ Timeline, …, ConversationEvents, NotificationInbox, ConversationListing`.
   `after=` answers what is newer than an id, oldest first. Internal notes the caller does not
   read are filtered by the database. Measured on Postgres with 100k messages on one record:
   3 statements and ~8–10 ms a page, the 2nd page or the 1000th.
-- Live: a timeline answers `topic` (`conversation:<context>.<Entity>:<id>`) and `position`; the
-  inbox answers `inbox:<context>:<user>`. The conversation tells its topic after the commit (at
+- Live: a timeline answers `topic` (`conversation:<bounded_context>.<Entity>:<id>`) and `position`; the
+  inbox answers `inbox:<bounded_context>:<user>`. The conversation tells its topic after the commit (at
   once outside a unit of work, never after a rollback); `ConversationEvents` tells the inbox per
   notification; a screen listens on `GET /changes?topic=…&topic=…` and reads `after` its
   newest entry when the position moved.
@@ -99,7 +99,7 @@ Timeline, …, ConversationEvents, NotificationInbox, ConversationListing`.
 - Limits (`body_max`, `files_max`, `blocks_max`, `mentions_max` on the message class) are in the
   contract as `maxLength`/`maxItems` on `PostMessage`/`EditMessage`.
 - Refusals are told in the caller's language (`lang` / `Accept-Language`; en, es).
-- `find_conversation_problems(bus)`: default `may` (notes open to every reader), no
+- `find_conversation_problems(billing)`: default `may` (notes open to every reader), no
   `ConversationEvents`, a message class whose events nobody hears (`event_class` left as
   `MessageEvent`), a message event that is not deliverable, a class the repository does not map.
 - A message event's `partition_key()` is its conversation: Kafka's key (`keyed_by_partition`)

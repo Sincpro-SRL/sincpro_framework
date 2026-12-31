@@ -11,7 +11,7 @@
 
 **An event is a DTO, and that is the whole design.** The framework already routes a DTO to
 the Feature registered for its class name, so a subscriber is nothing new: a Feature on some
-bounded context's bus, registered for the event class — `@bus.feature([CommandX, EventY])`
+bounded context's bus, registered for the event class — `@billing.feature([CommandX, EventY])`
 takes both. There is no second registry to hold in step with the first.
 
 The aggregate records; it never publishes. Publishing from `domain/` would put a bus there and
@@ -169,7 +169,7 @@ class DomainEvent(Entity):
         return self.id, self.correlation_id
 
     @classmethod
-    def identity_in(cls, context: str) -> str:
+    def identity_in(cls, bounded_context: str) -> str:
         """An event is known by its `name` in every context: the name is what crosses contexts."""
         return cls.name
 

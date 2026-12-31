@@ -63,7 +63,7 @@ def test_the_process_identity_has_no_bus_segment(monkeypatch):
     monkeypatch.setattr(framework_settings, "app_release", "sincpro-odoo-mcp:0.8.0")
     monkeypatch.setattr(framework_settings, "otel_service_name", None)
 
-    assert process.identity.bus == ""
+    assert process.identity.bounded_context == ""
     assert process.identity.service_name == "sincpro-odoo-mcp"
     assert process.identity.service_version == "0.8.0"
 
@@ -72,7 +72,9 @@ def test_the_process_reuses_the_identity_a_bus_announced(monkeypatch):
     """Transport and buses of one deployment must not disagree on the version."""
     from sincpro_framework.observability.domain import ObservabilityIdentity
 
-    announced = ObservabilityIdentity(artifact="sincpro-odoo-mcp", version="0.8.0", bus="")
+    announced = ObservabilityIdentity(
+        artifact="sincpro-odoo-mcp", version="0.8.0", bounded_context=""
+    )
     observability_registry.register_process_identity(announced)
     monkeypatch.setattr(framework_settings, "app_release", "otra-cosa:9.9.9")
 

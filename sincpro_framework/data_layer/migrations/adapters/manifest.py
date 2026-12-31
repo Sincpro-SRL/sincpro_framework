@@ -1,4 +1,4 @@
-"""`meta_migration.json`: a context's steps, per store, as the code knows them — written by
+"""`meta_migration.json`: a bounded context's steps, per store, as the code knows them — written by
 `revision` and `hash`, never by hand.
 
     {"format": 1, "context": "chat",
@@ -7,7 +7,7 @@
      "sum": "v1:…"}
 
 Context: a checksum per step catches a body edited after it was hashed; `sum` covers every step
-of the context, so two branches that each add a step change the same line and meet as a git
+of the bounded context, so two branches that each add a step change the same line and meet as a git
 conflict instead of as two heads in production. The algorithm is named in the value — a change
 of algorithm is a new prefix, never a silent mismatch — and every algorithm this framework ever
 wrote still verifies, so a manifest hashed by an older release goes on working until `hash`
@@ -184,7 +184,7 @@ it gave the same body before."""
 
 
 class Manifest(DataTransferObject):
-    """A context's `meta_migration.json` in memory: its stores by name, and the `sum` that
+    """A bounded context's `meta_migration.json` in memory: its stores by name, and the `sum` that
     covers every step of every store.
 
         manifest = Manifest.read(Path("migrations/chat"), "chat")
@@ -192,7 +192,7 @@ class Manifest(DataTransferObject):
         manifest.write(Path("migrations/chat"))       its `sum` recomputed first
     """
 
-    context: str
+    bounded_context: str
     stores: dict[str, StoreSteps]
     sum: str = ""
 
@@ -213,34 +213,35 @@ class Manifest(DataTransferObject):
         return algorithm in DIGESTS and digest in DIGESTS[algorithm](body)
 
     @classmethod
-    def read(cls, folder: Path, context: str) -> "Manifest":
-        """The context's manifest; an empty one when the context has no step yet.
+    def read(cls, folder: Path, bounded_context: str) -> "Manifest":
+        """The bounded context's manifest; an empty one when the bounded context has no step yet.
 
             Manifest.read(Path("migrations/chat"), "chat")
-                ->  Manifest(context="chat", stores={"main": StoreSteps(engine="alembic", …)}, …)
+                ->  Manifest(bounded_context="chat", stores={"main": StoreSteps(engine="alembic", …)}, …)
             Manifest.read(Path("migrations/new"), "billing")
-                ->  Manifest(context="billing", stores={}, sum="")
+                ->  Manifest(bounded_context="billing", stores={}, sum="")
 
-        A file of another format, or written for another context, is refused as
-        `MigrationRefused` — each context has a folder of its own —, and so is one that does not
+        A file of another format, or written for another bounded context, is refused as
+        `MigrationRefused` — each one has a folder of its own —, and so is one that does not
         read, as a merge half resolved leaves it: what is wrong is named, by its place.
         """
         path = folder / MANIFEST
         if not path.exists():
-            return cls(context=context, stores={})
+            return cls(bounded_context=bounded_context, stores={})
         try:
             written = json.loads(path.read_text(encoding="utf-8"))
-            if written.get("format") != FORMAT or written.get("context") != context:
+            if written.get("format") != FORMAT or written.get("context") != bounded_context:
                 raise exceptions.MigrationRefused(
-                    f"{path} is format {written.get('format')} of context "
-                    f"{written.get('context')}; this code reads format {FORMAT} of context "
-                    f"{context} — a folder per context, and the framework that wrote it"
+                    f"{path} is format {written.get('format')} of bounded context "
+                    f"{written.get('context')}; this code reads format {FORMAT} of bounded "
+                    f"context {bounded_context} — a folder for each one, and the framework that "
+                    "wrote it"
                 )
             for store, entry in written.get("stores", {}).items():
                 for step in entry.get("steps", []):
                     # What its place in the file says, so no step repeats it.
-                    step |= {"context": context, "store": store}
-            return cls.model_validate(written)
+                    step |= {"bounded_context": bounded_context, "store": store}
+            return cls.model_validate({**written, "bounded_context": bounded_context})
         except ValueError as error:
             raise exceptions.MigrationRefused(f"{path} does not read: {error}") from error
 
@@ -266,13 +267,15 @@ class Manifest(DataTransferObject):
         self.sum = self.computed_sum()
         raw = {
             "format": FORMAT,
-            "context": self.context,
+            "context": self.bounded_context,
             "stores": {
                 store: {
                     "engine": entry.engine,
                     "steps": [
                         step.model_dump(
-                            mode="json", exclude={"context", "store"}, exclude_defaults=True
+                            mode="json",
+                            exclude={"bounded_context", "store"},
+                            exclude_defaults=True,
                         )
                         for step in entry.steps
                     ],

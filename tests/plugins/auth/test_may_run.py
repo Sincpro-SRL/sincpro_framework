@@ -81,10 +81,10 @@ def test_what_declares_nothing_may_be_run_by_anyone():
 def test_the_requirements_of_a_command_on_one_bus():
     bus, auth = sales()
 
-    declaration = auth.requirements_of(CommandCreateQuote, bus=bus)
+    declaration = auth.requirements_of(CommandCreateQuote, bounded_context=bus)
 
     assert declaration is not None and SalesPermission.QUOTE in declaration.requirements
-    assert auth.requirements_of(CommandPing, bus=bus) is None
+    assert auth.requirements_of(CommandPing, bounded_context=bus) is None
 
 
 def test_a_bus_nobody_guards_runs_anything_it_is_asked_about():

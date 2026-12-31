@@ -106,7 +106,7 @@ DEFAULT_QUERIES = QueryCachePolicy(
     stale_for=timedelta(seconds=10),
     wait_for_others=WAIT_FOR_OTHERS,
 )
-"""What `bus.cache.queries(Query)` caches an answer by: the same minute as `@cache` — invalidated
+"""What `billing.cache.queries(Query)` caches an answer by: the same minute as `@cache` — invalidated
 sooner, when an aggregate it read is written — and one answer per tenant, the owner every
 `QueryCachePolicy` defaults to."""
 
@@ -416,10 +416,10 @@ class CacheFacade:
     """The cache of a bounded context (`billing.cache`) or of the whole service (`cache`)."""
 
     def __init__(
-        self, name: str, store_of: Callable[[], ContextStore], bus: Any = None
+        self, name: str, store_of: Callable[[], ContextStore], bounded_context: Any = None
     ) -> None:
         """`name` separates its keys from every other facade's on one store; `store_of`
-        answers the context store it caches on, asked at every call; `bus` is the bounded
+        answers the context store it caches on, asked at every call; `bounded_context` is the bounded
         context whose Queries it caches — none for the global one.
 
             CacheFacade("billing", billing.store, billing)   ->  `billing.cache`
@@ -428,7 +428,7 @@ class CacheFacade:
         Its `QueryCaching` is built on first use, under the facade's lock."""
         self.name = name
         self.store_of = store_of
-        self.bus = bus
+        self.bounded_context = bounded_context
         self.now: Callable[[], datetime] = partial(datetime.now, UTC)
         """The clock every cache of the facade judges freshness by — `billing.cache.now =
         clock.now` in a test, before its calls."""
@@ -484,18 +484,20 @@ class CacheFacade:
         Final: `query` cached on the bus — its handler registered first — and the caching
         answered.
         """
-        if self.bus is None:
+        if self.bounded_context is None:
             raise exceptions.ProgrammingError(
                 "the global cache holds no Query's answer: a Query runs on its bus — cache it "
-                "with bus.cache.queries(Query)"
+                "with bounded_context.cache.queries(Query)"
             )
         with self._lock:
             if self._queries is None:
                 self._queries = QueryCaching(
-                    namespace=self.name, store_of=self.store, bus=self.bus
+                    namespace=self.name,
+                    store_of=self.store,
+                    bounded_context=self.bounded_context,
                 )
         if query is not None:
-            self._queries.on(self.bus, query, policy or DEFAULT_QUERIES)
+            self._queries.on(self.bounded_context, query, policy or DEFAULT_QUERIES)
         return self._queries
 
     def __call__(
@@ -629,10 +631,10 @@ class IdempotencyFacade:
     service."""
 
     def __init__(
-        self, name: str, store_of: Callable[[], ContextStore], bus: Any = None
+        self, name: str, store_of: Callable[[], ContextStore], bounded_context: Any = None
     ) -> None:
         """`name` separates its keys from every other facade's on one store; `store_of`
-        answers the context store its records are stored on, asked at every run; `bus` is the
+        answers the context store its records are stored on, asked at every run; `bounded_context` is the
         bounded context it belongs to — none for the service's.
 
             IdempotencyFacade("billing", billing.store, billing)
@@ -642,7 +644,7 @@ class IdempotencyFacade:
         The `Idempotency` of each `exactly_once` records object is built later, on its use."""
         self.name = name
         self.store_of = store_of
-        self.bus = bus
+        self.bounded_context = bounded_context
         self.declared_for: list[tuple[type, Callable[[type], type]]] = []
         """Each type of Command `declare_for` named, with the declaration its handlers take."""
         self.idempotency: Idempotency = Idempotency(
@@ -697,8 +699,8 @@ class IdempotencyFacade:
                 ),
             )
         )
-        if self.bus is not None:
-            self.bus._registered(
+        if self.bounded_context is not None:
+            self.bounded_context._registered(
                 lambda fresh: fresh.idempotency.declare_for(
                     command, expires_after, in_progress_for, wait_for_completion, vary_by
                 ),
@@ -760,8 +762,8 @@ class IdempotencyFacade:
                 idempotency = self._exactly.get(records) or Idempotency(
                     records, namespace=self.name
                 )
-        bus = None if self.name == GLOBAL else self.name
-        return idempotency.completed(dto, bus, vary_by)
+        bounded_context = None if self.name == GLOBAL else self.name
+        return idempotency.completed(dto, bounded_context, vary_by)
 
     def completed_key(self, key: Any, records: IdempotencyRecords | None = None) -> bool:
         """Whether a key run by hand (`run(key, ...)`) holds a completed answer that has not

@@ -13,9 +13,9 @@ from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
 
 from sincpro_framework.context import ContextStore, StoreSection, use_context
-from sincpro_framework.plugins.auth.access_control.services.guarded_buses import (
+from sincpro_framework.plugins.auth.access_control.services.guarded_bounded_contexts import (
     find_guarding,
-    guarded_buses,
+    guarded_bounded_contexts,
 )
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.domain.events import (
@@ -60,7 +60,7 @@ def find_provider(
         return None
     in_play = current_access_control()
     elsewhere = [one.providers for one in ([in_play] if in_play is not None else [])]
-    elsewhere += [one.providers for one in list(guarded_buses.values())]
+    elsewhere += [one.providers for one in list(guarded_bounded_contexts.values())]
     return next(
         (
             provider
@@ -85,7 +85,7 @@ def find_clashing_names(providers: Sequence[AuthProvider]) -> set[str]:
     kinds = {one.name: type(one) for one in providers}
     return {
         other.name
-        for access in list(guarded_buses.values())
+        for access in list(guarded_bounded_contexts.values())
         for other in access.providers
         if other.name in kinds and type(other) is not kinds[other.name]
     }
@@ -120,7 +120,7 @@ def _ask_providers(
 def authenticate(
     providers: Sequence[AuthProvider],
     credentials: Credentials,
-    bus: "BoundedContext | None" = None,
+    bounded_context: "BoundedContext | None" = None,
     guarded: Iterable["BoundedContext"] = (),
     publisher: EventPublisher | None = None,
 ) -> Identity:
@@ -138,18 +138,18 @@ def authenticate(
     a bounded context with a store of its own is what its next request reads. Every door —
     `security.authenticated_as`, `IdentityMiddleware` — authenticates here, so they agree.
 
-    1. The store: `bus`'s; without one, the first of the `guarded` buses that has one; else
+    1. The store: `bounded_context`'s; without one, the first of the `guarded` buses that has one; else
        the running context's, as it is.
     2. The providers asked in order, on that store — the identity stamped with the name of the
        provider that answered, even when the provider left `provider` unset: that is the one
        later asked about it.
     Final: the identity, or `Identity.anonymous()`.
     """
-    buses = [bus] if bus is not None else list(guarded)
+    bounded_contexts = [bounded_context] if bounded_context is not None else list(guarded)
     store: ContextStore | None = next(
         (
             found
-            for one in buses
+            for one in bounded_contexts
             if (found := one.current_context().store(section=StoreSection.AUTH)) is not None
         ),
         None,
@@ -199,8 +199,8 @@ def issue_credentials(
     return None
 
 
-def find_identity_headers(context: str) -> dict[str, str]:
-    """The headers a call to the service hosting `context` carries, so it knows who the call
+def find_identity_headers(bounded_context: str) -> dict[str, str]:
+    """The headers a call to the service hosting `bounded_context` carries, so it knows who the call
     acts for — what the identity's provider issues; empty when nobody is calling or no provider
     issues any.
 
@@ -209,7 +209,7 @@ def find_identity_headers(context: str) -> dict[str, str]:
 
     1. Nobody calling: nothing.
     2. The `AccessControl` guarding the use case in progress first — it vouched for the
-       identity —, then those guarding a bus of `context`, then the rest (`find_guarding`).
+       identity —, then those guarding `bounded_context`, then the rest (`find_guarding`).
     Final: what the first that issues something issues; one that does not know the identity's
     provider steps aside.
     """
@@ -218,9 +218,9 @@ def find_identity_headers(context: str) -> dict[str, str]:
         return {}
     in_play = current_access_control()
     asked = [in_play] if in_play is not None else []
-    asked += [one for one in find_guarding(context) if one is not in_play]
+    asked += [one for one in find_guarding(bounded_context) if one is not in_play]
     for access in asked:
-        issued = issue_credentials(access.providers, identity, context)
+        issued = issue_credentials(access.providers, identity, bounded_context)
         if issued is not None:
             return dict(issued.headers)
     return {}

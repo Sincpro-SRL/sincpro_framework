@@ -52,9 +52,9 @@ from sincpro_framework.plugins.auth.access_control.services.guard_registry impor
     GuardRegistry,
     rewire_checks,
 )
-from sincpro_framework.plugins.auth.access_control.services.guarded_buses import (
+from sincpro_framework.plugins.auth.access_control.services.guarded_bounded_contexts import (
     find_guarding,
-    guarded_buses,
+    guarded_bounded_contexts,
 )
 from sincpro_framework.plugins.auth.administration.domain.policy import AdministrationPolicy
 from sincpro_framework.plugins.auth.common.domain import exceptions
@@ -182,16 +182,16 @@ class AccessControl[P: Permission]:
             self.checks.append(self._policy_check)
 
     @classmethod
-    def of(cls, bus: "BoundedContext") -> "AccessControl[Any] | None":
-        """The `AccessControl` guarding `bus`, or `None` when nothing does — an entrypoint then
+    def of(cls, bounded_context: "BoundedContext") -> "AccessControl[Any] | None":
+        """The `AccessControl` guarding `bounded_context`, or `None` when nothing does — an entrypoint then
         leaves the identity as it found it."""
-        found = guarded_buses.get(bus)
+        found = guarded_bounded_contexts.get(bounded_context)
         return found if isinstance(found, AccessControl) else None
 
     @classmethod
-    def guarding(cls, context: str) -> "list[AccessControl[Any]]":
-        """Every `AccessControl` of this process, those guarding a bus of `context` first —
-        what a call to the service hosting `context` asks for the credentials it sends.
+    def guarding(cls, bounded_context: str) -> "list[AccessControl[Any]]":
+        """Every `AccessControl` of this process, those guarding `bounded_context` first —
+        what a call to the service hosting `bounded_context` asks for the credentials it sends.
 
             # auth_b guards the "billing" bus, auth_s the "sales" bus and its generations
             AccessControl.guarding("sales")     ->  [auth_s, auth_b]
@@ -200,7 +200,9 @@ class AccessControl[P: Permission]:
         Context: an `AccessControl` guarding several buses — the generations `fresh()` makes —
         is listed once, where it first appears.
         """
-        return [one for one in find_guarding(context) if isinstance(one, AccessControl)]
+        return [
+            one for one in find_guarding(bounded_context) if isinstance(one, AccessControl)
+        ]
 
     @property
     def needs_body(self) -> bool:
@@ -212,7 +214,7 @@ class AccessControl[P: Permission]:
     def any_needs_body(cls) -> bool:
         """Whether any `AccessControl` of this process reads bodies — what an entrypoint that
         does not know its bus yet asks before it reads one."""
-        return any(access.needs_body for access in list(guarded_buses.values()))
+        return any(access.needs_body for access in list(guarded_bounded_contexts.values()))
 
     @property
     def identity(self) -> Identity:
@@ -460,17 +462,17 @@ class AccessControl[P: Permission]:
     # Authenticating
 
     def authenticate(
-        self, credentials: Credentials, bus: "BoundedContext | None" = None
+        self, credentials: Credentials, bounded_context: "BoundedContext | None" = None
     ) -> Identity:
         """Who the credentials say is calling — the first provider that recognizes them, or
         `Identity.anonymous()` when none does; `Unauthenticated` when one recognizes them and
         they fail. The identity names the provider that answered: the one asked about it.
 
         The providers read what auth stores — revocations, refresh tokens — on the store of
-        `bus`, the one the call runs on; without it, of the first bus this object guards. A
+        `bounded_context`, the one the call runs on; without it, of the first bus this object guards. A
         credential refused is told to the publisher (`CredentialRefused`)."""
         return authentication.authenticate(
-            self.providers, credentials, bus, self._guards.roots, self.publisher
+            self.providers, credentials, bounded_context, self._guards.roots, self.publisher
         )
 
     def challenges(self, refusal: exceptions.Unauthenticated | None = None) -> list[str]:
@@ -543,13 +545,13 @@ class AccessControl[P: Permission]:
 
     def refusal_of(
         self,
-        bus: "BoundedContext",
+        bounded_context: "BoundedContext",
         command: type,
         identity: Identity | None = None,
         dto: Any = None,
     ) -> exceptions.AuthError | None:
         """Why `identity` — the one in play when none is given — may not run `command` on
-        `bus`, without running it: the very decision the bus's guard takes. `None` when it may.
+        `bounded_context`, without running it: the very decision the bus's guard takes. `None` when it may.
 
             auth.refusal_of(billing, CommandIssueInvoice)
                 ->  PermissionDenied("user:42", "billing.invoice.issue")   or None
@@ -557,22 +559,22 @@ class AccessControl[P: Permission]:
         Context: a bus another `AccessControl` guards is answered by that one, and a bus nobody
         guards runs anything — `None`.
         """
-        return self._guards.find_refusal(bus, command, identity, dto)
+        return self._guards.find_refusal(bounded_context, command, identity, dto)
 
     def may_run(
         self,
-        bus: "BoundedContext",
+        bounded_context: "BoundedContext",
         command: type,
         identity: Identity | None = None,
         dto: Any = None,
     ) -> bool:
         """Whether `identity` — the one in play when none is given — may run `command` on
-        `bus`: what a catalog asks to list only what its caller may call, with the same
+        `bounded_context`: what a catalog asks to list only what its caller may call, with the same
         declaration that guards the run.
 
             [tool for tool in tools if auth.may_run(sales, tool.command)]
         """
-        return self.refusal_of(bus, command, identity, dto) is None
+        return self.refusal_of(bounded_context, command, identity, dto) is None
 
     def using(self, providers: AuthProvider | Sequence[AuthProvider]) -> "AccessControl[P]":
         """This object with other providers — the same declarations, `enabled` and publisher, a
@@ -621,20 +623,22 @@ class AccessControl[P: Permission]:
         """The dotted name of every Command of every bus this object guards — what a screen
         offers to require more of."""
         return set(
-            description.find_declared_use_cases(self.declarations, list(self._guards.buses))
+            description.find_declared_use_cases(
+                self.declarations, list(self._guards.bounded_contexts)
+            )
         )
 
     def requirements_of(
-        self, cls: type, bus: "BoundedContext | None" = None
+        self, cls: type, bounded_context: "BoundedContext | None" = None
     ) -> AccessDeclaration | None:
         """What a Command's use case, a handler or a hook declared — `None` for nothing; with
-        `bus`, the handler that bus answers it with.
+        `bounded_context`, the handler that bus answers it with.
 
             auth.requirements_of(CommandIssueInvoice)  ->  AccessDeclaration(DeclarationKind.REQUIRES, (ISSUE,))
             auth.requirements_of(QueryHealth)          ->  None    # declared nothing
         """
         return description.find_requirements(
-            self.declarations, list(self._guards.buses), cls, bus
+            self.declarations, list(self._guards.bounded_contexts), cls, bounded_context
         )
 
     def verify(self) -> list[str]:
@@ -649,7 +653,7 @@ class AccessControl[P: Permission]:
         """
         return description.find_problems(
             self.declarations,
-            list(self._guards.buses),
+            list(self._guards.bounded_contexts),
             self._guards.hooks,
             self.enabled,
             self.record_rules,
@@ -667,7 +671,7 @@ class AccessControl[P: Permission]:
         """
         return description.describe(
             self.declarations,
-            list(self._guards.buses),
+            list(self._guards.bounded_contexts),
             self._guards.hooks,
             self.enabled,
             self.providers,

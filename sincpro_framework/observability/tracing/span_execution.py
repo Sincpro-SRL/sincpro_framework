@@ -68,7 +68,11 @@ class _Shielded:
 
 
 def _span_for(
-    dto_name: str, layer: str, bus: str, attributes: Mapping[str, str], use_case: str
+    dto_name: str,
+    layer: str,
+    bounded_context: str,
+    attributes: Mapping[str, str],
+    use_case: str,
 ) -> AbstractContextManager[Any]:
     """The span of one use case run, current while its block runs — a block with no span when
     OpenTelemetry is not there.
@@ -85,14 +89,17 @@ def _span_for(
     try:
         from opentelemetry import trace
 
-        tracer = tracer_for(bus)
+        tracer = tracer_for(bounded_context)
         if tracer is None:
             return nullcontext()
         on_span = {"sincpro.layer": layer, "sincpro.use_case": use_case, **attributes}
-        if bus:
-            on_span["sincpro.instance"] = bus
-            on_span["sincpro.context"] = bus
-        span = tracer.start_span(f"{bus}/{dto_name}" if bus else dto_name, attributes=on_span)
+        if bounded_context:
+            on_span["sincpro.instance"] = bounded_context
+            on_span["sincpro.context"] = bounded_context
+        span = tracer.start_span(
+            f"{bounded_context}/{dto_name}" if bounded_context else dto_name,
+            attributes=on_span,
+        )
         if span is trace.get_current_span():
             return nullcontext(span)
         # The exception is recorded once, by span_error, on the handler that raised it; the
@@ -125,7 +132,7 @@ def _log_fields_of(
 def span_execution(
     dto_name: str,
     layer: str,
-    bus: str,
+    bounded_context: str,
     logger: Any,
     attributes: Mapping[str, str] | None = None,
     use_case: str = "",
@@ -146,10 +153,12 @@ def span_execution(
     and the logger binding are shielded, so neither can break the block or hide its error."""
     use_case = use_case or dto_name
     coordinates = {"sincpro_use_case": use_case, "sincpro_layer": layer}
-    if bus:
-        coordinates["sincpro_context"] = bus
+    if bounded_context:
+        coordinates["sincpro_context"] = bounded_context
     with (
-        _Shielded(_span_for(dto_name, layer, bus, attributes or {}, use_case)) as span,
+        _Shielded(
+            _span_for(dto_name, layer, bounded_context, attributes or {}, use_case)
+        ) as span,
         ScopedValue(_use_case_span, span),
         _Shielded(_log_fields_of(span, logger, coordinates)),
     ):

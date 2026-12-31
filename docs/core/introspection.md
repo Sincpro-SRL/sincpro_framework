@@ -54,9 +54,9 @@ removes it a `delete`, and any other operation a `command`.
 
 ```mermaid
 flowchart LR
-    Case["Registered use case"] --> Operations["operations_of(bus)"]
+    Case["Registered use case"] --> Operations["operations_of(billing)"]
     Tag["@entity_tags · Get[Issue, …] · EntityID[Project]"] --> Operations
-    Operations --> Metamodel["metamodel_of(bus)"]
+    Operations --> Metamodel["metamodel_of(billing)"]
     Metamodel --> Wires["Gateways: OpenAPI, OpenRPC, MCP tools"]
     Metamodel --> Client["Generated clients"]
     Metamodel --> Screen["Screens: a record and its buttons"]
@@ -171,14 +171,14 @@ Everything is in `sincpro_framework.introspection`.
 | Name | What it does |
 |---|---|
 | `@entity_tags(Issue, Project)` | Says which entities a Feature, an ApplicationService or a Command concerns. Each one is a class; naming none is a `ProgrammingError` |
-| `operations_of(bus)` | Every operation by the name of its DTO, as an `OperationDescription`: `input`, `answer`, `required_input`, `response_fields`, `entities`, `role`, `description`, `to_json()` |
+| `operations_of(billing)` | Every operation by the name of its DTO, as an `OperationDescription`: `input`, `answer`, `required_input`, `response_fields`, `entities`, `role`, `description`, `to_json()` |
 | `role_of(dto)` | What the operation is for its entity: a `Role`, or the one a module's DTO declares in `entity_role` |
 | `Role` | `GET`, `GET_MANY`, `LITERAL_SEARCH`, `SEARCH`, `EVENTS`, `PREVIEW`, `EDIT`, `DELETE`, `ARCHIVE`, `RESTORE`, `PURGE`, `EXPORT`, `COMMAND` |
-| `features(bus)`, `app_services(bus)` | The registered handlers by the name of their DTO, as `FeatureOrAppServiceMetadata`: `type`, `instance`, `response`, `interceptors`, `replaces`, `entities` |
-| `describe(bus, Command)` | The same, for the one command; `KeyError` when nothing answers it |
-| `dtos(bus)` | The DTOs that are registered, as `DtoMetadata`: `type` and `description` |
-| `metamodel_of(bus, events=False)` | The context as JSON: `models`, `operations`, `$defs`, its `interactions` and, when asked, its `events`; `version` is the fingerprint of all of it |
-| `export_metamodel(bus, path)` | Writes it to a file, the same bytes for the same code, and answers its version |
+| `features(billing)`, `app_services(billing)` | The registered handlers by the name of their DTO, as `FeatureOrAppServiceMetadata`: `type`, `instance`, `response`, `interceptors`, `replaces`, `entities` |
+| `describe(billing, Command)` | The same, for the one command; `KeyError` when nothing answers it |
+| `dtos(billing)` | The DTOs that are registered, as `DtoMetadata`: `type` and `description` |
+| `metamodel_of(billing, events=False)` | The context as JSON: `models`, `operations`, `$defs`, its `interactions` and, when asked, its `events`; `version` is the fingerprint of all of it |
+| `export_metamodel(billing, path)` | Writes it to a file, the same bytes for the same code, and answers its version |
 
 `operations_of` and `metamodel_of` build the bus when it was not built yet. `features`,
 `app_services`, `dtos` and `describe` read one that is, and raise `ValueError` for one that never was.

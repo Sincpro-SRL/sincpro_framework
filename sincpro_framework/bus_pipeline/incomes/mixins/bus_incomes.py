@@ -43,7 +43,9 @@ class BusIncomesMixin:
         if listener is None:
             return lambda given: self.on_start(given, use_cases, when)
         self._incomes.started.subscribe(listener, use_cases, when)
-        self._registrations.append(lambda bus: bus.on_start(listener, use_cases, when))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.on_start(listener, use_cases, when)
+        )
         return listener
 
     def publish_starts(
@@ -59,4 +61,6 @@ class BusIncomesMixin:
             billing.publish_starts(to=Publisher(FastStreamQueue(kafka)))
         """
         self._incomes.started.subscribe(to_publisher(to), use_cases, when)
-        self._registrations.append(lambda bus: bus.publish_starts(to, use_cases, when))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.publish_starts(to, use_cases, when)
+        )

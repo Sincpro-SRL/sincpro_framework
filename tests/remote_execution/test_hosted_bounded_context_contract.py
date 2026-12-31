@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from sincpro_framework import BoundedContext, DataTransferObject, Feature
-from sincpro_framework.test_environment.unit import HostedContextContract
+from sincpro_framework.test_environment.unit import HostedBoundedContextContract
 from tests.remote_execution.test_across_services import (
     CommandEcho,
     CommandFail,
@@ -18,7 +18,7 @@ from tests.remote_execution.test_across_services import (
 )
 
 
-class TestBillingHostedElsewhere(HostedContextContract):
+class TestBillingHostedElsewhere(HostedBoundedContextContract):
     def make_context(self) -> BoundedContext:
         return _billing("same", ServedHere([]))
 
@@ -43,7 +43,7 @@ class ResponseWhere(DataTransferObject):
     place: str
 
 
-class PlaceDependent(HostedContextContract):
+class PlaceDependent(HostedBoundedContextContract):
     """A context whose answer depends on the bus that runs it — what the contract must catch."""
 
     built = 0

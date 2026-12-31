@@ -1,4 +1,4 @@
-"""`HostedContextMixin`: what a `BoundedContext` mixes in to stand for a bounded context another
+"""`HostedBoundedContextMixin`: what a `BoundedContext` mixes in to stand for a bounded context another
 service hosts — a reference that forwards every call — or to host its own for other services.
 
 Context: the context map (`hosted_by` in the settings) is read when the bus is created; a bus a
@@ -33,7 +33,7 @@ from sincpro_framework.remote_execution.domain.payload import Payload
 from sincpro_framework.remote_execution.entrypoint.hosts import (
     Attach,
     OpenHost,
-    serve_contexts,
+    serve_bounded_contexts,
 )
 from sincpro_framework.remote_execution.infrastructure.configuration import configured_host
 from sincpro_framework.remote_execution.services.transports import (
@@ -42,7 +42,7 @@ from sincpro_framework.remote_execution.services.transports import (
 )
 
 
-class HostedContextMixin:
+class HostedBoundedContextMixin:
     """What a `BoundedContext` adds to be reached where its context is hosted, or to host it."""
 
     _registrations: list[Callable[[Any], Any]]
@@ -114,11 +114,11 @@ class HostedContextMixin:
         self, hosted_at: HostedAt, dto: Any, context: Mapping[str, Any]
     ) -> Payload:
         """The call sent where the context is hosted — through its circuit breaker, when it has one: while
-        the service goes on not answering, `ContextUnavailable` at once, with the seconds left as
+        the service goes on not answering, `BoundedContextUnavailable` at once, with the seconds left as
         its `retry_after`, instead of every call waiting out the deadline.
 
         Context: admitted apart from the call, so only this circuit's refusal becomes
-        `ContextUnavailable` — a `CircuitOpen` the hosting service raised is its answer, and
+        `BoundedContextUnavailable` — a `CircuitOpen` the hosting service raised is its answer, and
         arrives as itself.
         """
         transport = transport_for(hosted_at)
@@ -128,7 +128,7 @@ class HostedContextMixin:
         try:
             admission = breaker.admit()
         except CircuitOpen as refused:
-            unavailable = exceptions.ContextUnavailable(
+            unavailable = exceptions.BoundedContextUnavailable(
                 f"{self.name} at {hosted_at.address}: {refused}"
             )
             unavailable.retry_after = refused.retry_after
@@ -220,7 +220,7 @@ class HostedContextMixin:
         """
         if not self._runs_here:
             self._runs_here = True
-            self._registrations.append(lambda bus: bus.run_here())
+            self._registrations.append(lambda bounded_context: bounded_context.run_here())
 
     def hosted_by(
         self, address: HostedAt | str, circuit_breaker: CircuitBreaker | bool | None = None
@@ -242,7 +242,9 @@ class HostedContextMixin:
         """
         self._reach_at(HostedAt.of(address))
         self._circuit_breaker = circuit_breaker
-        self._registrations.append(lambda bus: bus.hosted_by(address, circuit_breaker))
+        self._registrations.append(
+            lambda bounded_context: bounded_context.hosted_by(address, circuit_breaker)
+        )
 
     @overload
     def serve(
@@ -272,12 +274,12 @@ class HostedContextMixin:
             billing.serve("0.0.0.0:50051", tls=HostTls("b.pem", "b.key"))  over TLS: grpcs://
             host.stop()
 
-        Several at once: `serve_contexts([billing, catalog], address, attach)`.
+        Several at once: `serve_bounded_contexts([billing, catalog], address, attach)`.
         """
         hosted = [cast(Any, self)]
         if attach == Attach.FOREGROUND:
-            serve_contexts(hosted, address, Attach.FOREGROUND, tls)
+            serve_bounded_contexts(hosted, address, Attach.FOREGROUND, tls)
             return None
         if attach == Attach.THREAD:
-            return serve_contexts(hosted, address, Attach.THREAD, tls)
-        return serve_contexts(hosted, address, Attach.PROCESS, tls)
+            return serve_bounded_contexts(hosted, address, Attach.THREAD, tls)
+        return serve_bounded_contexts(hosted, address, Attach.PROCESS, tls)

@@ -345,8 +345,8 @@ def method_object(
     1. Params and result from the DTOs' schemas, what they define held by `components` — the
        document's —, and beside it the contract of each entity it belongs to: a read's answer
        may say nothing of its entity when `execute` declares no type.
-    2. One tag, the context (the bus's alias) — the document is tagged per context —, and one
-       per entity it belongs to; `x-sincpro-role`, what it is for its entity (`role_of`).
+    2. One tag, the bounded context's alias — the document is tagged by it —, and one per entity
+       it belongs to; `x-sincpro-role`, what it is for its entity (`role_of`).
     3. `x-sincpro-requires`: what the use case declared (`authenticated`, the requirements) —
        or `x-sincpro-access: open` when it declared nothing; `x-sincpro-tenancy`: what tenancy
        does with it, when a `Tenancy` is on the bus; `x-idempotent`: a read
@@ -354,24 +354,24 @@ def method_object(
     4. Final: `deprecated` and `x-sunset` when its binding is on its way out.
     """
     operation = resolved.operation
-    context = operation.alias
-    params = components.lift(operation.json_schema, classes_in(operation.command), context)
+    alias = operation.alias
+    params = components.lift(operation.json_schema, classes_in(operation.command), alias)
     result = components.lift(
         operation.response_json_schema or {"type": "object"},
         classes_in(operation.response),
-        context,
+        alias,
     )
-    entities = [components.register_entity(one, context) for one in operation.entities]
+    entities = [components.register_entity(one, alias) for one in operation.entities]
     method: dict[str, Any] = {
         "name": name,
         "summary": operation.description.split("\n", 1)[0],
         "description": operation.description,
-        "tags": [{"name": one} for one in (context, *entities)],
+        "tags": [{"name": one} for one in (alias, *entities)],
         "paramStructure": "by-name",
         "params": content_descriptors(params),
         "result": {"name": "result", "schema": result},
         "errors": method_error_refs(),
-        "x-sincpro-context": context,
+        "x-sincpro-context": alias,
         "x-sincpro-dto": operation.command.__name__,
         "x-sincpro-role": str(role_of(operation.command)),
         "x-idempotent": operation.idempotent or operation.reads,

@@ -29,7 +29,7 @@ from sincpro_framework.remote_execution.domain.failure_codec import FailureCodec
 from sincpro_framework.remote_execution.domain.payload import Payload
 
 PATH = "/sincpro/contexts/execute"
-CONTEXT_HEADER = "x-sp-bounded-context"
+BOUNDED_CONTEXT_HEADER = "x-sp-bounded-context"
 ERROR_MODULE_HEADER = "x-sp-error-module"
 ERROR_KIND_HEADER = "x-sp-error-kind"
 ERROR_DETAILS_HEADER = "x-sp-error-details"
@@ -86,14 +86,14 @@ class HttpTransport:
         self, body: bytes, headers: Mapping[str, str], where: str
     ) -> http.client.HTTPConnection:
         """The request written whole on a connection — a host never runs a DTO it did not read
-        to the end, so a failure here is `ContextUnavailable`: it did not run."""
+        to the end, so a failure here is `BoundedContextUnavailable`: it did not run."""
         try:
             connection = self._connection()
             connection.request("POST", PATH, body=body, headers=dict(headers))
             return connection
         except (OSError, http.client.HTTPException) as error:
             self._forget()
-            raise exceptions.ContextUnavailable(
+            raise exceptions.BoundedContextUnavailable(
                 f"{where} is not answering: {error}", unreached=True
             ) from None
         except BaseException:
@@ -102,7 +102,7 @@ class HttpTransport:
 
     def _answered(self, connection: http.client.HTTPConnection, where: str) -> Payload:
         """The answer, once the request was sent — a failure from here on may follow a run:
-        `ContextTimeout` past the deadline, `ContextOutcomeUnknown` when the connection is lost.
+        `BoundedContextTimeout` past the deadline, `BoundedContextOutcomeUnknown` when the connection is lost.
 
         1. 200: the answer's message.
         2. 404: the service there does not host the context.
@@ -116,12 +116,12 @@ class HttpTransport:
                 return Payload.from_json(body)
         except TimeoutError:
             self._forget()
-            raise exceptions.ContextTimeout(
+            raise exceptions.BoundedContextTimeout(
                 f"{where} did not answer within {self.hosted_at.timeout:g}s", unreached=True
             ) from None
         except (OSError, http.client.HTTPException) as error:
             self._forget()
-            raise exceptions.ContextOutcomeUnknown(
+            raise exceptions.BoundedContextOutcomeUnknown(
                 f"{where} took the call and was lost: {error}", unreached=True
             ) from None
         except BaseException:
@@ -129,7 +129,7 @@ class HttpTransport:
             raise
         message = body.decode(errors="replace")
         if answer.status == 404:
-            raise exceptions.ContextUnavailable(f"{where}: {message}", unreached=True)
+            raise exceptions.BoundedContextUnavailable(f"{where}: {message}", unreached=True)
         details = answer.getheader(ERROR_DETAILS_HEADER)
         raise FailureCodec.rebuilt(
             answer.getheader(ERROR_MODULE_HEADER),
@@ -138,12 +138,12 @@ class HttpTransport:
             base64.b64decode(details) if details else None,
         )
 
-    def execute(self, context: str, dto: Any, request: Mapping[str, Any]) -> Payload:
+    def execute(self, bounded_context: str, dto: Any, request: Mapping[str, Any]) -> Payload:
         """Run `dto` on the context hosted at the address, over one HTTP POST.
 
             transport.execute("billing", CommandPay(amount=10), {"correlation_id": "c1"})
             ->  Payload(type="billing.ResponsePay", data={"paid": True}, ...)
-            <answered 404>      ->  ContextUnavailable("billing at http://billing:8000: ...")
+            <answered 404>      ->  BoundedContextUnavailable("billing at http://billing:8000: ...")
 
         1. The message as the body — the DTO by its identity, its values, the request
            context; the context, the trace and who the call acts for as headers.
@@ -152,10 +152,10 @@ class HttpTransport:
         """
         headers = {
             "content-type": "application/json",
-            CONTEXT_HEADER: context,
+            BOUNDED_CONTEXT_HEADER: bounded_context,
             **trace_carrier(),
-            **security.identity_headers(context),
+            **security.identity_headers(bounded_context),
         }
-        body = Payload.of(registered_name(type(dto), context), dto, request).as_json()
-        where = f"{context} at {self.hosted_at.address}"
+        body = Payload.of(registered_name(type(dto), bounded_context), dto, request).as_json()
+        where = f"{bounded_context} at {self.hosted_at.address}"
         return self._answered(self._sent(body, headers, where), where)

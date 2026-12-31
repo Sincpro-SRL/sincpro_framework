@@ -1016,7 +1016,7 @@ def ambient_resolution() -> ResolutionContext:
     """What a dynamic value reads when nobody gave it a resolution: this moment, and the server's
     own context — its `timezone` (an IANA name, UTC without one) and `week_starts_on`.
 
-        # inside bus.context({"timezone": "America/La_Paz", "week_starts_on": 6})
+        # inside billing.context({"timezone": "America/La_Paz", "week_starts_on": 6})
         ambient_resolution()
             ->  ResolutionContext(now=<now, UTC>, timezone=ZoneInfo("America/La_Paz"),
                                   week_starts_on=6, context=<the context>)

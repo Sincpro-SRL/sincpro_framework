@@ -7,18 +7,18 @@ nothing in Sentry and no span to open. That already happened once.
 
 ## 1. Every use case runs on the bus
 
-A use case is a `Feature` or an `ApplicationService` registered with `@bus.feature(Command)` /
-`@bus.app_service(Command)`. Not a homemade dispatcher (`run()`, `_TOOLS`, a dict of classes), not a
+A use case is a `Feature` or an `ApplicationService` registered with `@billing.feature(Command)` /
+`@billing.app_service(Command)`. Not a homemade dispatcher (`run()`, `_TOOLS`, a dict of classes), not a
 function that takes `feature_bus` as an argument.
 
 ```python
 # ✅
-@bus.feature(CommandCreateContact)
+@billing.feature(CommandCreateContact)
 class CreateContact(Feature):
     def execute(self, dto: CommandCreateContact) -> ResponseCreateContact: ...
 ```
 
-If you find yourself writing a registry next to `@bus.feature`, stop: the bus already is one.
+If you find yourself writing a registry next to `@billing.feature`, stop: the bus already is one.
 
 ## 2. Reuse is a Command on the injected bus
 
@@ -44,7 +44,7 @@ connection = self.common_mcp(CommandResolveTenantConnection(...), TenantConnecti
 | Any module-level `def` in `services/`, or a helper module there two use cases import | `services/` holds Features and ApplicationServices only: the rule goes to the domain type it constrains, the read stays in each handler, a step reused is a Feature an ApplicationService composes |
 
 Recognise the smell in review: `from ...services.<other> import <a handler class or a function>`, a function
-whose first argument is `bus`/`feature_bus`/a client, or a comment saying "thin wrapper so other
+whose first argument is `bounded_context`/`feature_bus`/a client, or a comment saying "thin wrapper so other
 services don't repeat this". That comment is the confession.
 
 ### Rules live on the type they constrain
@@ -109,7 +109,7 @@ its implementations by) is the adapter's, in its folder. Detail: [context-bounda
 
 ## 5. One bus per context, built before services import
 
-`@bus.feature(Command)` runs at import time against the instance. Import `services` **after**
+`@billing.feature(Command)` runs at import time against the instance. Import `services` **after**
 `config_*_framework(...)`. The bus is built by its first execution or by the first gateway it is
 added to, and a wiring error surfaces there. A registration after that still answers — from the
 next execution, on a new generation of the bus — so a module can be installed at any time
@@ -182,8 +182,8 @@ Re-raise to delegate to the next handler.
 ## 9. `entrypoints/` exposes; it never registers
 
 `entrypoints/` builds gateways and, at most, hand-written routes that translate a body into a
-Command and call the bus. It never creates a `BoundedContext`, never declares `@bus.feature` /
-`@bus.app_service`, and never writes `@app.exception_handler`. A use case that exists only to get a
+Command and call the bus. It never creates a `BoundedContext`, never declares `@billing.feature` /
+`@billing.app_service`, and never writes `@app.exception_handler`. A use case that exists only to get a
 route is a second surface: MCP, RPC and the tests do not see it, and it is registered only if that
 router module happened to be imported. To publish an existing use case, decorate its handler in
 `services/` (`@rest.post(...)`, `@mcp()`, …) and add the bus to a gateway —
@@ -224,7 +224,7 @@ from my_context import Feature                   # the context's own, not sincpr
 
 ## Review checklist
 
-- Every use case is `@bus.feature` / `@bus.app_service`; nothing dispatches by hand.
+- Every use case is `@billing.feature` / `@billing.app_service`; nothing dispatches by hand.
 - No import of a handler class or a function from another service module.
 - No function in `services/` or `domain/` whose first argument is a bus or a client.
 - Nothing in `services/` but Features and ApplicationServices with their DTOs: no module-level `def`, no helper module.

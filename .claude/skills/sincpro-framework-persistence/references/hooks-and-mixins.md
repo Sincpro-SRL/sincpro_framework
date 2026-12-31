@@ -1,7 +1,7 @@
 # Hooks and mixins
 
 A hook runs **inside the write**, on one aggregate: it validates, computes or refuses. It has what a
-Feature of its bus has — other repositories, `self.bus`, `self.context` — but a write back through
+Feature of its bus has — other repositories, `self.bounded_context`, `self.context` — but a write back through
 the repository that fired it is refused rather than left to recurse.
 
 In the framework repo, `docs/core/persistence/hooks.md` and `docs/core/persistence/transactions.md` go deeper;
@@ -79,8 +79,8 @@ implements no moment, or `extends=X` on a class that is not a subclass of `X`, i
 `on(...)`. `assert list(billing_hooks)` in a test reads the collection at once.
 
 `self.<name>` is any dependency of the injected bus, `self.context` the request in play (`{}`
-outside one), `self.bus` the bus (to execute a Query). Without `inject(bus)` reading a dependency
-or `self.bus` raises `DependencyNotRegistered`; `self.context` answers `{}`. One instance per hook per repository serves every request:
+outside one), `self.bounded_context` its own (to execute a Query). Without `inject(billing)` reading a dependency
+or `self.bounded_context` raises `DependencyNotRegistered`; `self.context` answers `{}`. One instance per hook per repository serves every request:
 request state lives in locals, never on `self`.
 
 ## The moments, in order

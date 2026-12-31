@@ -98,7 +98,7 @@ def _channels(gateway: QueueGateway) -> dict[str, str]:
     """Each channel and what it carries, by identity: a Command's `context.Class`, an event's
     name — written here without the context, so one expectation fits every bus."""
     return {
-        entry.name: entry.command.removeprefix(f"{entry.context}.")
+        entry.name: entry.command.removeprefix(f"{entry.bounded_context}.")
         for entry in gateway.manifest()
     }
 
@@ -269,7 +269,7 @@ def test_attempts_and_concurrency_are_positive():
 def test_a_port_is_a_queue_wire_and_brings_its_own_broker():
     wire = QueueWire(KafkaBroker())
 
-    assert QueueGateway(port=wire, instances=[billing_bus([])]).queue_wire is wire
+    assert QueueGateway(port=wire, bounded_contexts=[billing_bus([])]).queue_wire is wire
     with pytest.raises(ValueError):
         QueueGateway(KafkaBroker(), port=wire)
     with pytest.raises(TypeError):

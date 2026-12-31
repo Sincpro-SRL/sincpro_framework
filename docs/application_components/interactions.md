@@ -76,7 +76,7 @@ Three more established patterns complete it:
 ## How Sincpro does it, and why
 
 **One class, read top to bottom.** The state model, each operation, the allowed transitions and
-the expiry live in one class. Each method marked `@bus.interaction.operation` is a use case of
+the expiry live in one class. Each method marked `@treasury.interaction.operation` is a use case of
 the bus, named by its DTO, on every wire the bus is served on. An unmarked method is the class's
 own helper.
 
@@ -114,8 +114,8 @@ never the state. A screen reads again through `read`, as the caller. The owner m
 the owner, so two tenants that share an id never hear each other.
 
 **What happens later runs as the class's own writes.** `schedule(after, dto)` stores a timer with
-the state; `signal(bus, dto)` writes from a webhook or an event subscriber as the owner that
-opened it; `sweep(bus)` fires due timers and releases expired interactions. Each runs the same
+the state; `signal(treasury, dto)` writes from a webhook or an event subscriber as the owner that
+opened it; `sweep(treasury)` fires due timers and releases expired interactions. Each runs the same
 checks, in the same turn, and answers the same envelope.
 
 A [pipeline](pipelines.md) fits a sequence the server walks and resumes. A [draft](drafts.md)
@@ -371,11 +371,11 @@ with its state, owner keys, concurrency, transitions, expiry and operations.
 | `on_event(event)` | override | Each stored write as an `InteractionEvent` (`STARTED`, `CHANGED`, `SIGNALED`, `RELEASED`) once the call answered; a failure is logged and never undoes the write |
 | `schedule(after, dto)` | inside a write | A timer that runs one of the class's writes later; fired by `sweep`, once |
 | `save()` then `continue_with(dto)` | inside a write | Store the state now, then run one more use case that reads it |
-| `PaymentReview.signal(bus, dto)` | anywhere | A write as the owner that opened the interaction, over its latest state, without a version |
-| `PaymentReview.sweep(bus, now, scope)` | a cron | Fires due timers and releases expired interactions; `Sweep.EVERY_OWNER` or `Sweep.OWNER_IN_PLAY` |
+| `PaymentReview.signal(treasury, dto)` | anywhere | A write as the owner that opened the interaction, over its latest state, without a version |
+| `PaymentReview.sweep(treasury, now, scope)` | a cron | Fires due timers and releases expired interactions; `Sweep.EVERY_OWNER` or `Sweep.OWNER_IN_PLAY` |
 | `PaymentReview.state_of(id)` | another use case | The stored state of the owner in play |
 
-`interaction_sweeps(bus, every)` in `sincpro_framework.entrypoints.adapters.cron` builds a cron
+`interaction_sweeps(treasury, every)` in `sincpro_framework.entrypoints.adapters.cron` builds a cron
 registry with one sweep per registered interaction, every minute by default.
 
 ### Closed sets and errors
@@ -408,7 +408,7 @@ not every entry. With no store set, the interactions live in process memory as l
 process: a sound choice for one replica that may lose its open interactions on a restart; set a
 shared store when replicas share them or they must outlive the process. `release` is needed only
 when an interaction holds something outside its state — seats, stock — to give back on expiry.
-`find_interaction_problems(bus)` names a deadline longer than the store keeps an entry, and a public method
+`find_interaction_problems(treasury)` names a deadline longer than the store keeps an entry, and a public method
 that takes an interaction's call without the operation mark.
 
 ## What it does not do

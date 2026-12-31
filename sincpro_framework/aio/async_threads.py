@@ -37,15 +37,15 @@ _starting = threading.Lock()
 
 
 async def on_async_thread[R](
-    bus: Any, function: Callable[..., R], *args: Any, **kwargs: Any
+    bounded_context: Any, function: Callable[..., R], *args: Any, **kwargs: Any
 ) -> R:
-    """`function(*args, **kwargs)` on one of `bus`'s async threads, in a copy of the caller's
+    """`function(*args, **kwargs)` on one of `bounded_context`'s async threads, in a copy of the caller's
     context.
 
         await on_async_thread(route.bus, call_route, route, payload)   ->  (200, {...})
         await on_async_thread(None, dispatch, surface, body)          the process's pool
 
-    1. The pool: `bus`'s own when it declared `async_threads`, started the first time; else the
+    1. The pool: `bounded_context`'s own when it declared `async_threads`, started the first time; else the
        process's — for a bus that declared none, and for a call no bus answers (`None`).
     2. The call's flag, set into the copy of the context the thread runs it in — the caller's
        own context is never written.
@@ -54,13 +54,14 @@ async def on_async_thread[R](
     Final: what `function` answered, or what it raised.
     """
     global _shared
-    own = getattr(bus, "async_threads", None)
+    own = getattr(bounded_context, "async_threads", None)
     with _starting:
         if own is not None:
-            pool = _owned.get(bus)
+            pool = _owned.get(bounded_context)
             if pool is None:
-                pool = _owned[bus] = ContextExecutor(
-                    max_workers=own, thread_name_prefix=f"sincpro-async-{bus.name}"
+                pool = _owned[bounded_context] = ContextExecutor(
+                    max_workers=own,
+                    thread_name_prefix=f"sincpro-async-{bounded_context.name}",
                 )
         else:
             if _shared is None:

@@ -82,7 +82,7 @@ class TestFrameworkContext:
 
         context_manager = FrameworkContext(framework, context_data)
 
-        assert context_manager.framework == framework
+        assert context_manager.bounded_context == framework
         assert context_manager.context == context_data
 
     def test_framework_context_enter_exit(self):
@@ -164,7 +164,7 @@ class TestBoundedContextScope:
         context_manager = framework.context(context_data)
 
         assert isinstance(context_manager, FrameworkContext)
-        assert context_manager.framework == framework
+        assert context_manager.bounded_context == framework
         assert context_manager.context == context_data
 
     def test_basic_context_usage(self):

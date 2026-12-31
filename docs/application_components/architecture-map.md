@@ -50,7 +50,7 @@ where each operation runs; neither says how the contexts are built.
 
 - **Read off the registries the runtime keeps.** A bus knows its handlers and its dependencies;
   a model knows the repository it is bound to; a repository knows its hooks and whether it
-  publishes on commit; `AccessControl.of(bus)` and `Tenancy.of(bus)` know what guards a bus. The
+  publishes on commit; `AccessControl.of(payments)` and `Tenancy.of(payments)` know what guards a bus. The
   map reads these, so what it says is what runs, not what a diagram claims.
 - **The source only for what no registry knows.** Which dependencies a handler names
   (`self.payments`), which models it reads (`Invoice.get`), how often it runs as the system, and
@@ -292,12 +292,12 @@ of each context, so the review cites what runs rather than what it guesses from 
 python -m sincpro_framework.entrypoints architecture --review shop.http:everything | claude -p
 ```
 
-`--context billing` keeps the composition's page and that context's alone. `--full` follows the
+`--bounded-context billing` keeps the composition's page and that context's alone. `--full` follows the
 prompt with the whole map instead — every shape, route and generated operation —, focused on the
-context when one is named; without `--review`, `--context` prints the map focused on it.
+context when one is named; without `--review`, `--bounded-context` prints the map focused on it.
 
 ```bash
-python -m sincpro_framework.entrypoints architecture --review --context billing shop.http:everything
+python -m sincpro_framework.entrypoints architecture --review --bounded-context billing shop.http:everything
 python -m sincpro_framework.entrypoints architecture --review --full shop.http:everything
 ```
 
@@ -334,11 +334,11 @@ without this page.
 | `effective_patterns(mechanisms)` | `sincpro_framework.entrypoints` | `exp(H)` of a `{mechanism: uses}` mapping, to two decimals; `0.0` for none. |
 | `python -m sincpro_framework.entrypoints architecture module:targets` | command line | The map of the buses and gateways `targets` names, as JSON on stdout; the framework's logs go to stderr. |
 | `focused(architecture, context)` | `sincpro_framework.entrypoints` | The map seen from one context: that context alone in `contexts`, the integrations and problems that concern it, `focus` naming it; `summary`, `patterns` and `complexity` kept whole. An unknown context raises `ProgrammingError`. |
-| `architecture_review(targets, context=None, full=False)` / `architecture --review [--context NAME] [--full]` | `sincpro_framework.entrypoints` | A prompt for an agent to review the architecture by priority, domain first, followed by the view as Markdown — the composition and each context, or the composition and `context`. With `full`, the category prompt followed by the whole map as compact JSON, `focused` on `context` when given. |
-| `architecture_view(architecture, context=None)` | `sincpro_framework.entrypoints` | The map read by priority: the composition (`level: composition` — a row per context, the integrations, use cases, events, access, data rules, surface, health) or one context (`level: context` — `overview`, `domain`, `use_cases`, `events`, `integrations`, `access` — gates by kind, the `open` use cases, what each gated one `requires`, `as_system`, `within` —, `surface`, `health`). An unknown context raises `ProgrammingError`. |
-| `architecture_views(architecture, context=None)` | `sincpro_framework.entrypoints` | `{"composition": …, "contexts": {name: …}}` — every context, or `context` alone. |
+| `architecture_review(targets, bounded_context=None, full=False)` / `architecture --review [--bounded-context NAME] [--full]` | `sincpro_framework.entrypoints` | A prompt for an agent to review the architecture by priority, domain first, followed by the view as Markdown — the composition and each context, or the composition and `context`. With `full`, the category prompt followed by the whole map as compact JSON, `focused` on `context` when given. |
+| `architecture_view(architecture, bounded_context=None)` | `sincpro_framework.entrypoints` | The map read by priority: the composition (`level: composition` — a row per context, the integrations, use cases, events, access, data rules, surface, health) or one context (`level: context` — `overview`, `domain`, `use_cases`, `events`, `integrations`, `access` — gates by kind, the `open` use cases, what each gated one `requires`, `as_system`, `within` —, `surface`, `health`). An unknown context raises `ProgrammingError`. |
+| `architecture_views(architecture, bounded_context=None)` | `sincpro_framework.entrypoints` | `{"composition": …, "contexts": {name: …}}` — every context, or `context` alone. |
 | `architecture_markdown(view)` | `sincpro_framework.entrypoints` | A view as a Markdown page: tables, the integrations as a Mermaid graph, the same facts in the same order, and the terms it uses at the end. |
-| `export_architecture_view(targets, directory, context=None)` / `architecture --view --out DIR [--context NAME]` | `sincpro_framework.entrypoints` | Writes `index.md`, `index.json` and `<context>.md`, `<context>.json` — every context, or `context` alone — into `directory`; answers the map's version. Every page name is checked before the first is written: a context whose name is not one path segment (`sales/retail`), is `index`, is a name Windows keeps for a device (`CON`, `NUL`, `COM1`…), or equals another but for case raises `ProgrammingError`. `architecture --view [--context NAME] [--format json\|markdown]` prints the views instead. |
+| `export_architecture_view(targets, directory, bounded_context=None)` / `architecture --view --out DIR [--bounded-context NAME]` | `sincpro_framework.entrypoints` | Writes `index.md`, `index.json` and `<bounded_context>.md`, `<bounded_context>.json` — every context, or `context` alone — into `directory`; answers the map's version. Every page name is checked before the first is written: a context whose name is not one path segment (`sales/retail`), is `index`, is a name Windows keeps for a device (`CON`, `NUL`, `COM1`…), or equals another but for case raises `ProgrammingError`. `architecture --view [--bounded-context NAME] [--format json\|markdown]` prints the views instead. |
 | `IRepository.hooks` | `sincpro_framework.ddd.repositories` | The hook collection a repository runs, or `None`. |
 | `IRepository.publishes_on_commit` | `sincpro_framework.ddd.repositories` | What a repository hands to a publisher on commit, or `None`. |
 | `BoundedContext.active_record_mixins` | `sincpro_framework` | The Active Record mixins a bounded context bound with `configure_active_record_model`, in order — their models belong to it, even on a repository another one shares. |
@@ -359,7 +359,7 @@ without this page.
 
 | Key | Holds |
 |---|---|
-| `integrations` | One entry per `from`, `to` and `by` (`bus`, `active_record`, `event`), with the `use_cases` that make it (for an event, the handlers' identities in the receiving context); a `bus` edge also lists the Commands the other context `receives`. Focused on a context, an edge it takes no part in keeps only `from`, `to` and `by`. |
+| `integrations` | One entry per `from`, `to` and `by` (`bus`, `active_record`, `event`), with the `use_cases` that make it (for an event, the handlers' identities in the receiving context); a `bounded_context` edge also lists the Commands the other context `receives`. Focused on a context, an edge it takes no part in keeps only `from`, `to` and `by`. |
 | `patterns` | `use_case_kinds`, `access`, `reads`, `data_rules`, `reaching_past_the_caller` (`as_system` against `within`), `interaction_writes` (`feature`, `operation`, `both`), `events` (`deliverable`, `recorded`), `integrations`: each `mechanisms` and `effective`. Use cases are counted once per handler class; access once per Command. |
 | `summary` | The map counted by category: `contexts`; `entities` (`total`, `active_record`, `with_hooks`, `with_record_rules`, `with_field_rules`, `event_logs` — counted apart from `total`); `use_cases` (`total` and `by_kind` per Command written — the operations an interaction generates aside, counted in `generated` —, `handlers_by_kind` per handler class, `untagged` — how many are tagged with no entity — and `untagged_use_cases`, which, `by_entity`: each `context.Entity` with its use cases per kind); `access`; `exposure` (with a gateway: `served`, and `internal`, the use cases no gateway serves; else `null`); `events` (`total`, `deliverable`, `handlers` per wire name, `without_handler`); `data_rules` (`record_rules`, `field_rules`, `as_system` — handlers that reach past the caller —, `within_commands`); `integrations` per kind. |
 | `complexity` | How far the composition strays from one pattern per question, to compare two versions of it: `dispersion = Σ (effective − 1)` over the questions answered at all (0 when each has one pattern), `widest` (the question that strays most), `effective` per question, `problems` (how many), and the same per context in `by_context`. Read it with `python -m sincpro_framework.entrypoints architecture app.main:billing \| jq .complexity`. |

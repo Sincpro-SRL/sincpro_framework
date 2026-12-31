@@ -25,7 +25,7 @@ from sincpro_framework.remote_execution.domain.payload import Payload
 SERVICE = "sincpro.Contexts"
 METHOD = "Execute"
 PATH = f"/{SERVICE}/{METHOD}"
-CONTEXT_HEADER = "sp-bounded-context"
+BOUNDED_CONTEXT_HEADER = "sp-bounded-context"
 ACCEPTED_HEADER = "sp-accepted"
 """What the host answers first, before it reads the DTO — a call dropped after it may have run."""
 ERROR_MODULE = "sp-error-module"
@@ -43,31 +43,31 @@ def chunks_of(data: bytes) -> Iterator[bytes]:
         yield bytes(view[start : start + CHUNK_SIZE])
 
 
-def _raised(error: Any, context: str, hosted_at: HostedAt) -> Exception:
+def _raised(error: Any, bounded_context: str, hosted_at: HostedAt) -> Exception:
     """What the caller raises for a failed call.
 
-    1. No answer in time: `ContextTimeout` — it may have run.
-    2. The connection lost: `ContextOutcomeUnknown` once the host accepted the call,
-       `ContextUnavailable` before. Nobody hosting it there: `ContextUnavailable`. Each
+    1. No answer in time: `BoundedContextTimeout` — it may have run.
+    2. The connection lost: `BoundedContextOutcomeUnknown` once the host accepted the call,
+       `BoundedContextUnavailable` before. Nobody hosting it there: `BoundedContextUnavailable`. Each
        `unreached` — raised here, what an address's circuit counts.
     3. Final: the remote exception as itself — see `FailureCodec.rebuilt`.
     """
     code, details = error.code(), error.details() or ""
-    where = f"{context} at {hosted_at.address}"
+    where = f"{bounded_context} at {hosted_at.address}"
     if code == grpc.StatusCode.DEADLINE_EXCEEDED:
-        return exceptions.ContextTimeout(
+        return exceptions.BoundedContextTimeout(
             f"{where} did not answer within {hosted_at.timeout:g}s", unreached=True
         )
     if code == grpc.StatusCode.UNAVAILABLE:
         if ACCEPTED_HEADER in dict(error.initial_metadata() or ()):
-            return exceptions.ContextOutcomeUnknown(
+            return exceptions.BoundedContextOutcomeUnknown(
                 f"{where} took the call and was lost: {details}", unreached=True
             )
-        return exceptions.ContextUnavailable(
+        return exceptions.BoundedContextUnavailable(
             f"{where} is not answering: {details}", unreached=True
         )
     if code in (grpc.StatusCode.UNIMPLEMENTED, grpc.StatusCode.NOT_FOUND):
-        return exceptions.ContextUnavailable(f"{where}: {details}", unreached=True)
+        return exceptions.BoundedContextUnavailable(f"{where}: {details}", unreached=True)
     trailing = dict(error.trailing_metadata() or ())
     return FailureCodec.rebuilt(
         trailing.get(ERROR_MODULE),
@@ -92,7 +92,7 @@ class GrpcTransport:
         )
         self._call = self._channel.stream_stream(PATH)
 
-    def execute(self, context: str, dto: Any, request: Mapping[str, Any]) -> Payload:
+    def execute(self, bounded_context: str, dto: Any, request: Mapping[str, Any]) -> Payload:
         """One execution on the hosting service, its answer read back whole.
 
             transport.execute("billing", CommandPay(amount=10), {"correlation_id": "c1"})
@@ -105,18 +105,18 @@ class GrpcTransport:
         3. Final: the answer's message, or the failure raised as `_raised` says.
         """
         metadata = (
-            (CONTEXT_HEADER, context),
+            (BOUNDED_CONTEXT_HEADER, bounded_context),
             *trace_carrier().items(),
-            *security.identity_headers(context).items(),
+            *security.identity_headers(bounded_context).items(),
         )
-        body = Payload.of(registered_name(type(dto), context), dto, request).as_json()
+        body = Payload.of(registered_name(type(dto), bounded_context), dto, request).as_json()
         try:
             answers = self._call(
                 chunks_of(body), metadata=metadata, timeout=self.hosted_at.timeout
             )
             return Payload.from_json(b"".join(answers))
         except grpc.RpcError as error:
-            raise _raised(error, context, self.hosted_at) from None
+            raise _raised(error, bounded_context, self.hosted_at) from None
 
     def close(self) -> None:
         """The channel closed — a call made after it fails."""

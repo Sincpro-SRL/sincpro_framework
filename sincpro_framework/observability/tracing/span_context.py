@@ -42,7 +42,7 @@ class FrameworkSpanContext:
 
     def __init__(
         self,
-        framework: "BoundedContext",
+        bounded_context: "BoundedContext",
         identity: ObservabilityIdentity,
         trace_id: str | None = None,
         span_id: str | None = None,
@@ -58,7 +58,7 @@ class FrameworkSpanContext:
 
         What `__enter__` attaches — the OTel token, the root span, the logger's and the
         framework's context blocks — starts empty, for `__exit__` to undo."""
-        self.framework = framework
+        self.bounded_context = bounded_context
         self._identity = identity
         self._trace_id = trace_id
         self._span_id = span_id
@@ -87,7 +87,7 @@ class FrameworkSpanContext:
         # Bind to shared LoggerProxy — propagates to FeatureBus,
         # ApplicationServiceBus and FrameworkBus automatically because they all
         # share the same LoggerProxy instance.
-        self._log_context = self.framework.logger.context(
+        self._log_context = self.bounded_context.logger.context(
             trace_id=resolved_trace_id, span_id=resolved_span_id
         )
         try:
@@ -101,12 +101,12 @@ class FrameworkSpanContext:
         # Make trace_id/span_id available inside Feature/ApplicationService
         # via self.context.get("trace_id") without any extra imports.
         self._framework_context = FrameworkContext(
-            self.framework,
+            self.bounded_context,
             {"trace_id": resolved_trace_id, "span_id": resolved_span_id},
         )
         self._framework_context.__enter__()
 
-        return self.framework
+        return self.bounded_context
 
     def _cleanup_otel(self) -> None:
         """Detach the OTel context token and end the root span if present.
@@ -206,10 +206,10 @@ class FrameworkSpanContext:
         import opentelemetry.context
         import opentelemetry.trace
 
-        tracer = tracer_for(self._identity.bus)
+        tracer = tracer_for(self._identity.bounded_context)
         if tracer is None:
             return str(uuid4()), str(uuid4())
-        self._root_span = tracer.start_span(self._identity.bus)
+        self._root_span = tracer.start_span(self._identity.bounded_context)
         opened = opentelemetry.trace.set_span_in_context(self._root_span)
         self._otel_token = opentelemetry.context.attach(opened)
 

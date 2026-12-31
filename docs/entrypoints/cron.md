@@ -235,7 +235,7 @@ assert list(manual.status()) == ["extended.Reconcile"]
 | `.run()`, `.stop()`, `.wait()` | Look until stopped; stop looking and finish; wait for what is running |
 | `.run_now(CronClass)` | This one now, recorded as any other |
 | `.plan(until)`, `.status()` | What will run; the last run, the last that went well and the next tick |
-| `interaction_sweeps(bus)` | One registry more: the sweep of each [interaction](../application_components/interactions.md) the bus has |
+| `interaction_sweeps(billing)` | One registry more: the sweep of each [interaction](../application_components/interactions.md) the bus has |
 
 | Record of runs | For |
 |---|---|

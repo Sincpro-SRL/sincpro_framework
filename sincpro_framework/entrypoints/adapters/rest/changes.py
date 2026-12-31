@@ -85,13 +85,18 @@ def changes_route(
         context = await request_context(request)
         opened: list[tuple[str, BoundedContext]] = []
         for topic in topics:
-            bus, dto, payload = changes.read_of(noticed, topic)
-            setattr(request.state, BUSES_STATE, [bus])
+            bounded_context, dto, payload = changes.read_of(noticed, topic)
+            setattr(request.state, BUSES_STATE, [bounded_context])
             answer = await on_async_thread(
-                bus, run_on_bus, bus, dto.model_validate(payload), credentials, context
+                bounded_context,
+                run_on_bus,
+                bounded_context,
+                dto.model_validate(payload),
+                credentials,
+                context,
             )
             changes.answered_topic(topic, answer)
-            opened.append((topic, bus))
+            opened.append((topic, bounded_context))
         return StreamingResponse(
             changes.event_stream(
                 changes.watched_by_store(opened), request.is_disconnected, lasting

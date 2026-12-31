@@ -76,7 +76,7 @@ def fold_messages(
 
 def type_messages(connection: Any, table: str, classes: Mapping[str, type]) -> int:
     """Rows of the shared table that store no class, typed by the bounded context of the record
-    they are about: `subject_type` is `<context>.<Entity>`.
+    they are about: `subject_type` is `<bounded_context>.<Entity>`.
 
         type_messages(connection, "messages", {"sales": SalesMessage, "billing": BillingMessage})
         ->  310     # rows typed

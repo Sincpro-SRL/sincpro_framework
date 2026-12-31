@@ -141,4 +141,4 @@ def test_an_sdk_inside_odoo_keeps_its_own_name_and_version(monkeypatch):
 
     assert identity.service_name == "sincpro-log"
     assert identity.service_version == installed_version("sincpro-log")
-    assert identity.bus == "siat-soap-sdk"
+    assert identity.bounded_context == "siat-soap-sdk"

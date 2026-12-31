@@ -45,7 +45,7 @@ names its door: `auth.server` verifies what arrives, `auth.client` presents what
 | `ServiceTokenProvider` | service-to-service HS256 JWT, stdlib only, header `x-sp-service-token`; `system=SystemCalls.CROSS` lets `as_system` cross to the peer | adapter | `sincpro_framework.plugins.auth.server.adapters.service_tokens` |
 | `SystemCalls` | `STAY` (default: a system call never leaves the process, warned once) or `CROSS` | StrEnum | `sincpro_framework.plugins.auth.server.adapters.service_tokens` |
 | `RolePermissions` | roles → permissions, with implied roles | adapter (helper) | `sincpro_framework.plugins.auth.grants` |
-| `AccessControl[P]` | holds providers + declarations, decides, `on(bus)` wires the guard; `AccessControl.of(bus)` the one guarding a bus | registry | `sincpro_framework.plugins.auth` |
+| `AccessControl[P]` | holds providers + declarations, decides, `on(billing)` wires the guard; `AccessControl.of(billing)` the one guarding a bus | registry | `sincpro_framework.plugins.auth` |
 | `@auth.requires(...)` / `@auth.authenticated` | restrict a Feature, ApplicationService or Hook — undeclared is open | decorator | methods of `AccessControl` |
 | `AnyOf`, built by `auth.any_of(A, B)` | one among several — permissions, roles, rules mixed ("its owner, or an admin") | function / DTO | `sincpro_framework.plugins.auth` |
 | `RoleRequirement`, built by `auth.role(*roles)` | Odoo's `groups=`: one of the roles held, read off their closure | function / DTO | `sincpro_framework.plugins.auth` |
@@ -133,7 +133,7 @@ anybody (`open`); `@auth.authenticated` anybody *known*. `security.as_system(rea
   checked by `plugins/auth/common/infrastructure/jws.py`. `import sincpro_framework.plugins.auth` never loads an extra.
 
 **Inside a consumer service** (each bounded context is one `BoundedContext`, created in
-`infrastructure/framework.py` before `services/` is imported; `auth.on(bus)` before any gateway):
+`infrastructure/framework.py` before `services/` is imported; `auth.on(billing)` before any gateway):
 
 ```
 billing/
@@ -150,7 +150,7 @@ billing/
   entrypoints/                 # gateways — they authenticate by themselves
 ```
 
-`auth.on(bus)` registers the `auth` dependency itself; `add_dependency("auth", ...)` again raises.
+`auth.on(billing)` registers the `auth` dependency itself; `add_dependency("auth", ...)` again raises.
 
 **One call:**
 
@@ -159,7 +159,7 @@ request ─► entrypoint ─► Credentials ─► AccessControl.authenticate �
                                               │  first non-None wins, stamps Identity.provider
                                               │  none recognizes → Identity.anonymous()
                                               ▼
-                         security.as_identity(identity) ─► bus(dto) ─► BusGuard (outermost interceptor)
+                         security.as_identity(identity) ─► billing(dto) ─► BusGuard (outermost interceptor)
                                               │  declaration of the handler: open / authenticated / requires
                                               │  requires → identity's provider.has_permission(...)
                                               ▼
@@ -175,7 +175,7 @@ Silent ones first — the runtime says nothing.
   anonymous included, and nothing refuses the build. Read the gateway's log of what it publishes
   open (or `manifest()` / `auth.describe()`, where it says `open`) and assert it in a test;
   `@entrypoints.internal` for what must not be reached from outside.
-- **Putting the identity in `bus.context({...})` or `self.context`.** Ignored — the guard reads only
+- **Putting the identity in `billing.context({...})` or `self.context`.** Ignored — the guard reads only
   `security.as_identity`. Open `security.as_identity(...)` or let the entrypoint do it.
 - **A provider answering `None` for a credential of its own kind that fails.** The caller becomes
   anonymous and every open use case runs. `None` means "not my kind"; a bad token of
@@ -203,7 +203,7 @@ Silent ones first — the runtime says nothing.
   SKIP is for an optional nested step; the caller must handle `None`.
 - **`security.as_system(...)` on a request path.** Every requirement is met. It is for crons, migrations and
   consumers, with a reason that is logged.
-- **A handwritten FastAPI route calling `bus(dto)`.** No credentials reach the bus. Use the gateway,
+- **A handwritten FastAPI route calling `billing(dto)`.** No credentials reach the bus. Use the gateway,
   or wrap the app in `IdentityMiddleware(app, access=auth)`.
 - **A `TrustedIssuer` that accepts any audience by accident, or a mapping that forgets Keycloak's
   `typ`.** `audience=None` lets in a token issued for any other service: write it only when that is
@@ -401,7 +401,7 @@ the framework's conditions (a key, a rule) read every field. The system passes b
 that reads beyond its caller: `record_rule(Member, cond, granted_by=P.PAYMENTS,
 within=(CommandGenerateDues,))` — the rule exists only while that use case (Command or handler)
 or one it calls runs; never `as_system` around the read for that. A Query
-cached by `bus.cache.queries` is partitioned by the caller the rules were computed for (a digest of the
+cached by `billing.cache.queries` is partitioned by the caller the rules were computed for (a digest of the
 verified identity and its acting tenant): nothing to declare, no `vary_by="user_id"`.
 `describe()` lists them; `verify()` names a rule over a missing field, a `*_when` hint over a
 more restricted field and a hidden `DEFAULT_GET_ID` / `DEFAULT_ORDER` / `DEFAULT_DISPLAY`. Long form: `docs/application_components/identity/README.md` (record rules and field rules), the column half under it:
@@ -409,7 +409,7 @@ more restricted field and a hidden `DEFAULT_GET_ID` / `DEFAULT_ORDER` / `DEFAULT
 
 **A requirement the Command chooses, and asking without running.** `@auth.requires(auth.by_field("direction",
 {Direction.INBOUND: P.RECEIVE, Direction.OUTBOUND: P.PAY}))` — never a check inside the Feature
-for that. `auth.may_run(bus, Command, identity=None, dto=None)` / `auth.refusal_of(...)` /
-`auth.requirements_of(Command, bus=bus)` answer with the guard's own decision — what a catalog
+for that. `auth.may_run(billing, Command, identity=None, dto=None)` / `auth.refusal_of(...)` /
+`auth.requirements_of(Command, bounded_context=billing)` answer with the guard's own decision — what a catalog
 (`tools/list`) filters with, so the catalog never lists what the run refuses. A provider words an
 `any_of` refusal with `refusing_any(identity, permissions, reasons)`.

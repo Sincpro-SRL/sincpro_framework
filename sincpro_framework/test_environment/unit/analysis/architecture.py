@@ -247,7 +247,7 @@ def _bus_bypasses(module: _Module) -> set[str]:
     """The names of a service module another module may not take — they skip the bus.
 
     Context: names in a service module that run a use case without its bus — a class
-    registered with ``@<bus>.feature`` / ``@<bus>.app_service``, and any module-level
+    registered with ``@<bounded context>.feature`` / ``@<bounded context>.app_service``, and any module-level
     function. DTOs and constants are free, whatever they are called."""
     names: set[str] = set()
     for node in module.tree.body:

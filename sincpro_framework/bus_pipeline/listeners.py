@@ -17,7 +17,7 @@ neither waits for its listeners nor knows whether they ran. Nothing here is retr
     billing.on_failure(alert, when=Condition(field="context.tenant_id", value="acme"))
 
 `when` is a filter of `sincpro_framework.ddd.criteria` — a `Condition`, `All`, `Any`, `Not`, its JSON,
-or a list of them that must all hold — over the event's fields by path: `use_case`, `bus`, `kind`,
+or a list of them that must all hold — over the event's fields by path: `use_case`, `bounded_context`, `kind`,
 `dto.amount`, `context.tenant_id`, `response.total`. A path the event does not hold reads `None`.
 """
 

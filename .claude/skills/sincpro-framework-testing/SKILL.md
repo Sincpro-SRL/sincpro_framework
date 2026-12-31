@@ -174,7 +174,7 @@ await environment.runTest("a refused payment", async () => {
 |---|---|
 | Inserting rows for a test | A `Dataset` that calls the use cases; it runs as the system, `security.as_identity` to act as a person |
 | A test-only endpoint, or a flag that makes the bank fail | A `MonkeyPatch` |
-| `sleep` until the worker finishes | `executions.<context>.wait_until_completed(Command)` |
+| `sleep` until the worker finishes | `executions.<bounded_context>.wait_until_completed(Command)` |
 | A request without `request_headers` / `requestHeaders` | Send them: without them it is neither recorded nor patched |
 | `must_be_used=False` to silence an unused patch | Fix the test: the method was never called |
 | A dependency method without types | Type it: no client is generated otherwise |

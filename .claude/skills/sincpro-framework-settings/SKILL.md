@@ -74,9 +74,9 @@ Each bounded context owns its settings, at its own root. The YAML stays one docu
     └── <ctx>/
         ├── settings.py         <Ctx>Settings(SharedSettings)
         │                       settings = build_config_obj(<Ctx>Settings, FILE, "<pkg>.<ctx>")
-        ├── __init__.py         bus = config_<ctx>_framework("<ctx>"); then import services
+        ├── __init__.py         billing = config_<ctx>_framework("<ctx>"); then import services
         ├── infrastructure/
-        │   └── dependencies.py bus.add_dependency("settings", settings)
+        │   └── dependencies.py billing.add_dependency("settings", settings)
         └── services/           self.settings.timeout
 ```
 

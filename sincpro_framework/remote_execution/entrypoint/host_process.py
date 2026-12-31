@@ -1,6 +1,6 @@
 """A hosting process: `python -m sincpro_framework.remote_execution.entrypoint.host_process <address> <module:attr>…`.
 
-What `serve_contexts(..., Attach.PROCESS)` launches. It imports the contexts by path — never the
+What `serve_bounded_contexts(..., Attach.PROCESS)` launches. It imports the contexts by path — never the
 parent's `__main__`, so a script needs no `if __name__ == "__main__"` guard — starts their host,
 and says where it listens on stdout. It stops when its parent writes the grace to stdin, or when
 stdin closes because the parent is gone.

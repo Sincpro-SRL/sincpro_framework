@@ -29,8 +29,8 @@ quoted = registry.execute("billing.CommandQuote", {"amount": 100})
 
 - A `RuntimeUseCase` is a name and the source of a module with one Feature/ApplicationService; the
   Command it answers is the one its `execute` declares (`execute(self, dto: CommandX)` — the
-  annotation is required). Its module is `sincpro_runtime.<context>.<name>`; its Commands are
-  routed by their identity, `<context>.<Class>`, as the ones in code are.
+  annotation is required). Its module is `sincpro_runtime.<bounded_context>.<name>`; its Commands are
+  routed by their identity, `<bounded_context>.<Class>`, as the ones in code are.
 - **An entrypoint holds the bus object it was given.** A gateway (MCP, RPC, gRPC, REST, a queue)
   built on `billing` never sees a stored use case; built on `registry.current`, it still answers
   that generation after a reload. To serve live generations, resolve `registry.current` per
@@ -84,7 +84,7 @@ not run.
 | | |
 |---|---|
 | `RuntimeUseCase(name, source, version=1, active=True, replaces=None)` | a use case as data |
-| `BusRegistry(bus, store)` | `current`, `generation`, `reload()`, `check(use_case)`, `put(use_case)`, `check_all()`, `execute(dto_name, payload)`, `in_force` |
+| `BusRegistry(billing, store)` | `current`, `generation`, `reload()`, `check(use_case)`, `put(use_case)`, `check_all()`, `execute(dto_name, payload)`, `in_force` |
 | `UseCaseStore` / `InMemoryUseCases` / `DatabaseUseCases` / `use_case_table` | where they are stored |
 | `UseCaseRefused` | a use case that cannot be loaded, named with its version |
 | `BoundedContext.fresh()` / `.handler_of(dto)` | the bounded context again, not built / the handler registered now |

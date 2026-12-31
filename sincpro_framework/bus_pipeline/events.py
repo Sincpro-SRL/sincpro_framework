@@ -82,19 +82,19 @@ class ExecutionEvent(DomainEvent):
     def of_execution(
         cls,
         dto: Any,
-        bus: str,
+        bounded_context: str,
         level: str,
         execution: Execution | None,
         node: ContextNode | None = None,
         **says: Any,
     ) -> Self:
-        """The event of `execution`, which handled `dto` on `bus`: its identity, the DTO as JSON
+        """The event of `execution`, which handled `dto` on `bounded_context`: its identity, the DTO as JSON
         values and what the flow carried at `node` — where it ran, the node in play when none is
         named — plus what only this kind of event says."""
         execution_id = execution.execution_id if execution is not None else ""
         return cls(
-            use_case=registered_name(type(dto), bus),
-            bus=bus,
+            use_case=registered_name(type(dto), bounded_context),
+            bus=bounded_context,
             level=level,
             dto=as_json_values(dto),
             execution_id=execution_id,

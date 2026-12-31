@@ -96,7 +96,7 @@ class BusInterceptorsMixin:
                     )
                 )
                 self._registered(
-                    lambda bus: bus.interceptor(
+                    lambda bounded_context: bounded_context.interceptor(
                         *commands,
                         replaces=replaces,
                         before=before,
@@ -116,7 +116,7 @@ class BusInterceptorsMixin:
         with self._build_lock:
             self._interceptors_off.append(interceptor)
             self._registered(
-                lambda bus: bus.without_interceptor(interceptor),
+                lambda bounded_context: bounded_context.without_interceptor(interceptor),
                 f"switching off interceptor {qualified_name(interceptor)}",
             )
 

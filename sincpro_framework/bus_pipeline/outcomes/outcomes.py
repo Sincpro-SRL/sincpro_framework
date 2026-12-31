@@ -28,7 +28,7 @@ class FailedAt:
 
     execution: "Execution | None"
     dto: Any
-    bus: str
+    bounded_context: str
     level: str
     node: "ContextNode"
     """Where it ran: what the flow carried there is what the failure says, not what the caller
@@ -40,10 +40,10 @@ class FailedAt:
 class Outcomes:
     """The outcomes of one bus: who hears them, and announcing one."""
 
-    def __init__(self, bus: str) -> None:
+    def __init__(self, bounded_context: str) -> None:
         """Nobody listening yet, but the process's listeners of completions and of failures:
         they hear every bus."""
-        self.bus = bus
+        self.bounded_context = bounded_context
         """The bounded context whose use cases it announces."""
         self.completed: Listeners = Listeners(process=completion_listeners)
         self.failed: Listeners = Listeners(process=failure_listeners)
@@ -55,7 +55,7 @@ class Outcomes:
         whoever announces it when it escapes.
 
             failed_in(ValueError("x"), CommandPay(...), "feature", node)
-            ->  None; the error carries FailedAt(bus="billing", level="feature", ...)
+            ->  None; the error carries FailedAt(bounded_context="billing", level="feature", ...)
             failed_in(<same error, again in its application service>)  ->  None, left as it was
 
         A node with no execution, or an exception that takes no attribute, is left untouched.
@@ -66,7 +66,7 @@ class Outcomes:
             setattr(
                 error,
                 FAILED_AT,
-                FailedAt(node.execution, dto, self.bus, level, node, self.failed),
+                FailedAt(node.execution, dto, self.bounded_context, level, node, self.failed),
             )
         except (AttributeError, TypeError):
             pass
@@ -94,7 +94,7 @@ class Outcomes:
             self.completed.announce(
                 ExecutionCompleted.of_execution(
                     dto,
-                    self.bus,
+                    self.bounded_context,
                     level,
                     node.execution,
                     response=as_json_values(response),
@@ -105,7 +105,7 @@ class Outcomes:
             Exception
         ):  # noqa: BLE001 - announcing a completion never replaces the response
             logger.exception(
-                f"the completion of {type(dto).__name__} on '{self.bus}' could not be announced"
+                f"the completion of {type(dto).__name__} on '{self.bounded_context}' could not be announced"
             )
 
     def escaped(self, error: BaseException, dto: Any, fault: bool | None = None) -> None:
@@ -138,11 +138,11 @@ class Outcomes:
         try:
             event = ExecutionFailed.of_execution(
                 failed_dto,
-                origin.bus if origin is not None else self.bus,
+                origin.bounded_context if origin is not None else self.bounded_context,
                 origin.level if origin is not None else "",
                 origin.execution if origin is not None else None,
                 origin.node if origin is not None else None,
-                escaped_from=self.bus,
+                escaped_from=self.bounded_context,
                 error_type=type(error).__name__,
                 error=str(error),
                 kind=kind.value,

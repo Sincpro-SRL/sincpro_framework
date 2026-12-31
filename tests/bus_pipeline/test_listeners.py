@@ -72,7 +72,7 @@ def test_the_name_a_bus_was_given_is_the_one_everything_about_it_carries():
     warehouse(CommandReserveStock())
 
     assert warehouse.name == "listeners-named"
-    assert warehouse.observability.bus_name == warehouse.name
+    assert warehouse.observability.bounded_context == warehouse.name
     assert heard[0].bus == warehouse.name
     assert heard[0].use_case == f"{warehouse.name}.CommandReserveStock"
     assert labels == [warehouse.name]

@@ -57,9 +57,11 @@ def _entity_read_as(name: str, entities: Collection[type]) -> type | None:
 class EntityRefs:
     """Resolves refs over the bounded contexts it is given."""
 
-    def __init__(self, buses: Iterable[BoundedContext]) -> None:
+    def __init__(self, bounded_contexts: Iterable[BoundedContext]) -> None:
         """The bounded contexts whose records it may read, by their name."""
-        self.buses: dict[str, BoundedContext] = {bus.name: bus for bus in buses}
+        self.bounded_contexts: dict[str, BoundedContext] = {
+            bounded_context.name: bounded_context for bounded_context in bounded_contexts
+        }
 
     def reads(self, ref: EntityRef) -> tuple[BoundedContext, type, type | None]:
         """The bus of `ref`'s bounded context, the `Get` it reads the entity with, and its
@@ -74,15 +76,15 @@ class EntityRefs:
         3. None with a `Get`: `AggregateNotFound`, saying what is missing.
         Final: the bus and the reads of that entity.
         """
-        bus = self.buses.get(ref.bounded_context)
-        if bus is None:
+        bounded_context = self.bounded_contexts.get(ref.bounded_context)
+        if bounded_context is None:
             raise exceptions.AggregateNotFound(
                 f"{ref}: no bounded context {ref.bounded_context!r} resolves here — "
-                f"only {', '.join(sorted(self.buses)) or 'none'}"
+                f"only {', '.join(sorted(self.bounded_contexts)) or 'none'}"
             )
         gets: dict[type, type] = {}
         many: dict[type, type] = {}
-        for dto in bus.dto_registry.values():
+        for dto in bounded_context.dto_registry.values():
             named = named_in_type(dto)
             if named is not None and issubclass(dto, Get):
                 gets.setdefault(named[0], dto)
@@ -95,13 +97,13 @@ class EntityRefs:
                 f"{ref}: {ref.bounded_context} reads no {ref.entity} by a Get — register one "
                 "for its refs to resolve"
             )
-        return bus, gets[entity], many.get(entity)
+        return bounded_context, gets[entity], many.get(entity)
 
     def resolve(self, ref: EntityRef) -> Any:
         """The record `ref` names, as its `Get` answers it — `AggregateNotFound` when there is
         none, refused as its `Get` refuses whoever is calling."""
-        bus, get, _ = self.reads(ref)
-        answer: Any = bus(get(id=ref.key))
+        bounded_context, get, _ = self.reads(ref)
+        answer: Any = bounded_context(get(id=ref.key))
         return getattr(answer, answer.record_field())
 
     def read_many(self, refs: Sequence[EntityRef]) -> list[tuple[Any, FieldAccess] | None]:
@@ -122,9 +124,11 @@ class EntityRefs:
         for ref in refs:
             grouped.setdefault((ref.bounded_context, ref.entity), []).append(ref)
         for group in grouped.values():
-            bus, get, many = self.reads(group[0])
+            bounded_context, get, many = self.reads(group[0])
             if many is not None:
-                answer: Any = bus(many(ids=list(dict.fromkeys(one.key for one in group))))
+                answer: Any = bounded_context(
+                    many(ids=list(dict.fromkeys(one.key for one in group)))
+                )
                 entity, _ = declared_by(get)
                 key = key_of(entity)
                 held = {
@@ -135,7 +139,7 @@ class EntityRefs:
                 continue
             for one in group:
                 try:
-                    answered: Any = bus(get(id=one.key))
+                    answered: Any = bounded_context(get(id=one.key))
                 except exceptions.AggregateNotFound:
                     found[one] = None
                     continue

@@ -13,13 +13,15 @@ from sincpro_framework.ddd import ValueObject, exceptions
 from sincpro_framework.entrypoints import Exposure, RpcGateway
 from sincpro_framework.entrypoints.adapters.rpc.errors import INVALID_PARAMS, METHOD_NOT_FOUND
 from sincpro_framework.entrypoints.adapters.rpc.jrpc import DISCOVER_METHOD
-from sincpro_framework.entrypoints.entrypoint.gateway import Buses
+from sincpro_framework.entrypoints.entrypoint.gateway import BoundedContexts
 from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
 from sincpro_framework.exceptions import FailureKind
 
 
-def catalog_gateway(instances: Buses | None = None, **options: Any) -> RpcGateway:
-    return RpcGateway(instances, exposure=Exposure.CATALOG, **options)
+def catalog_gateway(
+    bounded_contexts: BoundedContexts | None = None, **options: Any
+) -> RpcGateway:
+    return RpcGateway(bounded_contexts, exposure=Exposure.CATALOG, **options)
 
 
 def rpc_object(payload: dict[str, Any] | list[Any] | None) -> dict[str, Any]:

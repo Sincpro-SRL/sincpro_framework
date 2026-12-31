@@ -89,14 +89,14 @@ field). Teams deploy at their own pace.
 **Errors arrive as themselves.** The host sends the exception's module, class, `args` and its own
 attributes. The caller rebuilds the class without calling its `__init__`, so a
 `CreditLimitExceeded` raised in Billing is caught by the same `except CreditLimitExceeded` in
-Sales. A class that the caller never imported arrives as `ContextFailed`, which names the remote
+Sales. A class that the caller never imported arrives as `BoundedContextFailed`, which names the remote
 class in `kind`. NServiceBus and Temporal treat typed faults the same way.
 
 **The failures of the network have names.** The address carries a deadline (`?timeout=`, 30
 seconds by default). The transport classifies what went wrong by whether the host accepted the
 call. The gRPC host answers an `sp-accepted` header before it reads the DTO. A lost connection
-before that header is `ContextUnavailable`: it did not run, retry later. After that header, or
-past the deadline, it is `ContextOutcomeUnknown` or its subclass `ContextTimeout`: it may have
+before that header is `BoundedContextUnavailable`: it did not run, retry later. After that header, or
+past the deadline, it is `BoundedContextOutcomeUnknown` or its subclass `BoundedContextTimeout`: it may have
 run, so verify or retry with an idempotency key. Every wire answers these kinds with its own code:
 REST 503 and 504, gRPC `UNAVAILABLE` and `DEADLINE_EXCEEDED`.
 
@@ -145,13 +145,13 @@ sequenceDiagram
     B-->>H: ResponseIssueInvoice or a raised exception
     H-->>R: answer payload, or error module, class and details
     R-->>S: ResponseIssueInvoice, or the same exception class
-    Note over R,S: no reply before sp-accepted: ContextUnavailable<br/>after it, or past the deadline: ContextOutcomeUnknown / ContextTimeout
+    Note over R,S: no reply before sp-accepted: BoundedContextUnavailable<br/>after it, or past the deadline: BoundedContextOutcomeUnknown / BoundedContextTimeout
 ```
 
 ## Executable example: Billing hosted by another service
 
 The example hosts Billing on this process's gRPC threads over loopback, as
-`HostedContextContract` does. A second `billing` bus, built from the same code, is the reference
+`HostedBoundedContextContract` does. A second `billing` bus, built from the same code, is the reference
 that Sales calls. In production the host is a separate deployment that calls
 `billing.serve("0.0.0.0:50051")`, and the reference comes from the `context_map`.
 
@@ -169,14 +169,14 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.remote_execution import (
     Attach,
-    ContextOutcomeUnknown,
-    ContextTimeout,
-    ContextUnavailable,
+    BoundedContextOutcomeUnknown,
+    BoundedContextTimeout,
+    BoundedContextUnavailable,
     HostedAt,
     Scheme,
-    serve_contexts,
+    serve_bounded_contexts,
 )
-from sincpro_framework.test_environment.unit import HostedContextContract
+from sincpro_framework.test_environment.unit import HostedBoundedContextContract
 
 
 class CommandIssueInvoice(DataTransferObject):
@@ -238,7 +238,7 @@ def build_billing() -> BoundedContext:
 ### Host it, and point a reference at it
 
 ```python
-host = serve_contexts([build_billing()], "127.0.0.1:0", Attach.THREAD)
+host = serve_bounded_contexts([build_billing()], "127.0.0.1:0", Attach.THREAD)
 
 billing = build_billing()
 billing.hosted_by(f"grpc://{host.address}?timeout=5")
@@ -303,15 +303,15 @@ with pytest.raises(CreditLimitExceeded, match="over the customer's credit limit"
 ```python
 impatient = build_billing()
 impatient.hosted_by(HostedAt(Scheme.GRPC, host.address, timeout=0.2))
-with pytest.raises(ContextTimeout) as late:
+with pytest.raises(BoundedContextTimeout) as late:
     impatient(CommandCloseDay(seconds=0.6))
-assert isinstance(late.value, ContextOutcomeUnknown)        # it may have run: verify first
+assert isinstance(late.value, BoundedContextOutcomeUnknown)        # it may have run: verify first
 
-stopped = serve_contexts([build_billing()], "127.0.0.1:0", Attach.THREAD)
+stopped = serve_bounded_contexts([build_billing()], "127.0.0.1:0", Attach.THREAD)
 stopped.stop(0)
 unreachable = build_billing()
 unreachable.hosted_by(f"grpc://{stopped.address}?timeout=2")
-with pytest.raises(ContextUnavailable):                     # it did not run: retry later
+with pytest.raises(BoundedContextUnavailable):                     # it did not run: retry later
     unreachable(CommandIssueInvoice(order_id="79", total=Decimal("10")))
 ```
 
@@ -330,7 +330,7 @@ assert len(warned) == 1 and warned[0]["log_level"] == "warning"
 ### Prove it before switching traffic
 
 ```python
-class TestBillingHostedElsewhere(HostedContextContract):
+class TestBillingHostedElsewhere(HostedBoundedContextContract):
     def make_context(self) -> BoundedContext:
         return build_billing()
 
@@ -367,7 +367,7 @@ and an address nothing reaches when the first bus is created, naming its path (`
 
 ```yaml
 context_map:
-  - context: billing
+  - bounded_context: billing
     at: grpcs://billing.internal:443?timeout=5&circuit_breaker=on
 ```
 
@@ -382,7 +382,7 @@ The Billing service hosts the context. Pick the attachment that fits its process
 ```text
 billing.serve("0.0.0.0:50051")                                   its own deployment: blocks until SIGTERM
 host = billing.serve("0.0.0.0:50051", Attach.THREAD)             beside a REST API, one process
-host = serve_contexts(["billing.app:billing"], "0.0.0.0:50051", Attach.PROCESS)
+host = serve_bounded_contexts(["billing.app:billing"], "0.0.0.0:50051", Attach.PROCESS)
 app.router.routes.extend(open_host_routes([billing]))            HTTP: on the service's own app
 host.stop()                                                      drains the calls in progress
 ```
@@ -403,13 +403,13 @@ the events each context hears and the process-wide listeners.
 
 | API | Effect |
 |---|---|
-| `context_map` (settings) | List of `ContextAddress(context, at)`, read when each bus is created. `extra="forbid"`: a misspelt key is an error |
+| `context_map` (settings) | List of `BoundedContextAddress(bounded_context, at)`, read when each bus is created. `extra="forbid"`: a misspelt key is an error |
 | `SINCPRO_CONTEXT_MAP` | `billing=grpc://b:50051?timeout=5, catalog=http://c:8000`. Wins over the conf file, per context |
-| `bus.hosted_by(address, circuit_breaker=None)` | Points this bus at `address` (URL or `HostedAt`). Replaces what the map said |
-| `bus.run_here()` | Runs the context in this process whatever the map says. Serving calls it |
-| `bus.hosted_at` | The `HostedAt` in effect, or `None` |
-| `bus.is_reference` | `hosted_at is not None` and not run here |
-| `bus.is_ready` | `True` for a reference: it has nothing to build |
+| `billing.hosted_by(address, circuit_breaker=None)` | Points this bus at `address` (URL or `HostedAt`). Replaces what the map said |
+| `billing.run_here()` | Runs the context in this process whatever the map says. Serving calls it |
+| `billing.hosted_at` | The `HostedAt` in effect, or `None` |
+| `billing.is_reference` | `hosted_at is not None` and not run here |
+| `billing.is_ready` | `True` for a reference: it has nothing to build |
 
 ### Addresses
 
@@ -420,24 +420,24 @@ the events each context hears and the process-wide listeners.
 | `Scheme.HTTP`, `Scheme.HTTPS` | `POST /sincpro/contexts/execute` with the standard library client; no extra on the caller |
 | `HostedAt(scheme, address, timeout=30.0, circuit_breaker=False, circuit_breaker_failures=5, circuit_breaker_open_for=30.0)` | Frozen and validated on construction. `HostedAt.parse(url)` and `HostedAt.of(value)` read a URL |
 | `?timeout=` | Seconds for each call: the gRPC deadline or the HTTP socket timeout |
-| `?circuit_breaker=on` | Calls fail at once with `ContextUnavailable` (`retry_after` set) after `circuit_breaker_failures` calls in a row that did not reach the host. Only transport failures count; an error the host raised is an answer |
+| `?circuit_breaker=on` | Calls fail at once with `BoundedContextUnavailable` (`retry_after` set) after `circuit_breaker_failures` calls in a row that did not reach the host. Only transport failures count; an error the host raised is an answer |
 | `InvalidAddress` | Raised when an address is read: no scheme, another scheme, no port, a path, a timeout that is not positive seconds |
 
 ### Hosting
 
 | API | Effect |
 |---|---|
-| `bus.serve(address, attach=Attach.FOREGROUND)` | Hosts this context over gRPC. `:0` binds a free port |
-| `serve_contexts(contexts, address, attach)` | Hosts several contexts on one server. `contexts` holds buses or `module:attribute` paths |
+| `billing.serve(address, attach=Attach.FOREGROUND)` | Hosts this context over gRPC. `:0` binds a free port |
+| `serve_bounded_contexts(contexts, address, attach)` | Hosts several contexts on one server. `contexts` holds buses or `module:attribute` paths |
 | `Attach.FOREGROUND` | This process is the host; returns after SIGTERM or SIGINT drained the calls in progress |
 | `Attach.THREAD` | Served from this process's gRPC threads; returns an `OpenHost` at once |
 | `Attach.PROCESS` | Served from a subprocess tied to this one; returns an `OpenHost` once it listens |
 | `OpenHost.address`, `OpenHost.pid`, `OpenHost.stop(grace=5.0)` | Where it listens, which process answers, and a draining stop |
 | `open_host(contexts)` | The gRPC Open Host: `.server()` for its own server, `.mount(server)` on one of the project's |
 | `open_host_routes(contexts)` | The HTTP Open Host as Starlette routes on the service's own app (`[rpc]` extra) |
-| `HostTls(certificate_chain, private_key)` | The PEM files a gRPC host serves TLS with (`serve(..., tls=)`, `serve_contexts(..., tls=)`) |
+| `HostTls(certificate_chain, private_key)` | The PEM files a gRPC host serves TLS with (`serve(..., tls=)`, `serve_bounded_contexts(..., tls=)`) |
 
-The gRPC server that `serve` and `serve_contexts` start listens in plaintext unless it is given
+The gRPC server that `serve` and `serve_bounded_contexts` start listens in plaintext unless it is given
 `tls=HostTls(certificate_chain, private_key)` (PEM files by path, so an `Attach.PROCESS` host
 reads them too): then it serves TLS and callers reach it at `grpcs://`. A caller verifies the
 host against the system's trusted roots (`GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` names a private CA).
@@ -453,12 +453,12 @@ billing.serve("0.0.0.0:50051", Attach.FOREGROUND, HostTls("certs/billing.pem", "
 
 | Exception | Kind | When | What the caller does |
 |---|---|---|---|
-| `ContextUnavailable` | `UNAVAILABLE` | Nobody answered before accepting the call, the service there does not host the context, or the circuit is open | Retry later; `retry_after` says how long when the circuit set it |
-| `ContextOutcomeUnknown` | `UNKNOWN_OUTCOME` | The call was accepted and the connection was lost | Verify, or retry with an idempotency key, before doing it again or undoing it |
-| `ContextTimeout` | `UNKNOWN_OUTCOME` | The deadline passed after the call was sent; a subclass of `ContextOutcomeUnknown` | As above |
+| `BoundedContextUnavailable` | `UNAVAILABLE` | Nobody answered before accepting the call, the service there does not host the context, or the circuit is open | Retry later; `retry_after` says how long when the circuit set it |
+| `BoundedContextOutcomeUnknown` | `UNKNOWN_OUTCOME` | The call was accepted and the connection was lost | Verify, or retry with an idempotency key, before doing it again or undoing it |
+| `BoundedContextTimeout` | `UNKNOWN_OUTCOME` | The deadline passed after the call was sent; a subclass of `BoundedContextOutcomeUnknown` | As above |
 | `DTODoesNotFit` | `INVALID` | A DTO or an answer does not fit the class that rebuilds it; `fields` names each one | Align the shared package |
 | `UnknownDTOToExecute` | `INTERNAL` | The host's version of the context does not answer that DTO | Deploy the host with the use case |
-| `ContextFailed` | `INTERNAL` | The host raised a class this process never imported; `kind` and `message` hold it | Import the class, or map by `kind` |
+| `BoundedContextFailed` | `INTERNAL` | The host raised a class this process never imported; `kind` and `message` hold it | Import the class, or map by `kind` |
 | The host's own exception | its own | Anything else the handler raised, rebuilt with its `args` and attributes | What the caller does locally |
 
 Error details travel up to 4096 bytes; past that the error travels by its message alone.
@@ -467,9 +467,9 @@ Error details travel up to 4096 bytes; past that the error travels by its messag
 
 | API | Proves |
 |---|---|
-| `HostedContextContract.make_context()` | Answers a fresh bus of the context, with its own state |
-| `HostedContextContract.calls()` | `(dto, return_type)` pairs that must answer equally here and hosted |
-| `HostedContextContract.refusals()` | DTOs that must raise the same class with the same message here and hosted |
+| `HostedBoundedContextContract.make_context()` | Answers a fresh bus of the context, with its own state |
+| `HostedBoundedContextContract.calls()` | `(dto, return_type)` pairs that must answer equally here and hosted |
+| `HostedBoundedContextContract.refusals()` | DTOs that must raise the same class with the same message here and hosted |
 
 ## What it does not do, and known limits
 
@@ -492,9 +492,9 @@ Error details travel up to 4096 bytes; past that the error travels by its messag
   package. Publishing a contract to third parties is a [public gateway](README.md)'s job.
 
 [Hosting and forwarding implementation](../../sincpro_framework/remote_execution/) ·
-[Caller side](../../sincpro_framework/remote_execution/entrypoint/hosted_context.py) ·
+[Caller side](../../sincpro_framework/remote_execution/entrypoint/hosted_bounded_context.py) ·
 [Failure codec](../../sincpro_framework/remote_execution/domain/failure_codec.py) ·
-[Hosted-context contract](../../sincpro_framework/test_environment/unit/contracts/hosted_context.py) ·
+[Hosted-context contract](../../sincpro_framework/test_environment/unit/contracts/hosted_bounded_context.py) ·
 [Across-services tests](../../tests/remote_execution/test_across_services.py) ·
 [Contract suite](../../tests/remote_execution/test_contract.py) ·
 [Circuit breaker tests](../../tests/remote_execution/test_remote_circuit_breaker.py) ·

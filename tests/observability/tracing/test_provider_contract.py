@@ -36,7 +36,7 @@ def clean_registry():
 
 
 def identity_for(bus, artifact="sincpro-payments-sdk", version="5.1.0"):
-    return ObservabilityIdentity(artifact=artifact, version=version, bus=bus)
+    return ObservabilityIdentity(artifact=artifact, version=version, bounded_context=bus)
 
 
 def setup_for(bus, logger=None, **identity_fields) -> dict:

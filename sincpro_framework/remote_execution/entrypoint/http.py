@@ -20,7 +20,7 @@ from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import TRACE_HEADERS
 from sincpro_framework.plugins.auth import Credentials
 from sincpro_framework.remote_execution.adapters.http import (
-    CONTEXT_HEADER,
+    BOUNDED_CONTEXT_HEADER,
     ERROR_DETAILS_HEADER,
     ERROR_KIND_HEADER,
     ERROR_MODULE_HEADER,
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from sincpro_framework.bounded_context import BoundedContext
 
 
-def open_host_routes(contexts: "Sequence[BoundedContext]") -> list[Route]:
+def open_host_routes(bounded_contexts: "Sequence[BoundedContext]") -> list[Route]:
     """The route that hosts `contexts` for calling services, keyed by their names — they run in
     this process, whatever the context map says.
 
@@ -59,14 +59,14 @@ def open_host_routes(contexts: "Sequence[BoundedContext]") -> list[Route]:
     3. Final: 200 with the answer's message; 404 when this service does not host the context;
        500 naming the raised class and its details in headers, its message as the body.
     """
-    by_name = {one.name: one for one in contexts}
-    for bus in contexts:
-        bus.run_here()
+    by_name = {one.name: one for one in bounded_contexts}
+    for bounded_context in bounded_contexts:
+        bounded_context.run_here()
 
     async def execute(request: Request) -> Response:
         """One call from a calling service — the steps above; `execute_hosted` runs off the
         event loop, so the route never blocks it."""
-        name = request.headers.get(CONTEXT_HEADER, "")
+        name = request.headers.get(BOUNDED_CONTEXT_HEADER, "")
         carrier = {
             key: request.headers[key] for key in TRACE_HEADERS if key in request.headers
         }

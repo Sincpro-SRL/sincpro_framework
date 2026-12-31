@@ -162,8 +162,11 @@ def stage_problems(command: type, handler: type) -> list[str]:
     return []
 
 
-def responses_of(bus: BoundedContext) -> dict[type, Any]:
-    """What each handler of `bus` declares it answers, by Command — excluded and internal ones
+def responses_of(bounded_context: BoundedContext) -> dict[type, Any]:
+    """What each handler of `bounded_context` declares it answers, by Command — excluded and internal ones
     included, since their declarations are validated too."""
-    described = {**inspector.features(bus), **inspector.app_services(bus)}
+    described = {
+        **inspector.features(bounded_context),
+        **inspector.app_services(bounded_context),
+    }
     return {metadata.dto: metadata.response for metadata in described.values()}

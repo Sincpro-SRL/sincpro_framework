@@ -26,7 +26,7 @@ from sincpro_framework.settings import framework_settings
 
 
 def identity_of(bus: str, version: str = "unknown", artifact: str = "unknown"):
-    return ObservabilityIdentity(artifact=artifact, version=version, bus=bus)
+    return ObservabilityIdentity(artifact=artifact, version=version, bounded_context=bus)
 
 
 class BoomDTO(DataTransferObject):
@@ -257,7 +257,7 @@ def test_record_error_sends_every_metadata_field(monkeypatch):
         "CommandPayQR",
         "feature",
         ObservabilityIdentity(
-            artifact="sincpro-payments-sdk", version="5.1.0", bus="payment-qr"
+            artifact="sincpro-payments-sdk", version="5.1.0", bounded_context="payment-qr"
         ),
         kind=ErrorKind.INSTANCE,
         outcome="internal",

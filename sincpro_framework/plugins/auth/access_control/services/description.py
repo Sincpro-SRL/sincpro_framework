@@ -31,39 +31,43 @@ if TYPE_CHECKING:
 
 
 def find_declared_use_cases(
-    declarations: DeclarationRegistry, buses: Iterable["BoundedContext"]
+    declarations: DeclarationRegistry, bounded_contexts: Iterable["BoundedContext"]
 ) -> dict[str, AccessDeclaration | None]:
-    """What each use case of `buses` declared, by its Command's dotted name — `None` for one
+    """What each use case of `bounded_contexts` declared, by its Command's dotted name — `None` for one
     that declared nothing; a replaced use case answers its replacement's."""
     declared: dict[str, AccessDeclaration | None] = {}
-    for bus in buses:
-        for command, handler in bus.handlers().items():
+    for bounded_context in bounded_contexts:
+        for command, handler in bounded_context.handlers().items():
             declared[qualified_name(command)] = declarations.find(
-                handler, bus.replaced_for(command)
+                handler, bounded_context.replaced_for(command)
             )
     return declared
 
 
 def find_requirements(
     declarations: DeclarationRegistry,
-    buses: Iterable["BoundedContext"],
+    bounded_contexts: Iterable["BoundedContext"],
     cls: type,
-    bus: "BoundedContext | None" = None,
+    bounded_context: "BoundedContext | None" = None,
 ) -> AccessDeclaration | None:
     """What a Command's use case, a handler or a hook declared — `None` for nothing.
 
         find_requirements(declarations, buses, CommandIssueInvoice)  ->  AccessDeclaration(...)
         find_requirements(declarations, buses, QueryHealth)          ->  None
 
-    1. With `bus`: the handler that bus answers `cls` with.
+    1. With `bounded_context`: the handler that bus answers `cls` with.
     2. A Command a guarded bus runs: its handler's declaration — its replacement's when
        replaced.
     Final: any other class, looked up as it is.
     """
-    if bus is not None:
-        handler = bus.handlers().get(cls)
-        return None if handler is None else declarations.find(handler, bus.replaced_for(cls))
-    for guarded in buses:
+    if bounded_context is not None:
+        handler = bounded_context.handlers().get(cls)
+        return (
+            None
+            if handler is None
+            else declarations.find(handler, bounded_context.replaced_for(cls))
+        )
+    for guarded in bounded_contexts:
         handler = guarded.handlers().get(cls)
         if handler is not None:
             return declarations.find(handler, guarded.replaced_for(cls))
@@ -134,7 +138,7 @@ def _defaults_over_restricted(aggregate: type, rules: Sequence[FieldRule]) -> li
 
 def find_problems(
     declarations: DeclarationRegistry,
-    buses: Iterable["BoundedContext"],
+    bounded_contexts: Iterable["BoundedContext"],
     hooks: Iterable["Hooks"],
     enabled: bool,
     record_rules: Mapping[type, Sequence[RecordRule]],
@@ -158,11 +162,11 @@ def find_problems(
     running: set[type] = set()
     commands: set[type] = set()
     replaced: set[str] = set()
-    for bus in buses:
-        for command, handler in bus.handlers().items():
+    for bounded_context in bounded_contexts:
+        for command, handler in bounded_context.handlers().items():
             running.add(handler)
             commands.add(command)
-            replaced.update(bus.replaced_for(command))
+            replaced.update(bounded_context.replaced_for(command))
     for collection in hooks:
         running.update(collection.registered())
     orphans = []
@@ -201,7 +205,7 @@ def find_problems(
 
 def describe(
     declarations: DeclarationRegistry,
-    buses: Iterable["BoundedContext"],
+    bounded_contexts: Iterable["BoundedContext"],
     hooks: Iterable["Hooks"],
     enabled: bool,
     providers: Iterable[AuthProvider],
@@ -227,7 +231,9 @@ def describe(
         every_call=[one.name for one in checks],
         use_cases={
             name: str(declaration) if declaration else OPEN
-            for name, declaration in find_declared_use_cases(declarations, buses).items()
+            for name, declaration in find_declared_use_cases(
+                declarations, bounded_contexts
+            ).items()
         },
         hooks={
             qualified_name(hook): str(declaration)

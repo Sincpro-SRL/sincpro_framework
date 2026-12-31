@@ -27,7 +27,9 @@ def served(gateways: Any) -> list[tuple[tuple[str, ...], Any]]:
         addresses = gateway.addresses()
         for resolved in gateway.surface():
             operation = resolved.operation
-            reached = addresses[registered_name(operation.command, operation.bus.name)]
+            reached = addresses[
+                registered_name(operation.command, operation.bounded_context.name)
+            ]
             line = (
                 str(reached.get("method", "")),
                 str(reached.get("path", reached.get("name", ""))),
@@ -36,7 +38,7 @@ def served(gateways: Any) -> list[tuple[tuple[str, ...], Any]]:
                 operation.access,
                 str(role_of(operation.command)),
             )
-            found.append((line, operation.bus))
+            found.append((line, operation.bounded_context))
     return sorted(found, key=lambda one: (one[0][1], one[0][0]))
 
 

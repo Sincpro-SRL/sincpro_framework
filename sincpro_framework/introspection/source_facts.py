@@ -587,9 +587,9 @@ class ScopeReader:
         ):
             return
         for argument in [*node.args, *(one.value for one in node.keywords)]:
-            bus = held_by_self(argument)
-            if bus is not None:
-                self.facts.calls.setdefault(bus, set()).add(built)
+            bounded_context = held_by_self(argument)
+            if bounded_context is not None:
+                self.facts.calls.setdefault(bounded_context, set()).add(built)
 
     def _read_member_call(self, node: ast.Call, called: ast.Attribute) -> None:
         """A call on something — `<receiver>.<member>(…)`: a write, a method of the project's, a

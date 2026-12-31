@@ -33,9 +33,9 @@ from sincpro_framework.entrypoints.services.catalog import Catalog
 from sincpro_framework.event_driven import Subscriber
 from sincpro_framework.introspection.operations import operations_of
 from sincpro_framework.remote_execution.domain.exceptions import (
-    ContextFailed,
-    ContextTimeout,
-    ContextUnavailable,
+    BoundedContextFailed,
+    BoundedContextTimeout,
+    BoundedContextUnavailable,
     DTODoesNotFit,
 )
 from sincpro_framework.settings import framework_settings
@@ -479,7 +479,7 @@ def test_an_error_arrives_as_itself_with_its_attributes(service):
 
 
 def test_an_error_whose_class_only_the_host_knows_is_context_failed(remote):
-    with pytest.raises(ContextFailed, match="raised where it runs") as failed:
+    with pytest.raises(BoundedContextFailed, match="raised where it runs") as failed:
         remote.shop(CommandFail(how="only-here"))
 
     assert failed.value.kind.endswith("OnlyHere")
@@ -495,7 +495,7 @@ def test_a_host_that_is_down_did_not_run_it(scheme):
     shop = _shop("A", Heard(), engine=providers.Singleton(Exploding))
     shop.hosted_by(f"{scheme}://127.0.0.1:9?timeout=1")
 
-    with pytest.raises(ContextUnavailable) as unavailable:
+    with pytest.raises(BoundedContextUnavailable) as unavailable:
         shop(CommandQuote(sku="P-1"))
 
     assert refined_failure_kind(unavailable.value) == exceptions.FailureKind.UNAVAILABLE
@@ -504,7 +504,7 @@ def test_a_host_that_is_down_did_not_run_it(scheme):
 def test_a_deadline_passed_after_the_call_was_sent_may_have_run(remote):
     remote.shop.hosted_by(f"{remote.shop.hosted_at}".replace("timeout=5", "timeout=0.2"))
 
-    with pytest.raises(ContextTimeout, match="within 0.2s") as late:
+    with pytest.raises(BoundedContextTimeout, match="within 0.2s") as late:
         remote.shop(CommandSlow(seconds=0.4))  # past the 0.2 s deadline
 
     assert refined_failure_kind(late.value) == exceptions.FailureKind.UNKNOWN_OUTCOME

@@ -44,7 +44,7 @@ from sincpro_framework.entrypoints.domain.surface import (
 )
 from sincpro_framework.entrypoints.entrypoint.gateway import (
     DEFAULT_LAYERS,
-    Buses,
+    BoundedContexts,
     Gateway,
     Published,
 )
@@ -71,7 +71,7 @@ class QueueGateway(Gateway):
     def __init__(
         self,
         broker: Broker | None = None,
-        instances: Buses | None = None,
+        bounded_contexts: BoundedContexts | None = None,
         layers: Iterable[str] = DEFAULT_LAYERS,
         title: str = "sincpro",
         version: str = "1.0.0",
@@ -82,8 +82,8 @@ class QueueGateway(Gateway):
         """`broker` and `options` build the wire; a `port` (a `QueueWire`) brings its own.
 
             QueueGateway(KafkaBroker("kafka:9092"), [billing])   ->  over QueueWire(broker)
-            QueueGateway(port=MyQueueWire(broker), instances=[billing])  ->  over that wire
-            QueueGateway(instances=[billing])     ->  TypeError: needs a broker, or port=...
+            QueueGateway(port=MyQueueWire(broker), bounded_contexts=[billing])  ->  over that wire
+            QueueGateway(bounded_contexts=[billing])     ->  TypeError: needs a broker, or port=...
             QueueGateway(broker, port=MyQueueWire(broker))
             ->  ValueError: the broker and options are the port's
 
@@ -108,7 +108,7 @@ class QueueGateway(Gateway):
             raise ValueError("QueueGateway(port=...): the broker and options are the port's")
         self._wire: QueueWire = port
         super().__init__(
-            instances,
+            bounded_contexts,
             layers,
             title,
             version,
@@ -129,11 +129,11 @@ class QueueGateway(Gateway):
     def _declared_on_queue(self, published: Published) -> bool:
         """Whether a use case has a queue binding — its decorator's, or a `bind` of the
         composition — the handler in force where it was replaced."""
-        _, bus, packed = published
-        handler = packed.handler or bus.handler_of(packed.dto) or packed.dto
-        declared = entrypoint_bindings.of(handler, bus.replaced_for(packed.dto)).get(
-            self.wire or ""
-        )
+        _, bounded_context, packed = published
+        handler = packed.handler or bounded_context.handler_of(packed.dto) or packed.dto
+        declared = entrypoint_bindings.of(
+            handler, bounded_context.replaced_for(packed.dto)
+        ).get(self.wire or "")
         _, bound = self._composed_for(packed.dto, handler)
         return declared is not None or bound
 
@@ -170,10 +170,10 @@ class QueueGateway(Gateway):
             if one.operation.command is command:
                 return one
         for published in super()._published():
-            alias, bus, packed = published
+            alias, bounded_context, packed = published
             if packed.dto is not command:
                 continue
-            handler = packed.handler or bus.handler_of(command) or command
+            handler = packed.handler or bounded_context.handler_of(command) or command
             operation = self._operation(published, handler)
             group = self.groups[alias]
             binding = self._wire.derive(operation, group)
@@ -226,16 +226,16 @@ class _EventsGateway(QueueGateway):
 
 def events_gateway(
     broker: Broker,
-    buses: Iterable[BoundedContext],
+    bounded_contexts: Iterable[BoundedContext],
     channel_of_name: ChannelOfName,
     options: QueueOptions | None = None,
 ) -> QueueGateway:
     """What `subscribe()` builds: the buses' events only — never a Command — each channel one
     subscription in one consumer group, handing the event to every bus that registered it."""
-    buses = list(buses)
-    group = "+".join(bus.name for bus in buses)
+    bounded_contexts = list(bounded_contexts)
+    group = "+".join(bounded_context.name for bounded_context in bounded_contexts)
     return _EventsGateway(
-        instances=buses,
+        bounded_contexts=bounded_contexts,
         port=EventsWire(broker, options, channel_of_name, group),
     )
 
@@ -257,5 +257,7 @@ def subscribe(
     that registered it. Commands are never consumed from here — that is `QueueGateway`'s,
     where who may send one is checked; how a message is settled is in `docs/entrypoints/queue.md`.
     """
-    subscriptions = events_gateway(broker, subscriber.buses, channel_of_name, options).build()
+    subscriptions = events_gateway(
+        broker, subscriber.bounded_contexts, channel_of_name, options
+    ).build()
     return list(dict.fromkeys(one.channel for one in subscriptions))

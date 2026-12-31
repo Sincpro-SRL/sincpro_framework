@@ -1,5 +1,5 @@
 """The client contract served live: every HTTP gateway answers each bounded
-context's contract at `/client-contract/<context>.json` — the bytes the export writes —, tagged by
+context's contract at `/client-contract/<bounded_context>.json` — the bytes the export writes —, tagged by
 its version and `304` to a client that holds it; a use case registered while it runs changes the
 document and its tag with no restart.
 """

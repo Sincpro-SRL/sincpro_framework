@@ -235,7 +235,9 @@ def _targets(operation: OperationDescription) -> dict[str, str]:
     return targets
 
 
-def _interactions(bus: BoundedContext, operations: dict[str, Any]) -> dict[str, Any]:
+def _interactions(
+    bounded_context: BoundedContext, operations: dict[str, Any]
+) -> dict[str, Any]:
     """The interactions this bounded context publishes, keyed by class name — empty when it has
     none.
 
@@ -247,7 +249,7 @@ def _interactions(bus: BoundedContext, operations: dict[str, Any]) -> dict[str, 
     left out too.
     """
     section: dict[str, Any] = {}
-    for handler in dict.fromkeys(bus.app_service_handlers().values()):
+    for handler in dict.fromkeys(bounded_context.app_service_handlers().values()):
         if not issubclass(handler, Interaction):
             continue
         published = sorted(
@@ -513,11 +515,11 @@ def _event(
 
 
 def metamodel_of(
-    bus: BoundedContext,
+    bounded_context: BoundedContext,
     operations: Collection[str] | None = None,
     events: bool | Iterable[type[DomainEvent]] = False,
 ) -> dict[str, Any]:
-    """Every model `bus` reaches, the operations a client calls, and the version of the whole —
+    """Every model `bounded_context` reaches, the operations a client calls, and the version of the whole —
     of the `operations` named (their Commands' class names), when a wire publishes only what
     it exposes.
 
@@ -541,9 +543,9 @@ def metamodel_of(
     Final: the bounded context's name, the models, the operations and the shared definitions —
     and the events, only when asked —, with the fingerprint of all of them as the version.
     """
-    described = operations_of(bus)
+    described = operations_of(bounded_context)
     chosen = {
-        registered_name(operation.input, bus.name): operation
+        registered_name(operation.input, bounded_context.name): operation
         for name, operation in described.items()
         if (operations is None or name in operations) and not _is_event(operation.input)
     }
@@ -604,12 +606,12 @@ def metamodel_of(
         for identity, operation in chosen.items()
     }
     content = {
-        "bounded_context": bus.name,
+        "bounded_context": bounded_context.name,
         "models": models,
         "operations": written_operations,
         "$defs": definitions,
     }
-    interactions = _interactions(bus, written_operations)
+    interactions = _interactions(bounded_context, written_operations)
     if interactions:
         content["interactions"] = interactions
     if events is not False:
@@ -621,14 +623,16 @@ def metamodel_of(
 
 
 def export_metamodel(
-    bus: BoundedContext, path: str | Path, events: bool | Iterable[type[DomainEvent]] = False
+    bounded_context: BoundedContext,
+    path: str | Path,
+    events: bool | Iterable[type[DomainEvent]] = False,
 ) -> str:
-    """Write the metamodel of `bus` to `path` as JSON (`document_text`) — the same code writes the
+    """Write the metamodel of `bounded_context` to `path` as JSON (`document_text`) — the same code writes the
     same bytes, so a diff shows only what changed — and answer its version.
 
         export_metamodel(billing, "web/src/metamodel.json")                 ->  "9b1c…"
         export_metamodel(billing, "web/src/metamodel.json", events=True)    ->  with its events
     """
-    metamodel = metamodel_of(bus, events=events)
+    metamodel = metamodel_of(bounded_context, events=events)
     Path(path).write_text(document_text(metamodel), encoding="utf-8")
     return metamodel["version"]

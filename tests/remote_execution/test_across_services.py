@@ -20,8 +20,8 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.remote_execution import HostedAt, Scheme
 from sincpro_framework.remote_execution.domain.exceptions import (
-    ContextTimeout,
-    ContextUnavailable,
+    BoundedContextTimeout,
+    BoundedContextUnavailable,
 )
 from sincpro_framework.remote_execution.services.transports import transport_for
 from tests.remote_execution.hosting import TRANSPORTS, host_over
@@ -256,7 +256,7 @@ def test_a_call_past_its_deadline_is_context_timeout(service_b):
     address, _served = service_b
     billing, _ = _service_a(address, timeout=0.2)
 
-    with pytest.raises(ContextTimeout, match="within 0.2s"):
+    with pytest.raises(BoundedContextTimeout, match="within 0.2s"):
         billing(CommandSlow(seconds=1))
 
 
@@ -264,7 +264,7 @@ def test_a_call_past_its_deadline_is_context_timeout(service_b):
 def test_nobody_answering_is_context_unavailable(scheme):
     billing, _ = _service_a(f"{scheme}://127.0.0.1:9", timeout=1)
 
-    with pytest.raises(ContextUnavailable):
+    with pytest.raises(BoundedContextUnavailable):
         billing(CommandIssueInvoice(total=Decimal("1"), pdf=b""))
 
 
@@ -278,7 +278,7 @@ def test_a_service_that_does_not_host_the_context_is_context_unavailable(service
 
     catalog.hosted_by(address)
 
-    with pytest.raises(ContextUnavailable, match="does not host 'across-catalog'"):
+    with pytest.raises(BoundedContextUnavailable, match="does not host 'across-catalog'"):
         catalog(CommandSlow(seconds=0))
 
 
@@ -334,11 +334,11 @@ def test_the_transport_to_one_address_is_shared(scheme):
 
 def test_a_grpcs_address_speaks_tls_and_a_plaintext_host_does_not_answer_it():
     """`grpcs://` opens a TLS channel: a host serving plaintext never completes the handshake,
-    so the call is `ContextUnavailable` — never sent in the clear."""
+    so the call is `BoundedContextUnavailable` — never sent in the clear."""
     served = ServedHere([])
     for address in host_over("grpc", [_billing("B", served)]):
         billing, _ = _service_a(address.replace("grpc://", "grpcs://"), timeout=2)
-        with pytest.raises(ContextUnavailable):
+        with pytest.raises(BoundedContextUnavailable):
             billing(CommandIssueInvoice(total=Decimal("1"), pdf=b""), ResponseIssueInvoice)
     assert served.places == []
 

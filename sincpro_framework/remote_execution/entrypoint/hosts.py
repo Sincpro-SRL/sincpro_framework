@@ -2,7 +2,7 @@
 
     billing.serve("0.0.0.0:50051")                                  its own deployment: blocks
     host = billing.serve("0.0.0.0:50051", Attach.THREAD)            beside a REST API, one process
-    host = serve_contexts(["my_erp.billing:billing"], "0.0.0.0:50051", Attach.PROCESS)
+    host = serve_bounded_contexts(["my_erp.billing:billing"], "0.0.0.0:50051", Attach.PROCESS)
     host.stop()                                                     drains the calls in progress
 
 Context: a service that already runs a REST API should not need a second deployment, or an
@@ -110,12 +110,12 @@ class _ProcessHost(OpenHost):
             self._process.wait()
 
 
-def _internal_server(contexts: Sequence["BoundedContext"]) -> Any:
+def _internal_server(bounded_contexts: Sequence["BoundedContext"]) -> Any:
     """A gRPC server hosting `contexts` for calling services — the open host and its health,
     and nothing a public client could discover."""
     from sincpro_framework.remote_execution.entrypoint.grpc import open_host
 
-    return open_host(contexts).server()
+    return open_host(bounded_contexts).server()
 
 
 def _bound(address: str, port: int) -> str:
@@ -144,18 +144,18 @@ def _listening(server: Any, address: str, tls: "HostTls | None") -> str:
     return _bound(address, server.add_secure_port(address, credentials))
 
 
-def _import_path(context: "BoundedContext") -> str:
-    """Where `context` can be imported from — `module:attribute` of the first loaded module that
+def _import_path(bounded_context: "BoundedContext") -> str:
+    """Where `bounded_context` can be imported from — `module:attribute` of the first loaded module that
     holds it, so a fresh process can import it."""
     for name, module in sorted(sys.modules.items()):
         if name == "__main__" or not isinstance(module, ModuleType):
             continue
         for attribute, value in vars(module).items():
-            if value is context:
+            if value is bounded_context:
                 return f"{name}:{attribute}"
     raise ValueError(
-        f"{context.name} is not held by any importable module, and a hosting process imports "
-        "what it hosts — write serve_contexts(['module:attribute'], address, Attach.PROCESS)"
+        f"{bounded_context.name} is not held by any importable module, and a hosting process imports "
+        "what it hosts — write serve_bounded_contexts(['module:attribute'], address, Attach.PROCESS)"
     )
 
 
@@ -213,8 +213,8 @@ def _started(paths: Sequence[str], address: str, tls: HostTls | None = None) -> 
 
 
 @overload
-def serve_contexts(
-    contexts: "Sequence[BoundedContext | str]",
+def serve_bounded_contexts(
+    bounded_contexts: "Sequence[BoundedContext | str]",
     address: str,
     attach: Literal[Attach.FOREGROUND] = Attach.FOREGROUND,
     tls: HostTls | None = None,
@@ -222,16 +222,16 @@ def serve_contexts(
 
 
 @overload
-def serve_contexts(
-    contexts: "Sequence[BoundedContext | str]",
+def serve_bounded_contexts(
+    bounded_contexts: "Sequence[BoundedContext | str]",
     address: str,
     attach: Literal[Attach.THREAD, Attach.PROCESS],
     tls: HostTls | None = None,
 ) -> OpenHost: ...
 
 
-def serve_contexts(
-    contexts: "Sequence[BoundedContext | str]",
+def serve_bounded_contexts(
+    bounded_contexts: "Sequence[BoundedContext | str]",
     address: str,
     attach: Attach = Attach.FOREGROUND,
     tls: HostTls | None = None,
@@ -239,12 +239,12 @@ def serve_contexts(
     """Host `contexts` for calling services at `address` — `host:port`, `:0` for any free port —
     in plaintext, or over TLS with `tls` (callers reach it at `grpcs://`).
 
-        serve_contexts([billing], "0.0.0.0:50061")         ->  None, once SIGTERM drained it
-        serve_contexts([billing], "127.0.0.1:0", Attach.THREAD)
+        serve_bounded_contexts([billing], "0.0.0.0:50061")         ->  None, once SIGTERM drained it
+        serve_bounded_contexts([billing], "127.0.0.1:0", Attach.THREAD)
         ->  OpenHost listening at "127.0.0.1:50731"
-        serve_contexts(["billing.framework:billing"], "127.0.0.1:0", Attach.PROCESS)
+        serve_bounded_contexts(["billing.framework:billing"], "127.0.0.1:0", Attach.PROCESS)
         ->  OpenHost of a subprocess, once it says it listens
-        serve_contexts([billing], "0.0.0.0:50061", Attach.FOREGROUND, HostTls("b.pem", "b.key"))
+        serve_bounded_contexts([billing], "0.0.0.0:50061", Attach.FOREGROUND, HostTls("b.pem", "b.key"))
         ->  None, served over TLS until SIGTERM
 
     1. `FOREGROUND`: this process serves until SIGTERM/SIGINT, draining the calls in progress.
@@ -254,11 +254,13 @@ def serve_contexts(
     """
     if attach == Attach.PROCESS:
         return _started(
-            [one if isinstance(one, str) else _import_path(one) for one in contexts],
+            [one if isinstance(one, str) else _import_path(one) for one in bounded_contexts],
             address,
             tls,
         )
-    served = [imported_object(one) if isinstance(one, str) else one for one in contexts]
+    served = [
+        imported_object(one) if isinstance(one, str) else one for one in bounded_contexts
+    ]
     if attach == Attach.FOREGROUND:
         from sincpro_framework.infrastructure.transport.grpc import serve_until_terminated
 

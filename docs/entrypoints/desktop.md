@@ -172,7 +172,7 @@ from sqlalchemy.orm import registry
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, BoundedContext, entrypoints
-from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations import BoundedContextMigrations, Migrations
 from sincpro_framework.data_layer.orm import Repository, map_aggregates, template_table
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
@@ -281,7 +281,7 @@ class BackUp(Feature):
 This is the whole of what a product writes to be a program.
 
 ```python
-shop_migrations = ContextMigrations("shop", Path("migrations"))
+shop_migrations = BoundedContextMigrations("shop", Path("migrations"))
 shop_migrations.store("main", AlembicEngine(tables.metadata, database))
 migrations = Migrations([shop_migrations])
 

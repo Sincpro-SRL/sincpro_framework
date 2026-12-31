@@ -95,8 +95,8 @@ class Audit:
         self.commands = commands
         self.written: list[tuple[str, Any]] = []
 
-    def attach(self, bus: BoundedContext) -> None:
-        @bus.interceptor(*self.commands, sequence=5)
+    def attach(self, bounded_context: BoundedContext) -> None:
+        @bounded_context.interceptor(*self.commands, sequence=5)
         def audit(dto: Any, call_next: CallNext[Any]) -> Any:
             answer = call_next(dto)
             self.written.append((type(dto).__name__, answer))
@@ -120,10 +120,10 @@ class CountryTax:
     def __init__(self, rate_percent: int) -> None:
         self.rate_percent = rate_percent
 
-    def attach(self, bus: BoundedContext) -> None:
+    def attach(self, bounded_context: BoundedContext) -> None:
         rate = self.rate_percent
 
-        @bus.feature(CommandQuote, replaces=bus.handler_of(CommandQuote))
+        @bounded_context.feature(CommandQuote, replaces=bounded_context.handler_of(CommandQuote))
         class TaxedQuote(Feature):
             def execute(self, dto: CommandQuote) -> ResponseQuote:
                 return ResponseQuote(total=dto.amount + dto.amount * rate // 100)
@@ -178,10 +178,10 @@ assert rates(CommandRate(), ResponseRate).rate == 10  # the service's is as it w
 
 ```python
 def test_the_tax_is_added_to_the_quote() -> None:
-    bus = new_shop()
-    bus.extend(CountryTax(10).attach)
+    shop = new_shop()
+    shop.extend(CountryTax(10).attach)
 
-    assert bus(CommandQuote(amount=100), ResponseQuote).total == 110
+    assert shop(CommandQuote(amount=100), ResponseQuote).total == 110
 
 
 test_the_tax_is_added_to_the_quote()
@@ -193,24 +193,24 @@ test_the_tax_is_added_to_the_quote()
 
 | Name | What it does |
 |---|---|
-| `bus.add_dependency(name, value, replaces=)` | What each handler reads as `self.<name>` |
-| `bus.deps.<name>` | The one that is registered, from outside |
-| `bus.extend(attach)` | Runs `attach(bus)`: what it registers is one extension, repeated whole on every `fresh()` |
-| `bus.fresh()` | A bus with the same registrations and the same dependencies, not built |
-| `bus.handler_of(Command)` | The class that answers it now: what `replaces=` receives |
-| `bus.replaced_for(Command)` | Whose place it took |
+| `billing.add_dependency(name, value, replaces=)` | What each handler reads as `self.<name>` |
+| `billing.deps.<name>` | The one that is registered, from outside |
+| `billing.extend(attach)` | Runs `attach(billing)`: what it registers is one extension, repeated whole on every `fresh()` |
+| `billing.fresh()` | A bus with the same registrations and the same dependencies, not built |
+| `billing.handler_of(Command)` | The class that answers it now: what `replaces=` receives |
+| `billing.replaced_for(Command)` | Whose place it took |
 
 ### Where something can be added
 
 | Point | Registered with | Page |
 |---|---|---|
-| Another answer to a Command | `@bus.feature(Command, replaces=)`, `@bus.app_service(…)` | [Use cases](features.md) |
-| Around a use case | `@bus.interceptor(…)` | [Interceptors](interceptors.md) |
-| What an error becomes | `bus.add_feature_error_handler(…)`… | [Failures](failures.md) |
-| A value of the context | `@bus.context_provider(…)` | [Context](context.md) |
+| Another answer to a Command | `@billing.feature(Command, replaces=)`, `@billing.app_service(…)` | [Use cases](features.md) |
+| Around a use case | `@billing.interceptor(…)` | [Interceptors](interceptors.md) |
+| What an error becomes | `billing.add_feature_error_handler(…)`… | [Failures](failures.md) |
+| A value of the context | `@billing.context_provider(…)` | [Context](context.md) |
 | When a record is read or written | `Hook` of the repository | [Hooks](persistence/hooks.md) |
 | Fields of a record of another module | An extension of the entity | [Extensions](persistence/extensions.md) |
-| When something started, ended or failed | `bus.on_start(…)`, `bus.on_completion(…)`, `bus.on_failure(…)` | [Signals](signals.md) |
+| When something started, ended or failed | `billing.on_start(…)`, `billing.on_completion(…)`, `billing.on_failure(…)` | [Signals](signals.md) |
 | A task of the clock | `@crons.cron(…, replaces=)` | [Cron](../entrypoints/cron.md) |
 
 ### The order of several (`sequence`, `before`, `after`, `replaces`)

@@ -1,7 +1,7 @@
 """`BusRegistry`: the bus of a bounded context, as the code declares it plus the use cases stored
 for it — rebuilt as a new generation when they change, and swapped in whole.
 
-Context: a bus is not changed once built. A new generation is `bus.fresh()` — everything the code
+Context: a bus is not changed once built. A new generation is `billing.fresh()` — everything the code
 registered on it — with the stored use cases on top, built beside the one answering,
 checked by building it, and swapped in with one assignment; a request reads `current` once and
 runs on that bus to the end, so a swap never lands in the middle of one. A generation that is
@@ -44,17 +44,15 @@ class BusRegistry:
         registry.generation                                       ->  1
     """
 
-    def __init__(self, bus: BoundedContext, store: UseCaseStore) -> None:
-        """`bus` is the context's bus as the code declares it — each generation starts from its
-        `fresh()`. Nothing is read nor built until the first `current`, `execute` or `reload`.
+    def __init__(self, bounded_context: BoundedContext, store: UseCaseStore) -> None:
+        """`bounded_context` is the one the code declares — each generation starts from its `fresh()`. Nothing is read nor built until the first `current`, `execute` or `reload`.
 
             registry = BusRegistry(billing, store)
-            registry.context, registry.generation, registry.in_force  ->  "billing", 0, ()
+            registry.generation, registry.in_force  ->  0, ()
 
         The store is not read here: a store that is down fails the first call, not this one.
         """
-        self.bus = bus
-        self.context: str = bus.name
+        self.bounded_context = bounded_context
         self.store = store
         self.generation: int = 0
         self._lock = threading.Lock()
@@ -83,33 +81,33 @@ class BusRegistry:
            error raised.
         Final: the built bus and the stored modules it answers with, by name.
         """
-        names = [module_name(self.context, use_case) for use_case in use_cases]
-        bus = self.bus.fresh()
+        names = [module_name(self.bounded_context.name, use_case) for use_case in use_cases]
+        bounded_context = self.bounded_context.fresh()
         try:
             for use_case in use_cases:
-                load(bus, self.context, use_case)
-            bus.build_root_bus()
+                load(bounded_context, use_case)
+            bounded_context.build_root_bus()
         except Exception:
             self._settle_modules(names)
             raise
-        return bus, {name: sys.modules[name] for name in names}
+        return bounded_context, {name: sys.modules[name] for name in names}
 
     def _swapped_in(
         self,
-        bus: BoundedContext,
+        bounded_context: BoundedContext,
         modules: dict[str, ModuleType],
         use_cases: list[RuntimeUseCase],
     ) -> BoundedContext:
-        """Make `bus` the generation in force, retiring the modules it no longer loads.
+        """Make `bounded_context` the generation in force, retiring the modules it no longer loads.
 
         Context: called under the lock, with a generation already built."""
         retired = self._modules.keys() - modules.keys()
         self._modules = modules
         self._settle_modules(retired)
         self._loaded = tuple(use_cases)
-        self._current = bus
+        self._current = bounded_context
         self.generation += 1
-        return bus
+        return bounded_context
 
     def _first_generation(self) -> BoundedContext:
         """Build and swap in the first generation — once: a caller that waited on the lock
@@ -158,7 +156,9 @@ class BusRegistry:
         with self._lock:
             use_cases = _joined(self.store.active(), use_case)
             self._built(use_cases)
-            self._settle_modules(module_name(self.context, one) for one in use_cases)
+            self._settle_modules(
+                module_name(self.bounded_context.name, one) for one in use_cases
+            )
 
     def put(self, use_case: RuntimeUseCase) -> None:
         """Check, save and swap in, as one step no other registry call interleaves with.
@@ -173,13 +173,13 @@ class BusRegistry:
         """
         with self._lock:
             use_cases = _joined(self.store.active(), use_case)
-            bus, modules = self._built(use_cases)
+            bounded_context, modules = self._built(use_cases)
             try:
                 self.store.save(use_case)
             except Exception:
                 self._settle_modules(modules)
                 raise
-            self._swapped_in(bus, modules, use_cases)
+            self._swapped_in(bounded_context, modules, use_cases)
 
     def check_all(self) -> list[exceptions.UseCaseRefused]:
         """Every active stored use case loaded against the code as it is now, and the ones that
@@ -201,19 +201,21 @@ class BusRegistry:
         """
         with self._lock:
             use_cases = self.store.active()
-            bus = self.bus.fresh()
+            bounded_context = self.bounded_context.fresh()
             refusals: list[exceptions.UseCaseRefused] = []
             for use_case in use_cases:
                 try:
-                    load(bus, self.context, use_case)
+                    load(bounded_context, use_case)
                 except exceptions.UseCaseRefused as refused:
                     refusals.append(refused)
             if not refusals:
                 try:
-                    bus.build_root_bus()
+                    bounded_context.build_root_bus()
                 except Exception as error:
                     refusals.append(exceptions.UseCaseRefused(f"the generation: {error}"))
-            self._settle_modules(module_name(self.context, one) for one in use_cases)
+            self._settle_modules(
+                module_name(self.bounded_context.name, one) for one in use_cases
+            )
             return refusals
 
     def execute(self, dto_name: str, payload: str | dict[str, Any]) -> Any:
@@ -222,5 +224,5 @@ class BusRegistry:
 
         Context: a stored Command is a new class in each generation and the bus answers a class,
         so one built against a generation is answered only by that generation's bus."""
-        bus = self.current
-        return bus(bus.map_to_dto_or_event(dto_name, payload))
+        bounded_context = self.current
+        return bounded_context(bounded_context.map_to_dto_or_event(dto_name, payload))

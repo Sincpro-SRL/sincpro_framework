@@ -59,7 +59,7 @@ from sincpro_framework.entrypoints.entrypoint.architecture_view import (
 )
 from sincpro_framework.entrypoints.services.architecture_facts import (
     composition_of,
-    contexts_of,
+    facts_of,
     integrations_of,
 )
 from sincpro_framework.entrypoints.services.architecture_measures import (
@@ -81,25 +81,25 @@ def architecture_of(targets: Any) -> dict[str, Any]:
         architecture_of(rest_gateway)            the same, with each use case's route
 
     1. The facts: what each context is made of, read off its registries and its source
-       (`contexts_of`), and how the contexts meet (`integrations_of`).
+       (`facts_of`), and how they meet (`integrations_of`).
     2. The patterns: per design question, the mechanisms used and their effective number.
     3. The problems: the guards' and components' own checks, and what only the map shows.
     Final: the content — with its counts and its complexity —, and its fingerprint as the
     version.
     """
-    buses, gateways = composition_of(targets)
-    chosen = tuple(sorted(buses, key=lambda bus: bus.name))
-    contexts = contexts_of(chosen, gateways)
-    edges = integrations_of(contexts)
-    patterns = patterns_of(contexts, edges)
-    problems = problems_of(contexts, edges, chosen)
+    bounded_contexts, gateways = composition_of(targets)
+    chosen = tuple(sorted(bounded_contexts, key=lambda bounded_context: bounded_context.name))
+    facts = facts_of(chosen, gateways)
+    edges = integrations_of(facts)
+    patterns = patterns_of(facts, edges)
+    problems = problems_of(facts, edges, chosen)
     content = {
-        "contexts": contexts,
+        "contexts": facts,
         "integrations": edges,
         "patterns": patterns,
         "problems": problems,
-        "summary": summary_of(contexts, edges),
-        "complexity": complexity_of(contexts, edges, patterns, problems),
+        "summary": summary_of(facts, edges),
+        "complexity": complexity_of(facts, edges, patterns, problems),
     }
     classes_in.cache_clear()
     written = json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
@@ -164,32 +164,32 @@ Architecture map:
 """
 
 
-def focused(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
-    """The map seen from one context: that context alone in `contexts`, the problems that name
-    it, every integration — whole where it takes part, the bare edge elsewhere, so cycles and
-    layers still read — and `summary`, `patterns` and `complexity` the composition's, so the
-    context is read against the whole.
+def focused(architecture: Mapping[str, Any], bounded_context: str) -> dict[str, Any]:
+    """The map seen from one bounded context: that one alone in `contexts`, the problems that
+    name it, every integration — whole where it takes part, the bare edge elsewhere, so cycles
+    and layers still read — and `summary`, `patterns` and `complexity` the composition's, so it
+    is read against the whole.
 
         focused(architecture_of(registry.all()), "billing")["contexts"]  ->  {"billing": {…}}
     """
-    if context not in architecture["contexts"]:
+    if bounded_context not in architecture["contexts"]:
         raise exceptions.ProgrammingError(
-            f"the map has no context {context!r}: it has "
+            f"the map has no bounded context {bounded_context!r}: it has "
             f"{', '.join(sorted(architecture['contexts']))}"
         )
     return {
         **architecture,
-        "focus": context,
-        "contexts": {context: architecture["contexts"][context]},
+        "focus": bounded_context,
+        "contexts": {bounded_context: architecture["contexts"][bounded_context]},
         "integrations": [
             (
                 one
-                if context in (one["from"], one["to"])
+                if bounded_context in (one["from"], one["to"])
                 else {"from": one["from"], "to": one["to"], "by": one["by"]}
             )
             for one in architecture["integrations"]
         ],
-        "problems": [one for one in architecture["problems"] if context in one],
+        "problems": [one for one in architecture["problems"] if bounded_context in one],
     }
 
 
@@ -228,16 +228,16 @@ changes by priority, domain first, each naming the context and the classes it to
 
 
 def architecture_views(
-    architecture: Mapping[str, Any], context: str | None = None
+    architecture: Mapping[str, Any], bounded_context: str | None = None
 ) -> dict[str, Any]:
     """The views of a map: the whole `composition`, and each of its `contexts` by name — or,
-    with `context`, that one alone (an unknown one raises `ProgrammingError`).
+    with `bounded_context`, that one alone (an unknown one raises `ProgrammingError`).
 
         architecture_views(architecture_of(registry.all()))
             ->  {"composition": {"level": "composition", …},
                  "contexts": {"billing": {…}, "payments": {…}}}
     """
-    names = list(architecture["contexts"]) if context is None else [context]
+    names = list(architecture["contexts"]) if bounded_context is None else [bounded_context]
     return {
         "composition": architecture_view(architecture),
         "contexts": {name: architecture_view(architecture, name) for name in names},
@@ -252,11 +252,11 @@ RESERVED_PAGE_NAMES = re.compile(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)
 """Names Windows keeps for devices, whatever the extension: no file can carry them."""
 
 
-def _page_names(contexts: Iterable[str]) -> dict[str, str]:
-    """Each context's page name — its own name —, checked before anything is written: one
+def _page_names(names: Iterable[str]) -> dict[str, str]:
+    """The page name of each bounded context — its own name —, checked before anything is written: one
     portable path segment, never `index` (the composition's page), and no two equal on a
     filesystem that ignores case."""
-    pages = {context: context for context in contexts}
+    pages = {name: name for name in names}
     unfit = sorted(
         name
         for name in pages.values()
@@ -279,17 +279,17 @@ def _page_names(contexts: Iterable[str]) -> dict[str, str]:
 
 
 def export_architecture_view(
-    targets: Any, directory: str | Path, context: str | None = None
+    targets: Any, directory: str | Path, bounded_context: str | None = None
 ) -> str:
     """Write the architecture view of `targets` into `directory`: `index.md` and `index.json`
-    for the whole composition, `<context>.md` and `<context>.json` for each context — or for
-    `context` alone — and answer the map's version. What a person opens and what an agent reads
+    for the whole composition, `<name>.md` and `<name>.json` for each bounded context — or for
+    `bounded_context` alone — and answer the map's version. What a person opens and what an agent reads
     come from the same structure; every page name is checked before the first is written.
 
         export_architecture_view(registry.all(), "docs/architecture")    ->  "4f0a…"
     """
     architecture = architecture_of(targets)
-    views = architecture_views(architecture, context)
+    views = architecture_views(architecture, bounded_context)
     pages = {
         "index": views["composition"],
         **{
@@ -308,11 +308,13 @@ def export_architecture_view(
     return architecture["version"]
 
 
-def architecture_review(targets: Any, context: str | None = None, full: bool = False) -> str:
+def architecture_review(
+    targets: Any, bounded_context: str | None = None, full: bool = False
+) -> str:
     """A prompt for an agent to review the architecture of `targets`, followed by what it
     reviews: the view by priority (`architecture_view`) as Markdown — the composition, then
-    each context, or `context` alone —; with `full`, the whole map as compact JSON instead
-    (`focused` on `context` when given), for a review that needs every shape and route.
+    each bounded context, or `bounded_context` alone —; with `full`, the whole map as compact
+    JSON instead (`focused` on it when given), for a review that needs every shape and route.
 
         architecture_review(registry.all())                   the composition and every context
         architecture_review(registry.all(), "billing")        the composition and billing
@@ -322,13 +324,13 @@ def architecture_review(targets: Any, context: str | None = None, full: bool = F
     """
     architecture = architecture_of(targets)
     if not full:
-        views = architecture_views(architecture, context)
+        views = architecture_views(architecture, bounded_context)
         pages = [views["composition"], *views["contexts"].values()]
         return ARCHITECTURE_VIEW_REVIEW + "\n\n".join(
             architecture_markdown(view) for view in pages
         )
-    if context is not None:
-        architecture = focused(architecture, context)
+    if bounded_context is not None:
+        architecture = focused(architecture, bounded_context)
     return ARCHITECTURE_REVIEW + json.dumps(
         architecture, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str
     )

@@ -8,7 +8,7 @@
     <any key>        what the context carries        log · span · GlitchTip · metric when declared
 
 Context: the execution context is the framework's language — the entrypoint, the application
-(`bus.context`), an interceptor, a hook and the handler (`self.context`) all write to it. So it is
+(`billing.context`), an interceptor, a hook and the handler (`self.context`) all write to it. So it is
 what every signal reads, when that signal is recorded: a key set midway counts on the span, the
 metric and the GlitchTip event that close the execution. The only filter is the one the project
 chose, `hide_in_logs`; nothing is refused for its content.
@@ -172,7 +172,7 @@ def log_fields(identity: ObservabilityIdentity) -> dict[str, str]:
         log_fields(ObservabilityIdentity(artifact="sincpro-odoo:18.5.0"))
             ->  {"service_name": "sincpro-odoo", "service_version": "18.5.0",
                  "release": "sincpro-odoo:18.5.0", "tenant": "acme", "user_id": "u7"}
-        log_fields(ObservabilityIdentity(bus="billing"))   ->  {"service_name": "billing"}
+        log_fields(ObservabilityIdentity(bounded_context="billing"))   ->  {"service_name": "billing"}
 
     1. `service_name` always — the bus stands in when no artifact resolved.
     2. `service_version` when a version is known.

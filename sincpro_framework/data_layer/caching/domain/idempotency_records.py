@@ -12,7 +12,7 @@ write runs again — best effort. A store whose `complete` joins the use case's 
 (the ORM's) makes the record and the write one commit, and closes that gap: implement this port
 over your database — `transaction()` opens the unit of work the use case's writes join — and prove
 it with `sincpro_framework.test_environment.unit.IdempotencyRecordsContract`. The framework ships one:
-`DatabaseIdempotencyRecords` (`data_layer.orm`), declared with `@bus.idempotency.exactly_once`.
+`DatabaseIdempotencyRecords` (`data_layer.orm`), declared with `@billing.idempotency.exactly_once`.
 """
 
 from abc import ABC, abstractmethod

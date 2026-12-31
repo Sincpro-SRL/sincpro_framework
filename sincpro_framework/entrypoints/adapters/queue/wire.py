@@ -1,7 +1,7 @@
 """`QueueWire`: the queue wire on a broker — what it derives, what it refuses, the subscriptions
 it registers, and the one path every delivery takes.
 
-    envelope → producer allowed? → expired? → decode → inbox claim → bus(dto) → verdict → settle
+    envelope → producer allowed? → expired? → decode → inbox claim → billing(dto) → verdict → settle
                                                          └ identity, access guard, idempotency,
                                                            caching, interceptors — the bus's own
 
@@ -411,7 +411,7 @@ class QueueWire(Wire[QueueBinding]):
         for one in surface:
             key = (channel_of(one), consumer_group_of(one), one.binding.kind)
             grouped.setdefault(key, {}).setdefault(
-                registered_name(one.operation.command, one.operation.bus.name), []
+                registered_name(one.operation.command, one.operation.bounded_context.name), []
             ).append(one)
         return [
             Subscription(
@@ -478,8 +478,8 @@ class QueueWire(Wire[QueueBinding]):
            call left to finish on its own, its `self.context.cancelled` set and `abandoned`
            set, so it never marks the delivery done.
         """
-        bus = resolved.operation.bus
-        access = AccessControl.of(bus)
+        bounded_context = resolved.operation.bounded_context
+        access = AccessControl.of(bounded_context)
         credentials = Credentials(
             transport="queue",
             headers={name.lower(): value for name, value in headers.items()},
@@ -496,15 +496,15 @@ class QueueWire(Wire[QueueBinding]):
             nobody signed, the producer's (a scope under the entrance is what code says). A message
             an identity signed is judged by that identity, trusted or not."""
             with (
-                security.authenticated_as(bus, credentials) as identity,
-                bus.context(carried, kind=EntrypointKind.QUEUE),
+                security.authenticated_as(bounded_context, credentials) as identity,
+                bounded_context.context(carried, kind=EntrypointKind.QUEUE),
             ):
                 trusted = self.options.trust_context and identity.is_anonymous
-                with bus.context(whose) if trusted else nullcontext(), completing:
-                    return bus(dto)
+                with bounded_context.context(whose) if trusted else nullcontext(), completing:
+                    return bounded_context(dto)
 
         with within_trace(envelope.carrier()):
-            running = on_async_thread(bus, call)
+            running = on_async_thread(bounded_context, call)
             limit = self.options.time_limit
             if limit is None:
                 await running
@@ -536,7 +536,9 @@ class QueueWire(Wire[QueueBinding]):
            limit it stays held, never completed) and is classified.
         Final: this context's verdict.
         """
-        name = registered_name(resolved.operation.command, resolved.operation.bus.name)
+        name = registered_name(
+            resolved.operation.command, resolved.operation.bounded_context.name
+        )
         key = inbox_key(binding_name(resolved), identity, message_id)
         owner: str | None = None
         if self.inbox is not None:
@@ -720,7 +722,7 @@ class QueueWire(Wire[QueueBinding]):
             await self._settle(message, verdict, channel, envelope)
             return verdict
         command = handlers[0].operation.command
-        name = registered_name(command, handlers[0].operation.bus.name)
+        name = registered_name(command, handlers[0].operation.bounded_context.name)
         attempts = self._attempts(message, envelope)
         max_attempts = min(
             one.binding.max_attempts or self.options.max_attempts for one in handlers

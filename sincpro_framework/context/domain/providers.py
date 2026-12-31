@@ -17,7 +17,7 @@ type ContextProviderFunction = Callable[[Mapping[Any, Any]], Mapping[Any, Any] |
 @dataclass(frozen=True)
 class ContextProvider:
     """One registered provider: the function, the keys it needs and the keys it gives — what
-    `bus.context_provider(needs, gives)` records."""
+    `billing.context_provider(needs, gives)` records."""
 
     function: ContextProviderFunction
     needs: tuple[str, ...]

@@ -69,13 +69,13 @@ class ChainStatus(ImmutableDataTransferObject):
         )
         return (
             f"{key} is dirty: {failed} failed part-way after {head or 'the start'} — clean up "
-            f"what it left in the store, then run `resolve {self.chain.context} "
+            f"what it left in the store, then run `resolve {self.chain.bounded_context} "
             f"{self.chain.store}{at}` (or --at the failed step, if it did land whole)"
         )
 
 
 class MigrationStatus(ImmutableDataTransferObject):
-    """Where the whole system stands: every chain by its key (`context/store`), and the one
+    """Where the whole system stands: every chain by its key (`bounded_context/store`), and the one
     timeline every `upgrade` and `downgrade` walks.
     """
 

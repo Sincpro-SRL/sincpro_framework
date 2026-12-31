@@ -76,13 +76,13 @@ class CleanState:
     def __init__(
         self,
         databases: "Sequence[IsolatedDatabase]",
-        buses: "Callable[[], Iterable[BoundedContext]]",
+        bounded_contexts: "Callable[[], Iterable[BoundedContext]]",
         files: "Sequence[ObjectStorage | ObjectStore]" = (),
     ) -> None:
-        """`buses` answers those whose stores are emptied, asked each time: a bus may be
+        """`bounded_contexts` answers those whose stores are emptied, asked each time: a bus may be
         registered after this. `files` is the object storage of the project."""
         self.databases = databases
-        self.buses = buses
+        self.bounded_contexts = bounded_contexts
         self.files: list[ObjectStore] = [_emptied_between_tests(one) for one in files]
         self._cannot_be_listed: set[int] = set()
         self._collection_paused = False
@@ -90,10 +90,13 @@ class CleanState:
     def stores(self) -> list[ContextStore]:
         """Every store of the process and of the buses, per section, each once however many
         buses and sections share it."""
-        buses = list(self.buses())
+        bounded_contexts = list(self.bounded_contexts())
         found: list[ContextStore] = []
         for section in (None, *StoreSection):
-            for store in (*(bus.store(section) for bus in buses), process_store(section)):
+            for store in (
+                *(bounded_context.store(section) for bounded_context in bounded_contexts),
+                process_store(section),
+            ):
                 if not any(store is known for known in found):
                     found.append(store)
         return found

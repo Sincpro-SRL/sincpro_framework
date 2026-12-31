@@ -79,7 +79,7 @@ EVERYTHING = "*"
 class _Cached:
     """One Query cached by `on()`: its bus, its policy, and how its answer is read back."""
 
-    bus: "BoundedContext"
+    bounded_context: "BoundedContext"
     query: type
     policy: QueryCachePolicy
     response: TypeAdapter[Any]
@@ -134,7 +134,7 @@ class QueryCaching:
         namespace: str = "",
         enabled: bool = True,
         store_of: Callable[[], KeyValueStore] | None = None,
-        bus: "BoundedContext | None" = None,
+        bounded_context: "BoundedContext | None" = None,
     ) -> None:
         """`store` holds the answers and their tags — none, where the context stores what it
         shares: `store_of` says which (a bus's `cache.queries` passes its own, so a write in
@@ -142,8 +142,8 @@ class QueryCaching:
         store of the bus a Query runs in, else the process's, else this process's memory), read
         at every call. `near` caches answers in this process too; `sensitive` names context keys
         — a user, a session — no answer may be shared across unless its policy varies by them;
-        `namespace` separates this cache from others in the same store. `bus` is the bounded
-        context it caches for, when it is one's (`bus.cache.queries()` passes its own): the
+        `namespace` separates this cache from others in the same store. `bounded_context` is the bounded
+        context it caches for, when it is one's (`billing.cache.queries()` passes its own): the
         listener `invalidated_by` builds is a bus of its kind.
 
             QueryCaching(RedisKeyValue(redis), near=timedelta(seconds=5), namespace="billing")
@@ -169,7 +169,7 @@ class QueryCaching:
         self.sensitive = sensitive
         self.now = now
         self.random = random
-        self._bus = bus
+        self._bounded_context = bounded_context
         self._cached: dict[type, _Cached] = {}
         self._near = _Near()
         self._flights: WeakKeyDictionary[KeyValueStore, StoreSingleFlight] = (
@@ -233,7 +233,7 @@ class QueryCaching:
         4. The parts written canonically, as JSON with sorted keys.
         Final: the prefix and the first 32 hex characters of the sha256.
         """
-        context = cached.bus.current_context()
+        context = cached.bounded_context.current_context()
         policy = cached.policy
         owned_by = Owner.BY_TENANT if policy.owned_by is None else policy.owned_by
         partitioned_by = (*owned_by, *policy.vary_by)
@@ -254,7 +254,7 @@ class QueryCaching:
         keys = (one.caller_key() for one in data_access)
         callers = sorted({key for key in keys if key is not None})
         body = {
-            "query": registered_name(cached.query, cached.bus.name),
+            "query": registered_name(cached.query, cached.bounded_context.name),
             "schema": cached.schema,
             "values": KeyEncoder.canonical(dto),
             "vary": {
@@ -396,8 +396,10 @@ class QueryCaching:
             return cached.response.validate_json(arrived.value)
         return call_next(dto)
 
-    def on(self, bus: "BoundedContext", query: type, policy: QueryCachePolicy) -> None:
-        """Cache `query`'s answers on `bus` — its handler registered, the bus not built yet.
+    def on(
+        self, bounded_context: "BoundedContext", query: type, policy: QueryCachePolicy
+    ) -> None:
+        """Cache `query`'s answers on `bounded_context` — its handler registered, the bus not built yet.
         Only a `QueryCachePolicy`: a `Cache`'s `CachePolicy` judges a value, not a Query's answer.
 
             caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5)))
@@ -407,14 +409,14 @@ class QueryCaching:
            no response type — a cached answer is read back as that type.
         3. The response's JSON Schema hashed (12 hex) — part of every key, so a deploy that
            changes the answer's shape never reads an older one.
-        Final: an interceptor `cache_<Query>` on `bus` answers every call through `_answer`.
+        Final: an interceptor `cache_<Query>` on `bounded_context` answers every call through `_answer`.
         """
         if not isinstance(policy, QueryCachePolicy):
             raise exceptions.ProgrammingError(
                 f"{query.__name__} is cached by a QueryCachePolicy, not a "
                 f"{type(policy).__name__}: QueryCachePolicy(ttl=...)"
             )
-        handler = bus.handler_of(query)
+        handler = bounded_context.handler_of(query)
         if handler is None:
             raise TypeError(f"register the handler of {query.__name__} before caching it")
         response = get_type_hints(handler.execute).get("return")
@@ -426,7 +428,11 @@ class QueryCaching:
         adapter = TypeAdapter(response)
         schema = json.dumps(adapter.json_schema(), sort_keys=True)
         cached = _Cached(
-            bus, query, policy, adapter, hashlib.sha256(schema.encode()).hexdigest()[:12]
+            bounded_context,
+            query,
+            policy,
+            adapter,
+            hashlib.sha256(schema.encode()).hexdigest()[:12],
         )
         self._cached[query] = cached
 
@@ -435,13 +441,13 @@ class QueryCaching:
             return self._answer(cached, dto, call_next)
 
         cache.__qualname__ = f"cache_{query.__name__}"
-        bus.interceptor(query)(cache)
+        bounded_context.interceptor(query)(cache)
 
     def policies(self) -> dict[str, QueryCachePolicy]:
         """Each cached Query, by its identity (`registered_name`), with the policy it is cached
         by."""
         return {
-            registered_name(query, cached.bus.name): cached.policy
+            registered_name(query, cached.bounded_context.name): cached.policy
             for query, cached in self._cached.items()
         }
 
@@ -482,21 +488,23 @@ class QueryCaching:
         """A new bus named `name`, of the kind of the bus this caching caches for — logging no
         line after each execution.
 
-            QueryCaching(bus=billing)._listener("query-caching")   ->  BoundedContext("query-caching")
+            QueryCaching(bounded_context=billing)._listener("query-caching")   ->  BoundedContext("query-caching")
 
-        Context: the caching is part of the bus (`bus.cache`), so it never imports the bus to
+        Context: the caching is part of the bus (`billing.cache`), so it never imports the bus to
         build one; it builds one of the kind it was handed.
 
         1. The bus given at construction; else the first one `on()` cached a Query on.
         2. Refused (`ProgrammingError`) when it knows neither.
         Final: a bus of that class, not built.
         """
-        known = self._bus or next((one.bus for one in self._cached.values()), None)
+        known = self._bounded_context or next(
+            (one.bounded_context for one in self._cached.values()), None
+        )
         if known is None:
             raise exceptions.ProgrammingError(
-                "this QueryCaching caches for no bus yet, so there is no bus to build the "
-                "listener of: take it from the bus (bus.cache.queries()), pass bus=, or cache a "
-                "Query on a bus with on() first"
+                "this QueryCaching caches for no bounded context yet, so there is none to build the "
+                "listener of: take it from one (bounded_context.cache.queries()), pass "
+                "bounded_context=, or cache a Query of one with on() first"
             )
         return type(known)(name, log_after_execution=False)
 

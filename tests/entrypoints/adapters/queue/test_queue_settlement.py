@@ -575,9 +575,11 @@ def test_a_message_says_what_it_is_by_its_identity():
     """`ce_type` is the identity every registry routes by: a Command's `context.Class`, an
     event's name — the body read alone in a dead-letter queue says which message it is."""
     command = Envelope.headers_for(
-        CommandIssueInvoice(customer_id=7, amount=1), source=SALES, context="billing"
+        CommandIssueInvoice(customer_id=7, amount=1), source=SALES, bounded_context="billing"
     )
-    event = Envelope.headers_for(InvoiceIssued(number="F-1"), source=SALES, context="billing")
+    event = Envelope.headers_for(
+        InvoiceIssued(number="F-1"), source=SALES, bounded_context="billing"
+    )
 
     assert command["ce_type"] == "billing.CommandIssueInvoice"
     assert billing_bus([]).dto_registry[command["ce_type"]] is CommandIssueInvoice

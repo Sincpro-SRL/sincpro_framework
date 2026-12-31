@@ -100,11 +100,11 @@ class OperationDescription:
         }
 
 
-def operations_of(bus: BoundedContext) -> dict[str, OperationDescription]:
+def operations_of(bounded_context: BoundedContext) -> dict[str, OperationDescription]:
     """Every operation of the bus — built now if it was not yet; a reference is described from
     its registrations."""
-    bus.build_root_bus()
-    described = {**features(bus), **app_services(bus)}
+    bounded_context.build_root_bus()
+    described = {**features(bounded_context), **app_services(bounded_context)}
     return {
         name: OperationDescription(
             name,

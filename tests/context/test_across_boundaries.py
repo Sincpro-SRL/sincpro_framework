@@ -102,7 +102,7 @@ def test_grpc_reads_and_writes_the_identity_as_metadata():
 
 def test_a_remote_context_is_handed_the_callers_context_and_chain(monkeypatch):
     from sincpro_framework.remote_execution.domain.payload import Payload
-    from sincpro_framework.remote_execution.entrypoint import hosted_context
+    from sincpro_framework.remote_execution.entrypoint import hosted_bounded_context
 
     sent: dict[str, Any] = {}
 
@@ -111,7 +111,9 @@ def test_a_remote_context_is_handed_the_callers_context_and_chain(monkeypatch):
             sent.update(request)
             return Payload(type="")
 
-    monkeypatch.setattr(hosted_context, "transport_for", lambda hosted_at: Transport())
+    monkeypatch.setattr(
+        hosted_bounded_context, "transport_for", lambda hosted_at: Transport()
+    )
     billing = BoundedContext("identity-billing-remote", log_after_execution=False)
 
     @billing.feature(CommandRemote)

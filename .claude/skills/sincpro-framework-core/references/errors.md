@@ -15,7 +15,7 @@ bounded_context.add_app_service_error_handler(app_service_handler)
 ## How the scopes nest
 
 ```text
-bus(Command)
+billing(Command)
 └─ global chain            sees whatever leaves the inner scope (and an unknown DTO)
    └─ app service chain    errors raised in an ApplicationService (or that it let through)
       └─ feature chain     errors raised in a Feature or in an interceptor around it
@@ -66,7 +66,7 @@ A handler that watches must re-raise (`raise error`) so the next handler runs.
 
 Two consequences that give no error signal:
 
-- **`return_type` is not checked.** `bus(dto, ResponseX)` returns whatever a handler answered (a
+- **`return_type` is not checked.** `billing(dto, ResponseX)` returns whatever a handler answered (a
   dict, `None`) even though the caller's type says `ResponseX`.
 - **A feature handler answers inside orchestrations too.** In an ApplicationService,
   `self.feature_bus(CommandStep(...), ResponseStep)` returns the feature handler's answer, and the
@@ -82,8 +82,8 @@ Two consequences that give no error signal:
   catch-all global handler turns a missing registration into an ordinary answer.
 - Expected traffic (validation, "already exists", auth, idempotency refusals) raises a `ClientError`
   or a `DomainError`: an answer, not a fault — not sent to Sentry, logged at info,
-  `sincpro.fault="false"`, its kind recorded in `sincpro.outcome`. `bus.ignore_sentry_exceptions(...)`
-  (an `isinstance` match) does the same for other errors, `bus.report_sentry_exceptions(...)` the
+  `sincpro.fault="false"`, its kind recorded in `sincpro.outcome`. `billing.ignore_sentry_exceptions(...)`
+  (an `isinstance` match) does the same for other errors, `billing.report_sentry_exceptions(...)` the
   reverse. Handlers still run; a fault is reported even when a handler answers it. An error-rate
   alert reads `sincpro_fault="true"`.
 - A failure answered by a handler is still recorded on `sincpro.use_case.duration` by its kind.
