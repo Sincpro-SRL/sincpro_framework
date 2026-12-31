@@ -226,8 +226,8 @@ implementations selected at composition time.
 | [Criteria and query semantics](core/persistence/criteria.md) | How does a caller ask a repository for records? |
 | [Transactions, concurrency and recovery](core/persistence/transactions.md) | What commits together, and how are stale writes and contention handled? |
 | [Row scope, fields and archive lifecycle](core/persistence/access.md) | Which rows and fields may an identity read and write? |
-| [Repository hooks](core/persistence/hooks.md) | How does a policy run around persistence operations? |
-| [Repository rules](core/persistence/rules.md) | How does a context constrain or transform writes at its data boundary? |
+| [Repository hooks](core/persistence/hooks.md) | How does a rule that asks something outside run each time a record is read, saved or removed? |
+| [Rules of an entity](core/persistence/rules.md) | How does an entity say what is computed from its fields, and what has to be true of them? |
 | [Migrate persistent stores](core/persistence/migrations.md) | How are schema changes declared per context and run in order? |
 | [Extend an entity across modules](core/persistence/extensions.md) | How does another module add fields to an entity it does not own? |
 | [Work through a mapped entity extension](core/persistence/extension-example.md) | What does an installed extension look like at query time? |

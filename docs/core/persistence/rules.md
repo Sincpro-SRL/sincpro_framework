@@ -1,16 +1,77 @@
-# Repository rules
+# Rules of an entity
 
-Rules on persistence operations let a context define constraints or transformations at its data boundary. Give the rule the context needed to make its decision and verify what happens when a batch contains an item it cannot accept.
+An entity says two things about its own fields: which are computed from others, with `@compute`, and what
+has to be true of them, with `@check`. The framework runs both. A save stores what was computed and refuses
+what is broken, and a form is told while it is typed.
 
-## Which writers must obey this rule?
+## The problem: the total that was right on one screen only
 
-An import and an interactive edit can reach the same repository by different Features. A rule at their shared write boundary can protect both. A separate SQL client bypasses that boundary. If it must also obey a uniqueness invariant, enforce the invariant in the database and translate the resulting failure for callers.
+A sale has lines, and a total that adds them. The screen adds them in the browser. The use case that
+confirms a sale adds them again. The import takes the total that came in the file. Six months later a report
+finds sales whose total is not the sum of their lines, and nobody can say which of the three did it.
 
-Keep rule diagnostics actionable. A repository-local rule applies to the writes routed through that repository. It is a separate mechanism from a database constraint that protects all writers.
+The same happens with what must not be. "A confirmed sale has a delivery date" is an `if` in the use case
+that confirms. The one that edits a sale can remove the date and nobody notices.
 
-## Executable examples
+## The engineering concept
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+- An **invariant** is what has to be true of a record each time it is stored. If it lives in the use cases,
+  it holds in the ones that remembered it.
+- A record may be wrong **while it is being edited**: half of a form is empty. So the rules are asked at the
+  boundary, which is the save, and not on each assignment. Martin Fowler calls it
+  [contextual validation](https://martinfowler.com/bliki/ContextualValidation.html).
+- When several rules are broken, whoever fixes them wants to know all at once: a
+  [notification](https://martinfowler.com/articles/replaceThrowWithNotification.html) and not the first
+  exception.
+
+## How the industry solves it, and the alternatives
+
+| Approach | How | Trade-off |
+|---|---|---|
+| The rule in each use case | An `if` before saving | Easy to read, and each new door has to remember it |
+| [Validations of Active Record](https://guides.rubyonrails.org/active_record_validations.html) (Rails) | Declared on the model, run by `save` | One place, all the errors together. `update_all` and `upsert` go around them in silence |
+| [`clean` of a Django model](https://docs.djangoproject.com/en/stable/ref/models/instances/#validating-objects) | A method of the model | `save()` does not call it, only a form does |
+| [`@api.constrains`, `compute`, `onchange`](https://www.odoo.com/documentation/18.0/developer/reference/backend/orm.html) (Odoo) | Methods that name the fields they read | The rule knows when it has to be asked. What a screen proposes and what is computed are two mechanisms |
+| [Constraints of the database](https://www.postgresql.org/docs/current/ddl-constraints.html) | `CHECK`, `UNIQUE` | No program can go around them. They see one row, and what they say is not for a person |
+
+## How Sincpro does it, and why
+
+- **The rule is a method of the entity that names what it reads.** `@check(lambda s: [s.delivery, s.state])`.
+  From those names the framework knows when to ask it, and which field to mark when it fails: the first one,
+  or the path the rule gives.
+- **A computed value is another method.** `@compute(lambda s: s.total, depends=lambda s: s.lines)`. They run
+  in the order they depend on each other, the lines before the sale. A circle is refused when the class is
+  read.
+- **The save runs all of them, always.** First what is computed, then every check, then the
+  [hooks](hooks.md). What is broken comes together in one `ChecksFailed`, and nothing is stored.
+- **A form runs only what a change reaches.** The same method is a warning there and a refusal in a save.
+- **`editable=True` is a proposal.** It runs when what it reads changes: the payment term of the customer who
+  was picked. A save never runs it, so what a person typed over it is what is stored.
+- **No write goes around them in silence.** An `upsert` or an `update_all` that reaches a rule it cannot judge
+  is refused before writing, and says which. `ContextKey.SKIP_CHECKS` lets it through, with a reason that is
+  written to the log with who asked.
+
+```mermaid
+flowchart LR
+    Form["A form: a field changed"] --> Reached["compute, and check, what the change reaches"]
+    Reached --> Warning["A warning beside the field"]
+    Save["save, from any use case"] --> Computed["Every computed value, lines first"]
+    Computed --> Checks["Every check, lines first"]
+    Checks --> Hooks["The hooks: what asks something outside"]
+    Hooks --> Stored[(Stored)]
+    Checks -. "one or more fail" .-> Refused["ChecksFailed: each with its field"]
+```
+
+### Where each rule goes
+
+| The rule | Goes in |
+|---|---|
+| Is about one value: a positive amount, a well written tax number | The type of the field: a [value object](../domain.md) |
+| Needs only the fields of the record, its lines included | `@check` on the entity, or on the line |
+| Needs another aggregate, another system or who is asking | A [hook](hooks.md), `before_save` |
+| Has to hold for programs that do not use this code | A constraint of the database, besides |
+
+## Executable example
 
 ### The sale order
 
@@ -159,6 +220,9 @@ with read_only() as warnings:
 assert [one.path for one in warnings] == [("lines", 1, "qty")]
 ```
 
+A project does not write these two calls. [The operations of a record](../../application_components/records.md)
+make them each time a form sends what changed.
+
 ### A value proposed while the form is typed
 
 ```python
@@ -173,7 +237,7 @@ repository.save(sale)
 assert repository.get(Sale, sale.id).payment_term == "60 days"
 ```
 
-### Checks and hooks
+### What needs something outside is a hook
 
 ```python
 from sincpro_framework import UseFramework
@@ -215,7 +279,7 @@ with sales.context({ContextKey.USER_ID: "ana"}):
         raise AssertionError("the hook let the sale through")
 ```
 
-### A subclass, a module that extends
+### A module that extends the entity changes one rule
 
 ```python
 @dataclass
@@ -234,6 +298,8 @@ with sales.context({ContextKey.SKIP_CHECKS: "legacy import 2026-11", ContextKey.
     repository.save(Sale(state=SaleState.CONFIRMED, lines=[SaleLine("desk", 2, Decimal("10"))]))
 ```
 
+A write by criteria is let through the same way:
+
 ```python
 with sales.context(
     {ContextKey.SKIP_CHECKS: "delivery dates of the old system", ContextKey.USER_ID: "ana"}
@@ -243,6 +309,9 @@ with sales.context(
 
 ### The rows stored before a rule existed
 
+A rule added today finds rows written before it, and the next save of each one is refused. These are the ones
+to fix first:
+
 ```python
 from sincpro_framework.ddd import violations_of
 
@@ -251,6 +320,9 @@ assert [(one.message, one.path) for one in found] == [
     ("A confirmed sale needs a delivery date", ("delivery",))
 ]
 ```
+
+That reads the records page by page. When the database has to answer by itself, to filter, count or group over
+millions of rows, the same question is also a field that is computed and not stored:
 
 ```python
 from sincpro_framework.ddd import computed
@@ -276,3 +348,52 @@ class Order(Entity):
         if lacks_delivery(self):
             raise exceptions.InvalidValue("A confirmed order needs a delivery date")
 ```
+
+## Reference
+
+### What is declared
+
+| Name | What it says |
+|---|---|
+| `@check(lambda s: [s.delivery, s.state])` | The method is a rule over those fields. It raises `InvalidValue(message)`, which marks the first of them |
+| `InvalidValue(message, ("lines", 2, "price"))` | The same, marking a field of a line |
+| `@compute(lambda s: s.total, depends=lambda s: [s.lines])` | The method answers the value of `total`, which is stored |
+| `@compute(..., editable=True)` | It proposes the value when what it reads changes, and a save keeps what is there |
+| `computed(sql=..., python=..., default=...)` | A field that is never stored: the database answers `sql`, a repository in memory answers `python`. `ComputedFieldsContract` is the test that both say the same |
+
+### When each one runs
+
+| What happens | What is computed | What is proposed | What is checked |
+|---|---|---|---|
+| `save` | Everything, the lines first | Nothing | Everything. What fails comes together in `ChecksFailed.failures` |
+| A form sends a change | What the change reaches | What the change reaches | What the change reaches, as a warning |
+| A form is opened | Everything | Nothing | Nothing: nobody changed anything yet |
+| An import | Everything | Nothing | Everything, with one error for each cell |
+| `upsert` | What its row decides alone | Nothing | What its row decides alone. If a rule needs more, the write is refused |
+| `update_all`, `remove_all` | Nothing | Nothing | Nothing. If they reach a rule, the write is refused |
+| A read | Nothing | Nothing | Nothing |
+
+### For the rows that are already stored, and for exceptions
+
+| Name | What it does |
+|---|---|
+| `violations_of(repository, Sale, Sale.delivery_when_confirmed, criteria=None)` | The stored records that break one rule: `record_id`, `message` and `path` |
+| `ContextKey.SKIP_CHECKS` | The reason why this call writes without its checks. A save still computes. It is logged once per execution, with who asked |
+
+## What it does not do
+
+- **A check does not ask anybody.** It has the record and nothing else. If it needs a dependency, another
+  aggregate or the user, it is a [hook](hooks.md).
+- **It does not run when a field is assigned.** A record can be wrong between two assignments. The save is the
+  boundary.
+- **It does not judge what was not read.** If the lines were not loaded, a save cannot have changed them: the
+  total keeps its value and the rule over the lines is not asked. If only a part of them was loaded, it is
+  said in the log.
+- **`SKIP_CHECKS` does not skip a hook.** A hook that has to be skipped reads the key itself.
+- **It does not protect the database from others.** SQL by hand goes around it. What has to hold for every
+  program is also a constraint of the table.
+
+[Checks](../../../sincpro_framework/ddd/entity/checks.py) ·
+[Computed values](../../../sincpro_framework/ddd/entity/computations.py) ·
+[Tests](../../../tests/ddd/) · [Hooks](hooks.md) · [Domain model](../domain.md) ·
+[The operations of a record](../../application_components/records.md)

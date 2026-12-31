@@ -1251,7 +1251,7 @@ builds through mapping, queries, hooks, transactions and events. Its examples ru
 | Filter, order, page, aggregate or choose which archived rows to include | [Criteria and query semantics](docs/core/persistence/criteria.md) |
 | Group writes, lock rows or recover from contention | [Transactions, concurrency and recovery](docs/core/persistence/transactions.md) |
 | Control record visibility and what can be read or written | [Row scope, fields and archive lifecycle](docs/core/persistence/access.md) |
-| Apply a policy around repository operations | [Hooks](docs/core/persistence/hooks.md), [rules](docs/core/persistence/rules.md) |
+| Say what an entity computes and what has to be true of it, or ask another system before each write | [Rules of an entity](docs/core/persistence/rules.md), [hooks](docs/core/persistence/hooks.md) |
 | Track changes, reconstruct an aggregate or deliver committed events | [Domain events and delivery](docs/application_components/events.md), [billing repository guide](docs/core/persistence/guide.md) |
 | Extend an aggregate from another module | [Entity extensions](docs/core/persistence/extensions.md), [fiscal invoice example](docs/core/persistence/fiscal-extension.md) |
 
