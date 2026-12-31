@@ -47,14 +47,14 @@ begins with nothing of who started it.
 
 ```mermaid
 sequenceDiagram
-    participant Loop as Event loop
+    participant EventLoop as Event loop
     participant Pool as Threads of the bus
     participant UseCase as execute
-    Loop->>Pool: await bus(CommandExport), with a copy of the context
-    Note over Loop: goes on with other requests
+    EventLoop->>Pool: await bus(CommandExport), with a copy of the context
+    Note over EventLoop: goes on with other requests
     Pool->>UseCase: execute(dto)
     UseCase->>UseCase: page 1, page 2, …
-    Loop-->>Pool: the client left
+    EventLoop-->>Pool: the client left
     UseCase->>UseCase: self.context.cancelled? stop here
     UseCase-->>Pool: returns
 ```
