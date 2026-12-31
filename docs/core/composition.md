@@ -38,7 +38,9 @@ run one without the bank, somebody writes `patch("shop.services.quote.requests.p
   each one `fresh()` makes. It uses the same decorators as the context, so there is nothing else to
   learn.
 - **What takes the place of something names it.** `replaces=` receives the class or the object that is
-  there now. If it is another one, the log says so; without it, a name taken twice is refused.
+  there now; without it, a name taken twice is refused. Of a use case, naming one that is not there is refused
+  too: of two modules that replace the same one, neither would know of the other. Of a dependency, an
+  interceptor or a hook, the log says so and the new one takes the place.
 - **What runs in order has one rule for all.** Interceptors, hooks, error handlers and crons are placed with
   `sequence`, `before` and `after`, and a replacement keeps the place of what it replaced.
 - **It is never too late.** What is registered after the first call answers from the next one, whole, and a

@@ -188,7 +188,7 @@ the timeline of a [conversation](../application_components/conversations.md) and
 
 ### The stream
 
-| Option of `RestGateway.app()` and of `RestGateway` | Default | Effect |
+| Option of `RestGateway.app()` | Default | Effect |
 |---|---|---|
 | `changes_path` | `"/changes"` | Where it is served, when a published read says its topic. `None` serves none |
 | `changes_lasting` | five minutes | How long a stream lasts before the client connects again, and is authorized again |

@@ -1,4 +1,4 @@
-"""What the FastAPI gateway raises."""
+"""What the REST gateway raises."""
 
 from sincpro_framework.ddd.exceptions import DuplicateAggregate, StaleAggregate
 from sincpro_framework.entrypoints.domain.exceptions import InvalidRequest

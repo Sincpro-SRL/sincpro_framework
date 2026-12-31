@@ -81,7 +81,7 @@ def tracker() -> tuple[UseFramework, Issue]:
 
 
 def _fastapi():
-    """FastAPI's gateway, or the test skipped where the extra is not installed."""
+    """The REST gateway, or the test skipped where the extra is not installed."""
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
