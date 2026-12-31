@@ -222,7 +222,7 @@ class ConstraintViolation(DomainError):
 
 class TransactionConflict(DomainError):
     """The transaction lost to another one running at the same time: a serialization failure,
-    a deadlock, a row lock it would not wait for.
+    a deadlock, a lock the engine gave up waiting for.
 
     The one failure that is cured by running the whole unit of work again on a fresh read —
     which is what `Repository.retrying` does by default.

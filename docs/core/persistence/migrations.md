@@ -1,19 +1,72 @@
 # Migrate persistent stores
 
-A bounded context declares the migrations that belong to its store. The deployment composes the registered chains and runs them in dependency order. Keep an operation compatible with the database versions that can be active during a rolling deployment.
+A migration is a step written once that changes the tables, or the data, of a database that already has
+something in it. Each bounded context writes the steps of its own stores. The service joins the steps of all
+of them in one line and moves every store along it, forward or back.
 
-## Why an empty database is a weak upgrade test
+## The problem: the deployment that worked with an empty database
 
-Creating a table from scratch proves that the final schema can exist. An upgrade must also
-transform rows written by the old application. A new required column can succeed in an empty
-test and fail against existing invoices. Use representative prior-release data and check its
-meaning after the migration.
+The new version of billing needs a column, `due_date`, that cannot be empty. The test creates the tables from
+zero and passes. In production the table has 200,000 invoices, and the database refuses the column.
 
-Test upgrades from a populated prior release. Treat downgrade support and data restorability as separate decisions. An engine can reverse a structural change without recovering data that was deleted. Read the actual migration and recovery procedure before relying on reversal.
+Somebody corrects it by hand on the server. The next customer who installs the program does not have that
+correction. A month later nobody can say what each database has, and each context did it in its own way:
+billing with a folder of SQL, the chat with a script, catalog with nothing.
 
-## Executable examples
+## The engineering concept
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+- **[Evolutionary database design](https://martinfowler.com/articles/evodb.html)**: the shape of the database
+  changes in small steps that are stored with the code, and each database remembers which ones it ran.
+- **A step that ran is history.** Editing it makes two databases that say the same and are not. What it did
+  wrong is corrected by the next one.
+- **[Expand and contract](https://martinfowler.com/bliki/ParallelChange.html)**: while two versions of a program
+  run at once, a step cannot take away what the old one reads. The column is added first, both are written,
+  and the old one is taken out in a later version.
+
+## How the industry solves it, and the alternatives
+
+| Approach | How | Trade-off |
+|---|---|---|
+| Tables created when the program starts | `create_all` | Enough for a test. It never changes a table that exists |
+| [Alembic](https://alembic.sqlalchemy.org/en/latest/) | Steps of Python, one line for each database | What this uses inside. Several lines in one database are possible, and joining them is done by hand |
+| [Migrations of Django](https://docs.djangoproject.com/en/stable/topics/migrations/) | Written from the models, one chain for each application, and a step may need one of another | Very convenient. Only for the databases of its ORM |
+| [Flyway](https://documentation.red-gate.com/fd), [Liquibase](https://docs.liquibase.com/) | Files with a version, and a checksum of each one | One line for the whole database, written by hand, beside the code and not from it |
+
+## How Sincpro does it, and why
+
+- **Each context owns its steps, and there is one timeline.** `ContextMigrations` says which stores a context
+  has. `Migrations` orders the steps of all by date and by what they need of each other, so one command moves
+  the service.
+- **The step is written by comparing.** `revision` looks at what the code declares and at what the store has,
+  and writes the difference. `check` compares the same two, so what was forgotten is seen in CI and not in
+  production.
+- **Any store.** An engine is a class that says where its store stands and moves it one step. The one for SQL
+  is given. A document database or a folder of files takes another, in the same line.
+- **One transaction for each step.** A run that stops at the fourth step leaves the first three applied, and
+  the next `upgrade` goes on from there. One over the whole run would hold every lock until the end.
+- **Nothing is reverted on its own.** A step that failed stops the run where it is. Whether to go back or to
+  fix it forward depends on the data, and a person decides.
+- **The store remembers what it applied.** Not only the name of each step: the checksum of its body. The code
+  can be rewritten after a release, and only the store knows what ran on it.
+- **PostgreSQL is asked how it writes a condition.** It stores `total BETWEEN 1 AND 5` as two comparisons, so
+  the declared CHECK is given to a temporary table and read back. That table never outlives the comparison.
+  SQLite keeps the text, and on any other database only the names of the constraints are compared.
+
+```mermaid
+flowchart LR
+    subgraph Code["In the code, one folder for each context"]
+        Common["common: create partner"] --> Billing["billing: create invoice<br/>needs create partner"]
+        Billing --> Chat["chat: create inbox"]
+    end
+    Code --> Command["upgrade"]
+    Command --> Where{"Where does each store stand?"}
+    Where -->|"behind"| Run["Its pending steps, in the order of the timeline"]
+    Where -->|"up to date"| Nothing["Nothing"]
+    Where -->|"ahead, dirty, or a body that changed"| Refused["Refused, before running anything"]
+    Run --> Remembered[("Each store remembers its step and the checksum")]
+```
+
+## Executable example
 
 ### Declare what each context migrates
 
@@ -395,21 +448,37 @@ if __name__ == "__main__":
     raise SystemExit(command_line(migrations, tenants=tenant_migrations))
 ```
 
-## Why it works this way
+## Reference
 
-- **One transaction per step.** A run that stops at the fourth step leaves the first three applied,
-  and the next `upgrade` goes on from there. A transaction over the whole run would hold every lock
-  until the last step ends.
-- **Nothing is reverted on its own.** A step that failed stops the run where it is; whether to go back
-  or to fix it forward depends on the data, and a person decides.
-- **The store remembers what it applied.** The code can be rewritten after a release; only the
-  store knows which body ran on it.
-- **PostgreSQL is asked how it writes a condition.** It stores `total BETWEEN 1 AND 5` as two
-  comparisons, so the declared CHECK is given to a temporary table and read back; the table never
-  outlives the comparison. SQLite keeps the text, and on any other database only the names of the
-  constraints are compared.
+### The command line
 
-## Common problems
+`command_line(migrations)` is the program of the service: `python -m my_service.entrypoints.migrations ...`
+
+| Command | What it does |
+|---|---|
+| `status` | Where each store stands, and the timeline |
+| `upgrade`, `upgrade --to <step>`, `upgrade --plan` | Runs what is pending; up to a step; says what it would run |
+| `downgrade --to <step>`, `--to base`, `--plan` | Goes back to a step, in every context and store; to nothing |
+| `revision <context> <store> -m "add due date"` | A new step at the end, with its body written. `--requires` names steps of other contexts, `--irreversible` says that it cannot go back |
+| `hash`, `hash --offline` | Records the checksum of the bodies that were edited before they ran |
+| `check` | For CI: exits with 1 when something of what is described above does not agree |
+| `adopt <context> <store>` | A database that another tool made, which already has the tables, is recorded on the last step |
+| `resolve <context> <store> --at <step>` | Records where a store really stands, after somebody looked at it |
+| `--tenant acme`, `--every-tenant`, `--concurrency 4` | For `status` and `upgrade`: the databases of the [companies](../../application_components/identity/tenancy.md) |
+
+It exits with 0 when it did what was asked, and with 1 when it refused, a step failed or `check` found
+something.
+
+### Where a store stands
+
+| `ChainState` | What it means |
+|---|---|
+| `UP_TO_DATE` | On the last step |
+| `BEHIND` | It has steps to run |
+| `AHEAD` | On a step that this code does not have |
+| `DIRTY` | A step failed half way, in a store that has no transactions |
+
+### Common problems
 
 | What you see | What it means |
 | --- | --- |
@@ -417,3 +486,19 @@ if __name__ == "__main__":
 | `was applied with another body` | See [An applied step is never edited](#an-applied-step-is-never-edited) |
 | `is ahead` | The store stands on a step of a newer release or of another branch: downgrade with that release, or `resolve` it |
 | `is dirty` | A step failed part-way on a store without transactional changes: clean up what it left, then `resolve` |
+
+## What it does not do
+
+- **It does not give back the data.** Reverting a step that dropped a column makes the column again, empty. The
+  data is in a backup.
+- **It does not know that the old version is still running.** Two versions of a service at once need a step that
+  both understand: expand first, contract in a later release.
+- **It does not lock the deployment.** The process that runs `upgrade` is one: a job before the new version
+  starts, and not each replica when it opens.
+- **It does not migrate when the service starts.** Somebody runs the command. The exception is a program
+  [installed on a computer](../../entrypoints/desktop.md), which does it by itself with a copy of the database.
+
+[Implementation](../../../sincpro_framework/data_layer/migrations/) ·
+[The engine for SQL](../../../sincpro_framework/data_layer/orm/sqlalchemy/adapters/migrations/) ·
+[Tests](../../../tests/data_layer/migrations/) · [Persistence](README.md) ·
+[Deploy a service](../../entrypoints/deployment.md)

@@ -1,35 +1,76 @@
 # Transactions, concurrency and recovery
 
-The unit of work defines when changes commit together. Open it at the use case that owns an invariant. Joining an existing database unit and invoking a different database are different operations. Use a separate integration protocol to reconcile effects that cannot share a commit.
+A unit of work is a block in which several reads and writes are one: all of them stay, or none. The use case
+that owns the decision opens it, and what it calls on the same database joins. The same block is where it is
+decided what happens when two people change the same record at the same time.
 
-Check contention at the actual database boundary. Aggregate versions detect stale writes where mapped. Locks can serialize particular critical sections. Constraints protect invariants across writers. A read followed by a write needs an explicit concurrency strategy when another transaction can change the decision.
+## The problem: the money that left and never arrived, and the seat sold twice
 
-A callback after commit is downstream of the durable decision. Failure there cannot roll the decision back. Sequence numbers, externally published facts and response retry each need an explicit recovery rule. The examples exercise transaction scope, contention, callbacks and calls across use cases.
+A transfer takes 40 from one account and puts 40 in another. They are two use cases, each with its save.
+Between the two the server restarts. One account has 40 less, and nobody has 40 more.
 
-<a id="join-and-commit"></a>
+The other half of the problem has no failure in it. Two people buy the last seat in the same second. Both
+read that there is one left, both sell it, and every line of the program did what it says.
 
-## Join and commit boundaries
+## The engineering concept
 
-| Operation | Effect in the SQLAlchemy adapter |
-|---|---|
-| Enter the outer repository `context()` | Open a session/unit of work using the requested options |
-| Enter another repository context on the same database | Join the unit in play when compatible |
-| Call a Feature that uses a repository on the same database | Its repository can join the unit in play |
-| Request `separate=True` | Open an independent unit. The database and pool must support the concurrent connections. |
-| Raise from the outer unit | Roll back the transaction |
-| Catch a refused write and go on in the block | Refused: the write undid the unit whole. Give what may be refused a `savepoint()` of its own |
-| Finish the outer unit successfully | Commit under the selected write mode; eligible commit callbacks run afterwards |
-| Keep the repository handed to a block and use it after the block | It goes on as the outer one: each call commits on its own, and its `context()` opens a new unit |
+- **[Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html)**: an object that knows what a business
+  operation changed, and writes it in one transaction of the database.
+- **[Isolation](https://www.postgresql.org/docs/current/transaction-iso.html)**: how much a transaction sees of
+  the others while it runs. The higher the level, the fewer the surprises, and the more transactions that lose
+  and have to run again.
+- **Two ways to deal with a race.** The
+  [optimistic](https://martinfowler.com/eaaCatalog/optimisticOfflineLock.html) one lets everybody work, and
+  tells the second that the record changed. The
+  [pessimistic](https://martinfowler.com/eaaCatalog/pessimisticOfflineLock.html) one takes the row before
+  reading it, and the second waits.
 
-The default saved-write policy persists changes passed to repository operations. The
-`Writes.CHANGED` mode delegates a larger set of changes to SQLAlchemy's tracking. Review
-hooks and aggregate cascades before changing it. Prefer database constraints and a concurrency
-test for operations such as allocating a receipt or closing a posting period.
+## How the industry solves it, and the alternatives
 
-[SQLAlchemy unit of work](../../../sincpro_framework/data_layer/orm/sqlalchemy/services/workflows/unit_of_work.py) ·
-[Transaction tests](../../../tests/data_layer/orm/)
+| Approach | How | Trade-off |
+|---|---|---|
+| Each save commits alone | The repository opens and closes | Nothing to think of, and no operation is one |
+| A transaction for each HTTP request | The web framework commits at the end | The use case does not say what is one. A cron and a queue have no request |
+| [`transaction.atomic`](https://docs.djangoproject.com/en/stable/topics/db/transactions/) (Django) | A block; inside of another it is a savepoint | Clear where it starts. A save writes over what somebody else changed, unless it is locked by hand |
+| [`@Transactional`](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative.html) (Spring) | A mark on the method of the service | Short to write. Seven ways to join, and a call inside the same class does not pass by the mark |
+| [`lock_version`](https://api.rubyonrails.org/classes/ActiveRecord/Locking/Optimistic.html) (Rails) | A column that each save checks | The second save is refused. Each model has to ask for it |
 
-## Why editing one invoice line can conflict with editing another
+## How Sincpro does it, and why
+
+- **The use case says where it starts and where it ends.** `with self.repository.context():`. Out of a block,
+  each save commits on its own. The bus opens none, because only the use case knows what has to be one.
+- **What is called inside joins it.** A Feature executed with `self.feature_bus` that uses the same database
+  takes part, and does nothing for it. The same Feature works alone.
+- **Only what was saved is written.** A change that nobody saved is put back when the block ends, and the log
+  names it. The save is what runs the [rules](rules.md) and the [hooks](hooks.md), so no write goes around
+  them unnoticed.
+- **Every aggregate has a version, without asking for it.** Whoever saves over a newer one gets
+  `StaleAggregate`. `repository.retrying` runs the whole block again over a new reading.
+- **What the engine refuses has a name of the domain.** `DuplicateAggregate`, `ConstraintViolation`,
+  `TransactionConflict`, `TimedOut`: the same on each database, so a use case does not import the driver.
+- **What goes out waits for the commit.** `after_commit` runs when it can no longer be undone.
+
+```mermaid
+sequenceDiagram
+    participant Transfer as Transfer, an ApplicationService
+    participant Move as Move, a Feature
+    participant Unit as Unit of work
+    participant Database
+    Transfer->>Unit: with repository.context()
+    Unit->>Database: BEGIN
+    Transfer->>Move: put 40 in the second account
+    Move->>Unit: save, which joins
+    Transfer->>Move: take 40 from the first
+    Move->>Unit: save, which joins
+    alt both were accepted
+        Unit->>Database: COMMIT
+        Unit->>Unit: what waited in after_commit
+    else one was refused
+        Unit->>Database: ROLLBACK, and nobody has the 40
+    end
+```
+
+### Why editing one invoice line can conflict with editing another
 
 Suppose an invoice has a limit of 100 and its lines currently total 80. Two callers load
 the same invoice. Each adds 15 to a different line. Each computes a valid total of 95.
@@ -43,7 +84,7 @@ a child directly checks that child's write; operations that enforce an invoice-w
 must go through the invoice. A larger aggregate therefore has a real operational cost:
 more edits can contend for the same version.
 
-## What removing a child from a collection means
+### What removing a child from a collection means
 
 Removing an invoice line from an edited invoice expresses a decision about that line.
 An invoice line absent from a filtered read conveys much less: the query may simply have
@@ -60,9 +101,7 @@ of the collection and removal of the root when choosing a policy.
 [Cascade implementation](../../../sincpro_framework/data_layer/orm/sqlalchemy/services/cascade.py) ·
 [Cascade and aggregate version tests](../../../tests/data_layer/orm/test_cascade.py)
 
-## Executable examples
-
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+## Executable example
 
 ### The unit of work
 
@@ -536,3 +575,78 @@ def release_expired_holds() -> int:
 assert release_expired_holds() == 1
 assert hold("carla").number == 2
 ```
+
+## Reference
+
+### Which tool, for which race
+
+| What must not happen | What prevents it |
+|---|---|
+| One overwrites what another changed | Nothing to write: the version of the aggregate, and `StaleAggregate` |
+| Two workers take the same record of a queue | `first(..., for_update=True, skip_locked=True)` |
+| Many lower the same counter and it goes under zero | `update_all(..., {"available": Increment(-1)})` with the condition in the criteria, and a `CHECK` in the table |
+| A rule over many rows is broken by two transactions that each saw it hold | `Isolation.SERIALIZABLE`, with `retrying` around |
+| The same thing is stored twice | A `UNIQUE` in the table, and `DuplicateAggregate` |
+| A series of numbers has a hole | `DatabaseNumbering`, inside of the block that saves the record |
+| The same request is attended twice | [Idempotency](../../application_components/reliability/idempotency.md) |
+
+### What a block is opened with
+
+| Option of `context()` | What it does |
+|---|---|
+| `isolation=Isolation.SERIALIZABLE` | The level. One that the database lacks is refused, unless a stronger one honours it: SQLite runs all of them as serializable |
+| `read_only=True` | Any write is refused before it runs |
+| `timeout=5.0` | The seconds one statement may run, in PostgreSQL. Where it cannot be honoured, the log says so |
+| `writes=Writes.CHANGED` | The commit also writes what the block changed and nobody saved |
+| `separate=True` | A transaction of its own, even inside of another: the record of an attempt that was undone |
+| `engine={...}` | Execution options of SQLAlchemy, as they are |
+
+A block inside of another joins the one in play. If it asks for other options it is refused, because the
+transaction already began.
+
+<a id="join-and-commit"></a>
+
+### Join and commit boundaries
+
+| Operation | Effect in the SQLAlchemy adapter |
+|---|---|
+| Enter the outer repository `context()` | Open a session/unit of work using the requested options |
+| Enter another repository context on the same database | Join the unit in play when compatible |
+| Call a Feature that uses a repository on the same database | Its repository can join the unit in play |
+| Request `separate=True` | Open an independent unit. The database and pool must support the concurrent connections |
+| Raise from the outer unit | Roll back the transaction |
+| Catch a refused write and go on in the block | Refused: the write undid the unit whole. Give what may be refused a `savepoint()` of its own |
+| Call `commit()` on the unit | What it did so far is durable and the next transaction begins, in the same block: a long process, group by group |
+| Finish the outer unit successfully | Commit under the selected write mode; what waited in `after_commit` runs afterwards |
+| Keep the repository handed to a block and use it after the block | It goes on as the outer one: each call commits on its own, and its `context()` opens a new unit |
+| Need what the criteria cannot say | `unit.session` is the session of SQLAlchemy, inside of the same transaction |
+
+### What a refused write raises
+
+| Error | What happened | What to do |
+|---|---|---|
+| `StaleAggregate` | Somebody stored a newer version since it was read | Read and decide again. `retrying` does it |
+| `TransactionConflict` | It lost to another transaction: serialization, a deadlock | Run the whole block again. `retrying` does it |
+| `TimedOut` | It ran into the bound the block set: `nowait`, `timeout` | The bound was your choice, so nobody repeats it for you |
+| `DuplicateAggregate` | A value that has to be unique is already there | Read the one that is there |
+| `ConstraintViolation` | A rule of the table | The write is wrong. Repeating it changes nothing |
+
+## What it does not do
+
+- **It does not cross databases.** Two databases, or another service, are two commits. What has to happen
+  later in the other is told with [an event](../../application_components/events.md). A work of several steps in
+  several places is a [pipeline](../../application_components/pipelines.md), which goes on where it stopped.
+  Neither of them undoes what was already done: that is another use case, which you write.
+- **It does not repeat a callback.** If what waited in `after_commit` fails, it is logged and the commit
+  stands. What cannot be lost is an event that is stored with the rest and sent again.
+- **It does not repeat a block by itself.** `retrying` is a call, because a block that already sent an email
+  cannot run twice.
+- **SQLite has no row locks.** `for_update` answers the same and holds nothing. Test a race against the
+  database of production: [integration tests](../../application_components/test-environment.md).
+- **A repository in memory is not a database.** It refuses the same writes with the same errors, and it has no
+  `savepoint()`.
+
+[Unit of work](../../../sincpro_framework/data_layer/orm/sqlalchemy/services/workflows/unit_of_work.py) ·
+[Cascade](../../../sincpro_framework/data_layer/orm/sqlalchemy/services/cascade.py) ·
+[Errors of the engine](../../../sincpro_framework/data_layer/orm/sqlalchemy/infrastructure/engine_errors.py) ·
+[Transaction tests](../../../tests/data_layer/orm/) · [Persistence](README.md)
