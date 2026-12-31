@@ -20,7 +20,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Write a use case and understand what happens when it runs | [Features and ApplicationServices](core/features.md), [execution lifecycle](core/execution.md) |
 | Persist aggregates and query them | [Persistence](core/persistence/README.md), then the [billing repository guide](core/persistence/guide.md) |
 | Decide what commits together, and handle concurrency | [Transactions, concurrency and recovery](core/persistence/transactions.md) |
-| Carry tenant, user and correlation through a call | [Execution context](core/context.md) |
+| Know who is calling from anywhere, and choose where the cache, the drafts, the sessions and the rest are saved | [Execution context](core/context.md) |
 | Classify and answer failures | [Failures and error handlers](core/failures.md) |
 | Publish operations over HTTP | [REST](entrypoints/rest.md), [REST resources](entrypoints/resources.md) |
 | Give an AI agent tools over the business | [MCP](entrypoints/mcp.md) |
@@ -59,6 +59,11 @@ queue message and a cron tick all end in the same call: `billing(CommandPostInvo
 Domain-Driven Design: it owns its vocabulary, its rules and its data. The bus registers the
 context's operations, builds their dependencies and runs every call through the same path:
 context, access checks, interceptors, handler, error handlers and observation.
+
+**One memory of what is running.** The [context](core/context.md) knows who is calling, for which company, in
+which language and as part of what, and any code reads it with nothing passed to it. What outlives a call is
+saved where the context says: the cache, the drafts, the sessions, the leases and the rest, with the owner of
+each taken from who is calling. One line puts all of it in the store that every replica shares.
 
 **Domain at the center, adapters at the edge.** The architecture is hexagonal. Entities,
 aggregates and value objects hold the business rules; Features use them through repository and

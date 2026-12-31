@@ -38,8 +38,25 @@ use_context().at(ContextLevel.GLOBAL).set("maintenance", True)   # every service
 
 The context reaches another process by itself — every event, queue message, remote call and answer
 to the frontend carries it, and the entrance opens its flow with it. Nothing is saved or loaded by
-name. The store holds what the framework stores for the context: drafts, pipeline runs, leases,
-circuit breakers, every bus's cache and idempotency.
+name. The store holds everything of the runtime that outlives a call, each in its section:
+
+| `StoreSection` | Holds | Whose, unless told otherwise |
+|---|---|---|
+| `CACHE` | `bus.cache`; a `Query`'s cached answers | tenant + user; a `Query`'s, the tenant |
+| `IDEMPOTENCY` | the answer of each write that runs once | tenant + user |
+| `DRAFTS` | a form not saved yet (`use_context().drafts()`, `Edit`) | tenant + user |
+| `SESSIONS` | `use_context().sessions()` | whoever has the id |
+| `INTERACTIONS` | each interaction's state, who is present | tenant + user |
+| `PIPELINES` | how far each run got | tenant |
+| `NOTICES` | where each topic of `/changes` stands (`use_context().notices()`) | everybody who may listen |
+| `LEASES` | who holds a name (`use_context().leases()`): a cron's tick, a lock | everybody |
+| `CIRCUITS` | each circuit breaker's state | everybody |
+| `RATE_LIMITS` | each limiter's count | everybody; with `by=`, each user or tenant |
+| `AUTH` | revocations, refresh tokens, sign-in attempts, roles, policies | each account |
+| `OBJECTS` | publications of files and upload claims | whoever has the id |
+
+A component never takes a connection: it asks for its section. Nearest first: the bus's store for the
+section, the bus's store, the process's for the section, the process's, this process's memory.
 
 ```python
 from sincpro_framework.context import store_context_in
@@ -83,7 +100,7 @@ stays local.
 The store syncs the replicas; reads are always this process's memory. Down, every call goes on:
 joining never fails; the shared levels serve what they read last and queue their writes, sent in
 order on the latest values when it answers (same key: whoever sent last); execution nodes stay
-local and hand-offs travel by their headers' snapshot; `bus.cache` bypasses. Drafts, pipeline
+local and hand-offs travel by their headers' snapshot; `bus.cache` bypasses. Drafts, sessions, pipeline
 runs, idempotency and leases **fail** (`StoreUnavailable`): they cannot pretend to persist. After a
 failure the store is not asked for 5 s (`OUTAGE_BYPASS`, a `StoreBypass` of the process — never the
 circuit breaker, whose state lives in the store). Said once down, once back. Keep the client's

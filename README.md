@@ -104,7 +104,7 @@ an entrypoint when the service needs one.
 |---|---|---|
 | **Architecture** | DDD and hexagonal as one layering every service shares: layers, dependency direction, bounded-context boundaries, checked in a test | [Application architecture](docs/core/application-architecture.md) · [Domain model](docs/core/domain.md) |
 | **Use cases** | `Feature` (one use case) and `ApplicationService` (orchestration) on a typed bus; Pydantic DTOs; dependency injection; sync handlers with async callers and free-threading | [Features and ApplicationServices](docs/core/features.md) · [Async callers](docs/core/async.md) |
-| **Execution context** | Correlation, tenant, user and language propagated to every handler, thread and remote call | [Execution context](docs/core/context.md) |
+| **Context** | The memory of what is running: who is calling, for which tenant, in which language, read from anywhere and carried to threads and other services. And the store of the runtime: cache, drafts, sessions, leases and the rest, all in one place with one line | [Execution context](docs/core/context.md) |
 | **Interceptors** | Code around one or every use case — audit, credit checks, feature flags, retries — and explicit replacement of a core handler | [Interceptors](docs/core/interceptors.md) · [Composition and extension](docs/core/composition.md) |
 | **Failures** | Error handlers per feature, application service and bus; domain, client and programming errors named for who must act | [Failures and error handlers](docs/core/failures.md) |
 | **Domain model** | Entities, value objects, relations, money and currency, tenant-dependent values, a compiled metamodel | [Domain model](docs/core/domain.md) · [Money](docs/core/money.md) |
@@ -195,7 +195,7 @@ reference for the matching release to review changes to persistence, event histo
     - [DTO Validation with Pydantic](#-dto-validation-with-pydantic)
     - [Dependency Injection](#-dependency-injection)
     - [Inversion of Control (IoC)](#-inversion-of-control-ioc)
-    - [Context Manager for Metadata Propagation](#-context-manager-for-metadata-propagation)
+    - [The Context: the Memory of What Is Running](#-the-context-the-memory-of-what-is-running)
     - [Interceptors](#interceptors)
     - [Error Handling at Different Levels](#-error-handling-at-different-levels)
     - [Bus Pattern for Component Communication](#-bus-pattern-for-component-communication)
@@ -363,30 +363,41 @@ See [docs/core/interceptors.md](docs/core/interceptors.md) for the contract and 
 - `@bus.feature(CommandX, replaces=CoreFeature)` has another handler answer **instead** of the
   core's — explicitly: the build log, the span and `introspection.describe()` say who replaced it.
 
-### 📡 Context Manager for Metadata Propagation
+### 📡 The Context: the Memory of What Is Running
 
-- Provides automatic metadata propagation across Features and ApplicationServices without manual parameter passing.
-- Uses Python's `contextvars` for thread-safe context storage and isolation.
-- Supports nested contexts with override capabilities for complex workflows.
-- Enriches exceptions with context information for better debugging and observability.
+It has two halves, and one object reaches both.
+
+- **What is known** of the call: who is calling, for which tenant, in which language, as part of what, and
+  whatever a project adds. It is said once, at the entrance. A use case, a hook, a repository or an adapter
+  reads it, with nothing passed to it. Two calls at once never see each other's, and every log, span, metric
+  and error report carries it.
+- **What is saved**, and outlives the call: the cache, the idempotency records, the drafts, the sessions, the
+  interactions, the runs of the pipelines, the notices, the leases, the circuits, the rate limits, what
+  access control stores and the publications of files. With nothing said it is the memory of this process.
+  One line puts all of it in the store every replica shares.
 
 ```python
-# Simple context usage
-with app.context({"correlation_id": "123", "user_id": "admin"}) as app_with_context:
-    result = app_with_context(some_dto)  # Context automatically available in handlers
+from sincpro_framework.context import store_context_in, use_context
 
-# Nested contexts with overrides
-with app.context({"env": "prod", "user": "admin"}) as outer_app:
-    with outer_app.context({"env": "staging"}) as inner_app:  # Override env, inherit user
-        inner_app(dto)  # env="staging", user="admin"
+# Who is calling, said once
+with app.context({"tenant_id": "acme", "user_id": "ana"}):
+    app(CommandPay(amount=100), ResponsePay)
+    with app.context({"tenant_id": "beta"}):       # a block for another tenant; the user is the same
+        app(CommandPay(amount=20), ResponsePay)
 
-# Access context in Features and ApplicationServices
-class PaymentFeature(Feature):
-    def execute(self, dto: PaymentDTO) -> PaymentResponse:
-        correlation_id = self.context.get("correlation_id")
-        user_id = self.context.get("user_id")
-        # Use context in business logic...
+# Read by whatever runs below
+class Pay(Feature):
+    def execute(self, dto: CommandPay) -> ResponsePay:
+        tenant = self.context["tenant_id"]         # the same as use_context()["tenant_id"]
+        ...
+
+# Where everything that outlives a call is saved, for the whole service
+store_context_in(RedisKeyValue(redis))
 ```
+
+It is a tree: the process, the bounded context, the entrance, each execution, each block. What one says never
+changes what its caller sees. The levels, what each component saves and what happens when the store does not
+answer are in [Execution context](docs/core/context.md).
 
 #### Propagating context into a `ThreadPoolExecutor`
 

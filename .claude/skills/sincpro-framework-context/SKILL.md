@@ -1,23 +1,29 @@
 ---
 name: sincpro-framework-context
-description: Read, scope, carry and store the execution context of a sincpro_framework service — use_context() from anywhere, the tree of levels (ROOT, BUS, ENTRYPOINT, APPLICATION, FEATURE, HOOK, SCOPE), bus.context(...) and self.context, set vs mapping writes, threads and pools (ContextExecutor, ContextThread, in_context), context_provider, context_schema, requires_context, Secret, stores (InMemoryContexts, KeyValueContexts over Redis; store_context_in; root.share across replicas), propagation (inject/extract, baggage, sincpro-context) and the execution identity (execution_id, causation_id, correlation_id). Use whenever a task reads or passes tenant/user/lang/correlation, hands work to a thread, derives credentials per tenant, stores a session or a flow, stores a form's draft per user or session, shares settings across replicas, or carries context to another service, a broker or the frontend.
+description: The context of a sincpro_framework service, the memory of what is running — what is known of a call (use_context() from anywhere, bus.context(...), self.context, ContextLevel, set vs mapping writes, context_provider, context_schema, requires_context, Secret) and where everything that outlives it is saved (store_context_in, StoreSection — cache, idempotency, drafts, sessions, interactions, pipelines, notices, leases, circuits, rate limits, auth, objects; InMemoryContexts, KeyValueContexts over Redis; root.share). Also threads (ContextExecutor, ContextThread, in_context), propagation (inject/extract, baggage, sincpro-context) and the execution identity (execution_id, causation_id, correlation_id). Use whenever a task reads or passes tenant/user/lang/correlation, hands work to a thread, derives credentials per tenant, chooses the store of a service or of a section, stores a session, a flow or a form's draft, shares settings across replicas, or carries context to another service, a broker or the frontend.
 ---
 
 # sincpro-framework-context
 
-The context says who a call acts for, for which tenant, in which language and in which flow — and
-anything a project adds (`TOKEN`, `SIAT_ENV`, `nit_id`). It reaches every Feature, ApplicationService,
-hook, interceptor and adapter without a parameter, crosses threads, buses, services and brokers, and
-can be persisted in a store for whoever resumes the flow.
+The context is **the memory of what is running**. It has two halves, and one object reaches both:
+
+- **What is known** — who a call acts for, for which tenant, in which language, in which flow, and
+  anything a project adds (a token, an environment, the number of a company). A tree of values that every
+  Feature, ApplicationService, hook, interceptor and adapter reads with `use_context()`, without a
+  parameter; it crosses threads, buses, services and brokers.
+- **What is saved** — the store of the runtime. Cache, idempotency, drafts, sessions, interactions,
+  pipeline runs, notices, leases, circuits, rate limits, what auth stores and object publications ask
+  the context where they go (`StoreSection`, twelve) and whose they are (`Owner`, read from the first
+  half). `store_context_in(...)` moves them all in one line; with nothing said, this process's memory.
 
 ## Context
 
 - **Solves:** metadata every use case needs and no DTO should carry; per-tenant credentials derived
-  once instead of rebuilt at every call site; a flow followed across services by one id; a session or
-  a flow stored and resumed; defaults shared by every replica.
-- **Is not:** a cache (a cache holds what can be recomputed; a store persists what a flow *is*), a place
-  for business data (that is a DTO or an aggregate), or a way to pass results between use cases (an
-  answer is a Response).
+  once instead of rebuilt at every call site; a flow followed across services by one id; every component
+  that saves something configured in one place, with the right owner; defaults shared by every replica.
+- **Is not:** a place for business data (that is a DTO or an aggregate), or a way to pass results between
+  use cases (an answer is a Response). A cached answer or a draft is not a *key* of it: it lives in its
+  store and is read with its own component (`bus.cache`, `use_context().drafts()`).
 - **Do not put in it:** records, connections, an Odoo `env` — they cannot travel. Register them as
   dependencies (`add_dependency`) and put their key (`nit_id`) in the context.
 
@@ -26,8 +32,8 @@ can be persisted in a store for whoever resumes the flow.
 | Term | What it is | Kind | Import |
 |---|---|---|---|
 | `use_context(level=None)` | The context in play, from anywhere — a `dict` of what its node sees; with a level, that level's node or `None` | function | `from sincpro_framework.context import use_context` |
-| `Context` | That object: `dict` reads, navigation (`.level`, `.parent`, `.root`, `.bus`, `.entrypoint`, `.application`, `.feature`, `.hook`, `.at(level)`, `.own`, `.origin(key)`, `.lineage()`, `.execution`, `.cancelled` — the caller of an async door stopped waiting), writes (`[]=` / `.set`), `.scoped(...)`, `.save`, `.loaded`, `.flow()` (what crosses a process), `.to_client()`, `.share` (root only) | DTO | `sincpro_framework.context` |
-| `ContextLevel` | `ROOT · BUS · ENTRYPOINT · APPLICATION · FEATURE · HOOK · SCOPE` | setting (StrEnum) | `sincpro_framework.context` |
+| `Context` | That object: `dict` reads, navigation (`.level`, `.parent`, `.root`, `.bus`, `.entrypoint`, `.application`, `.feature`, `.hook`, `.at(level)`, `.own`, `.origin(key)`, `.lineage()`, `.execution`, `.cancelled` — the caller of an async door stopped waiting), writes (`[]=` / `.set`), `.scoped(...)`, what is saved (`.drafts()`, `.sessions()`, `.leases()`, `.notices()`, `.store(section=)`), `.flow()` (what crosses a process), `.to_client()`, `.share` (root only) | DTO | `sincpro_framework.context` |
+| `ContextLevel` | `GLOBAL · ROOT · BUS · ENTRYPOINT · APPLICATION · FEATURE · HOOK · SCOPE` | setting (StrEnum) | `sincpro_framework.context` |
 | `EntrypointKind` | `DIRECT · REST · RPC · GRPC · MCP · QUEUE · CRON · REMOTE` — which entrance opened the flow | setting (StrEnum) | `sincpro_framework.context` |
 | `Origin` | `(level, label, execution_id)` — who said a value | DTO | `sincpro_framework.context` |
 | `bus.context(values, global_scope, kind)` | Opens a scope of the bus for a `with` block (the first of a flow is its ENTRYPOINT); `global_scope=True` writes the bus's own node | function | method of `UseFramework` |
@@ -75,22 +81,26 @@ domain/          level.py (ContextLevel, EntrypointKind, Origin) · node.py (Con
                  ContextBus and ContextSharing, what a node reads of its bus) · execution.py (Execution,
                  Chain, CHAIN_KEYS) · travel.py (Travel, what of a context crosses a process)
                  keys.py (ContextKey, CONTEXT_NODE) · owner.py (Owner) · providers.py (ContextProvider)
-                 store.py (ContextStore, Entry) · codec.py (ContextCodec) · drafts.py (Draft) · exceptions.py
+                 store.py (ContextStore, StoreSection, Entry) · codec.py (ContextCodec)
+                 drafts.py (Draft) · sessions.py (Session) · exceptions.py
 infrastructure/  tree.py (the node in play: a ContextVar; ROOT) · closed_scopes.py (what closed scopes said)
                  shared.py (root shared by replicas) · distributed.py (nodes saved in a store)
+                 outage.py (what goes on when the store does not answer)
                  travel.py (travelling, what stays warned about once per key)
 adapters/        stores.py (InMemoryContexts, KeyValueContexts) · entries.py · codecs.py
                  propagation.py (headers/extract, the identity and node headers)
 services/        executions.py (opened_execution, current_execution, handed_on, chain_for)
                  nodes.py (entered_child, shared, live_context, hidden_keys)
                  propagation.py (inject: handed on, then written as headers)
-                 providers.py (prepare) · drafts.py (Drafts)
-entrypoint/      facade.py (Context, use_context, carrying) · bus.py (FrameworkContext) · bus_context.py
-                 (BusContextMixin) · bus_store.py · resolution.py (store_context_in) · providers.py
-                 (requires_context) · threads.py (ContextExecutor, ContextThread, in_context) · consumer.py
+                 providers.py (prepare) · drafts.py (Drafts) · sessions.py (Sessions)
+entrypoint/      facade.py (Context, use_context, carrying) · resolution.py (store_context_in,
+                 current_store) · providers.py (requires_context) · threads.py (ContextExecutor,
+                 ContextThread, in_context) · bus.py (FrameworkContext) · bus_context.py
+                 (BusContextMixin) · bus_store.py (BusStoreMixin: `bus.store()`) · executions.py,
+                 scopes.py, propagation.py (the facades other packages of the framework call)
 ```
 
-`sincpro_framework.context` exports the public names lazily: importing it never imports a bus.
+The package imports no bus: a handler's `self.context` asks the bus it is bound to.
 
 **The tree:**
 
@@ -203,8 +213,8 @@ with siat.context({"nit_id": nit.id}):                # the caller says which te
   `use_context()[SiatSettings]`. Only text keys travel.
 - **Threads:** `ContextExecutor` / `ContextThread` / `in_context`. `asyncio` needs nothing.
 - **One store, sections apart when one grows** — `store_context_in(redis, cache=memcached, interactions=database_kv)`; never a store wired by hand inside a component.
-- **Stores persist what the framework stores for the context** — drafts, pipeline runs, leases,
-  circuit breakers, caches, idempotency — each owned by exactly the keys it names (`by=`, `owned_by`):
+- **The store holds everything that outlives a call** — the twelve sections — each owned by exactly the
+  keys it names (`by=`, `owned_by`):
   `()` is nobody's, shared by every caller. `KeyValueContexts` over Redis for replicas;
   `TypedCodec(schema)` to get the types back in the same codebase.
 - **The process across replicas:** `use_context().root.share(store, "process:<service>", every=timedelta(seconds=5))` —

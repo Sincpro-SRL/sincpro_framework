@@ -1,17 +1,22 @@
 # Execution context
 
-The context is what a call knows besides what it was asked: who is calling, for which company, in which
-language, and as part of what. It is said once, where the call comes in, and every use case, repository,
-hook and adapter below reads it. It follows the call to another thread, to another service and to
-whoever wakes up later.
+The context is the memory of what is running. It knows who is calling, for which company, in which language
+and as part of what, and any code reads it with `use_context()`, with nothing passed to it. It is also the
+store of the runtime: the cache, the drafts, the sessions, the leases and eight things more are saved where
+the context says, and one line puts them all in the Redis that every replica shares.
 
-## The problem: whose invoice is it?
+## The problem: whose invoice is it, and where is its draft?
 
 Two people look for the same invoice at the same moment, one from each company. The handler and the
 repository are the same objects for both of them, so an attribute `current_tenant` on either would show
 one the invoice of the other. Passing the company as an argument works, and then the user, the language
 and the trace are needed too, and fourteen functions receive four values only to hand them on. A thread
 that somebody starts in the middle has none of it, and neither has the service at the other end of a call.
+
+There is more to remember than who is calling. A form that is half filled, a session, the rate of the day,
+the answer of a payment that may arrive twice: each one outlives the call, and belongs to somebody. With a
+connection, a key and an idea of the owner in each component, a service has twelve of them to configure.
+The day it runs on two machines, the draft that was typed on one is not on the other.
 
 ## The engineering concept
 
@@ -21,6 +26,8 @@ that somebody starts in the middle has none of it, and neither has the service a
   [Context propagation](https://opentelemetry.io/docs/concepts/context-propagation/) puts it in the headers
   of a request or of a message, in the formats of [Trace Context](https://www.w3.org/TR/trace-context/) and
   [Baggage](https://www.w3.org/TR/baggage/).
+- What outlives a call is not of the process that ran it. [A process has no state](https://12factor.net/processes)
+  of its own, and what has to last goes to a store that every replica reaches.
 - It is not a **bounded context**, which says who owns the meaning of *invoice*. One bounded context
   serves thousands of execution contexts.
 
@@ -32,8 +39,25 @@ that somebody starts in the middle has none of it, and neither has the service a
 | [An argument in every function](https://go.dev/blog/context) (`ctx` of Go) | It is always in sight | Nothing hidden, and it is in every signature |
 | `env.context` of Odoo | A dictionary on each set of records, copied when something changes | Travels with the data. Any key means something somewhere |
 | Baggage of OpenTelemetry | Pairs of text in a header | A standard between services. It has no levels and no types |
+| A setting for each thing that is saved: [`CACHES`](https://docs.djangoproject.com/en/stable/topics/cache/) and [`SESSION_ENGINE`](https://docs.djangoproject.com/en/stable/topics/http/sessions/) of Django | Each library has its connection, its keys and its lifetime | Each one is chosen apart, and each one decides again whose a key is |
 
 ## How Sincpro does it, and why
+
+It has two halves, and one object reaches both.
+
+```mermaid
+flowchart LR
+    Code["A use case, a hook,<br/>a repository, an adapter"] -- "use_context()" --> Known
+    Components["The cache, the drafts,<br/>the sessions, the leases…"] -- "where is it saved,<br/>and whose is it?" --> Saved
+    subgraph Context["The context"]
+        Known["What is known:<br/>a tree of values"]
+        Saved["What is saved:<br/>twelve sections"]
+        Known -. "the company and the user" .-> Saved
+    end
+    Saved -- "store_context_in(…)" --> Shared[("The store that<br/>every replica shares")]
+```
+
+**What is known** is about whoever is calling, and lasts as long as the call.
 
 - **It is a tree, and nothing is overwritten.** The process, the bounded context, the entrance, each
   execution and each block has its node. A value is looked for from the nearest one up, so a use case can
@@ -42,11 +66,16 @@ that somebody starts in the middle has none of it, and neither has the service a
   hook or an adapter, with nothing passed to them.
 - **What is missing is derived or refused.** A provider answers a token from the number of a customer, once
   for each scope. `@requires_context` refuses a use case before it begins if nobody said it.
-- **What is saved beside it is in one place.** Drafts, sessions, caches, leases and idempotency ask the
-  context where they go. One line puts them all in the Redis every replica shares, and each one can have
-  its own.
 - **It travels.** The simple values go in the headers of each call to another service and of each message,
   and the other side opens its flow with them. What belongs to a process stays in it.
+
+**What is saved** outlives the call, and is there for whoever comes next.
+
+- **No component has a store of its own.** It asks the context where its section goes: the bounded context
+  says, then the process, and when nobody says it is the memory of this process. So one line moves them all,
+  a test begins with nothing, and any section can have a store apart.
+- **It has an owner, and the first half says who.** A draft or a cached answer belongs to the company and the
+  user of the call. Nobody reaches another's by writing its key.
 - **No call waits for its store.** It is this process's memory first. If the store does not answer, the
   context goes on with what it has, and only what promises to be saved fails.
 
@@ -249,6 +278,17 @@ invoicing.store_context_in(KeyValueContexts(InMemoryKeyValue()))
 assert invoicing.store(StoreSection.CACHE) is not warehouse.store(StoreSection.CACHE)
 ```
 
+What is saved belongs to whoever is calling:
+
+```python
+with warehouse.context({"tenant_id": "acme", "user_id": "ana"}):
+    use_context().drafts().save("count:7", {"boxes": 12}, origin_version=0, expected=0)
+    typed = use_context().drafts().read("count:7")
+    assert typed is not None and typed.values == {"boxes": 12}
+with warehouse.context({"tenant_id": "acme", "user_id": "luis"}):
+    assert use_context().drafts().read("count:7") is None      # it is Ana's
+```
+
 A value of the process can be the same on every replica:
 
 ```python
@@ -342,6 +382,18 @@ assert "plan" not in carried                                        # the receiv
 | `LANG`, `PREFERRED_LANGS` | The [language](language.md) of the call, and what the caller prefers |
 | `TIMEZONE`, `WEEK_STARTS_ON` | What day *today* is, and where a week begins |
 | `EXECUTION_ID`, `CAUSATION_ID`, `CORRELATION_ID` | Which execution, what caused it, and the flow they belong to |
+| `SKIP_CHECKS` | Why this call writes without the [rules](persistence/rules.md) of its entities: an import, a migration |
+
+### Who reads what is known
+
+| Who | What for |
+|---|---|
+| [Access control](../application_components/identity/README.md) and [tenancy](../application_components/identity/tenancy.md) | Who may run it, and which records are seen |
+| A [repository](persistence/README.md) | Who did it, in each event; the company of a series of numbers and of a [`ByTenant`](by-tenant.md) value; the time zone of *today* and of each month |
+| A [text](language.md), and what a [failure](failures.md) says to do | The language |
+| An [event](../application_components/events.md), a call to [another service](../entrypoints/remote-contexts.md) | What caused it, and the values that travel |
+| [Logs, spans, metrics and reports](../application_components/observability.md) | The company, the user and the ids of the execution, with nothing written in the use case |
+| Whatever is saved | [Whose it is](#store-sections) |
 
 ### What fills it in
 
@@ -350,6 +402,28 @@ assert "plan" not in carried                                        # the receiv
 | `@bus.context_provider(needs=[…], gives=[…])` | Runs when a scope has what it needs and lacks what it gives |
 | `@requires_context("key", …)` on a use case | Refused with `ContextRequired` when it is not there |
 | `bus.context_schema(Type)` | The keys of a `TypedDict` or of a DTO are validated and typed when a scope is opened |
+
+<a id="store-sections"></a>
+
+### What is saved, and whose it is
+
+| Section | What it holds | Whose, unless it is told otherwise |
+|---|---|---|
+| `cache` | What [`bus.cache`](../application_components/reliability/cache.md) computed, and the answers of a `Query` | The user's in the company. The answer of a `Query`, the company's |
+| `idempotency` | The answer of each [write that runs once](../application_components/reliability/idempotency.md) | The user's in the company |
+| `drafts` | What somebody typed and [did not save](../application_components/drafts.md) | The user's in the company |
+| `sessions` | Each [sign-in](../application_components/identity/sessions.md) that lasts while it is used | Of who has its id |
+| `interactions` | The state of a [process that several calls build](../application_components/interactions.md) | The user's in the company |
+| `pipelines` | How far each [run](../application_components/pipelines.md) got | The company's |
+| `notices` | Where each thing that a [screen listens to](../entrypoints/changes.md) stands | Of everybody who may listen |
+| `leases` | Who holds a [name](../application_components/reliability/leases.md): the tick of a cron, an import | Of everybody |
+| `circuits` | Whether a [system that fails](../application_components/reliability/circuit-breaker.md) is being called | Of everybody |
+| `rate_limits` | How many [calls](../application_components/reliability/rate-limits.md) passed | Of everybody. With `by=`, of each user or each company |
+| `auth` | What [access control](../application_components/identity/README.md) stores: revocations, refresh tokens, attempts to sign in, roles | Of each account |
+| `objects` | The [publications of files](../application_components/object-storage.md), and who may upload one | Of who has its id |
+
+A cached answer is not a key of the context, and neither is a draft: each one is read with its own component.
+What they share is where they are and whose they are.
 
 <a id="store-selection"></a>
 
