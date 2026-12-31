@@ -158,7 +158,3 @@ itself says:
 | the same change on a role every tenant shares, when somebody may hold both | its holders are in every tenant, never listed at once |
 | a change that leaves another role impossible to hold | its holders would lose it without anybody deciding so |
 | a shared key removed and defined again | assignments of it may be left in any tenant; a tenant's own key is free again once its holders are gone |
-
-## Proposed work
-
-The proposal would allow administrators to edit access rules and explain decisions without deploying application code. Use the configuration and checks described above when integrating the current release. [Issue #451](https://github.com/Sincpro-SRL/sincpro_framework/issues/451)
