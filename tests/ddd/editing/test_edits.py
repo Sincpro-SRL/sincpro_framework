@@ -15,7 +15,7 @@ import pytest
 from sincpro_framework import UseFramework, exceptions
 from sincpro_framework.context import ContextStore
 from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
-from sincpro_framework.context.domain import exceptions as context_exceptions
+from sincpro_framework.context.domain.exceptions import DraftConflict
 from sincpro_framework.data_layer.repositories import MemoryNumbering, MemoryRepository
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import (
@@ -34,12 +34,12 @@ from sincpro_framework.ddd import (
     Specification,
     compute,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     Sort,
 )
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.events import DomainEvent
+from sincpro_framework.ddd.exceptions import AggregateNotFound, DomainError, StaleAggregate
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.sincpro_abstractions import Preview
 
@@ -75,7 +75,7 @@ class Invoice(Entity):
     def post(self, number: int) -> None:
         """Posting fixes the invoice: it takes its number and leaves the draft state."""
         if self.state == "posted":
-            raise ddd_exceptions.DomainError(f"invoice {self.number} is already posted")
+            raise DomainError(f"invoice {self.number} is already posted")
         self.state, self.number = "posted", f"F-{number:04d}"
 
     def add_line(self, product: str, qty: int, price: Decimal) -> None:
@@ -240,7 +240,7 @@ def shop(context_store: ContextStore) -> Shop:
     class VoidInvoice(EntityEdits[Invoice]):
         def deleting(self, invoice: Invoice, dto: CommandVoidInvoice, /) -> None:
             if invoice.state == "posted":
-                raise ddd_exceptions.DomainError(f"invoice {invoice.number} is posted")
+                raise DomainError(f"invoice {invoice.number} is posted")
             invoice.record(InvoiceVoided(entity_id=invoice.id))
             self.repository.after_commit(lambda: shop.committed.append(invoice.id))
 
@@ -375,7 +375,7 @@ def test_a_draft_over_a_record_someone_saved_meanwhile_is_stale_and_its_save_ref
     shop.edit(BOB, id=invoice.id, values={"partner_id": "p7"}, action=EditAction.SAVE)
 
     assert drafted(shop.get(ANA, id=invoice.id, draft=True)).stale
-    with pytest.raises(ddd_exceptions.StaleAggregate, match="changed since the edit started"):
+    with pytest.raises(StaleAggregate, match="changed since the edit started"):
         shop.edit(ANA, id=invoice.id, version=drafted(kept).version, action=EditAction.SAVE)
 
 
@@ -441,11 +441,11 @@ def test_the_second_tab_that_kept_on_an_old_version_loses_and_reads_again(shop: 
     assert first.draft is not None
     shop.edit(ANA, id="0192dddd", values={"partner_id": "p2"}, version=drafted(first).version)
 
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         shop.edit(
             ANA, id="0192dddd", values={"partner_id": "p3"}, version=drafted(first).version
         )
-    with pytest.raises(context_exceptions.DraftConflict):
+    with pytest.raises(DraftConflict):
         shop.edit(ANA, id="0192dddd", version=drafted(first).version, action=EditAction.SAVE)
 
 
@@ -553,7 +553,7 @@ def test_posting_a_drafted_invoice_saves_the_draft_and_numbers_it_in_one_write(s
         Decimal("125.00"),
     )
     assert posted.draft is None and posted.invoice.number == "F-0001"
-    with pytest.raises(ddd_exceptions.DomainError, match="already posted"):
+    with pytest.raises(DomainError, match="already posted"):
         shop.post(ANA, id="0192iiii")
 
 
@@ -625,7 +625,7 @@ def test_the_version_a_form_sends_back_refuses_a_save_over_a_record_that_moved(s
     held = a_form_holding(shop, invoice.id)
     shop.edit(BOB, id=invoice.id, values={"partner_id": "p7"}, action=EditAction.SAVE)
 
-    with pytest.raises(ddd_exceptions.StaleAggregate, match="changed since the edit started"):
+    with pytest.raises(StaleAggregate, match="changed since the edit started"):
         shop.edit(
             ANA, id=invoice.id, values={**held, "discount": "3"}, action=EditAction.SAVE
         )
@@ -674,9 +674,9 @@ def test_a_deletion_is_refused_for_a_record_that_moved_since_it_was_read_or_is_n
     invoice = a_stored_invoice(shop)
     shop.edit(BOB, id=invoice.id, values={"partner_id": "p7"}, action=EditAction.SAVE)
 
-    with pytest.raises(ddd_exceptions.StaleAggregate, match="changed since it was read"):
+    with pytest.raises(StaleAggregate, match="changed since it was read"):
         shop.delete(ANA, id=invoice.id, origin_version=1)
-    with pytest.raises(ddd_exceptions.AggregateNotFound):
+    with pytest.raises(AggregateNotFound):
         shop.delete(ANA, id="0192ffff")
     assert shop.repository.get(Invoice, invoice.id) is not None
 
@@ -695,7 +695,7 @@ def test_a_deletion_the_domain_refuses_leaves_the_record_and_runs_nothing_after(
     posted = Invoice(partner_id="p1", state="posted", number="F-0001")
     shop.repository.save(posted)
 
-    with pytest.raises(ddd_exceptions.DomainError, match="is posted"):
+    with pytest.raises(DomainError, match="is posted"):
         shop.void(ANA, id=posted.id)
 
     assert shop.repository.get(Invoice, posted.id) is not None
@@ -713,6 +713,6 @@ def test_a_deletion_drops_the_callers_draft_and_nobody_elses_brings_the_record_b
 
     assert shop.drafts(ANA).invoices == []
     assert drafted(shop.get(BOB, id=invoice.id, draft=True)).stale
-    with pytest.raises(ddd_exceptions.StaleAggregate, match="deleted or archived since"):
+    with pytest.raises(StaleAggregate, match="deleted or archived since"):
         shop.edit(BOB, id=invoice.id, version=drafted(kept).version, action=EditAction.SAVE)
     assert shop.repository.get(Invoice, invoice.id) is None

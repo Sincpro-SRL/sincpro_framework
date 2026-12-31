@@ -55,7 +55,7 @@ means the enum.
 
 **Inside the framework.** `entrypoints/entrypoint/decorators.py` holds the decorators and
 `entrypoints/domain/bindings.py` what they declare, importing only the application layer.
-`entrypoints/services/gateway.py` is the one base every wire extends.
+`entrypoints/entrypoint/gateway.py` is the one base every wire extends.
 It reads catalogs, applies precedence, validates (fails closed) and hands the surface to the
 wire's port. Each wire (`entrypoints/adapters/{fastapi,rpc,grpc,mcp,queue}/`) is an optional extra
 that translates the surface into its library's objects. The core never imports a web library.
@@ -268,14 +268,14 @@ A project's exception subclasses `DomainError` and declares `failure_kind`. Ever
 its own code (REST status, JSON-RPC code, gRPC status):
 
 ```python
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework import exceptions
+from sincpro_framework.ddd import DomainError
+from sincpro_framework.exceptions import FailureKind
 
-class ExtractionError(ddd_exceptions.DomainError):
-    failure_kind = exceptions.FailureKind.INVALID       # REST 422, message in `detail`
+class ExtractionError(DomainError):
+    failure_kind = FailureKind.INVALID       # REST 422, message in `detail`
 
-class EngineUnavailable(ddd_exceptions.DomainError):
-    failure_kind = exceptions.FailureKind.UNAVAILABLE   # REST 503
+class EngineUnavailable(DomainError):
+    failure_kind = FailureKind.UNAVAILABLE   # REST 503
 ```
 
 Only a `DomainError`'s message reaches the caller. A plain `Exception` with `failure_kind` gets

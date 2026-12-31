@@ -520,38 +520,6 @@ def test_invoices_are_filtered_by_a_field_the_other_context_owns_by_asking_it_fo
     assert sorted(one.number for one in found) == ["F-0", "F-10", "F-20"]
 
 
-def test_the_module_the_specification_shows_runs_exactly_as_it_is_written(make):
-    """Install the documented fiscal module and read its relation through the core model."""
-    import re
-    from pathlib import Path
-
-    page = (
-        Path(__file__).parents[3] / "docs" / "core" / "persistence" / "fiscal-extension.md"
-    ).read_text()
-    section = page.split('<a id="installation"></a>', 1)[1]
-    code = re.search(r"```python\n(.*?)```", section, re.S)
-    assert code is not None
-    shown: dict[str, Any] = {}
-    exec(code.group(1), shown)  # noqa: S102  (our own documentation)
-
-    world = make()
-    shown["install"](world.reg, world.invoice, world.invoice_t)
-    world.open()
-    assert world.store is not None
-    with world.store.context() as unit:
-        record = world.invoice(number="F-1")
-        unit.save(record)
-        unit.save(shown["InvoiceFiscal"](id=record.id, cufd="CUFD-DOC", control_code="X"))
-
-    [read] = list(
-        world.store.search(
-            world.invoice, Criteria(specification=Specification({"fiscal": Criteria()}))
-        )
-    )
-
-    assert read.fiscal.cufd == "CUFD-DOC"
-
-
 # ── using the entity's attributes from the extension ──────────────────────────
 
 

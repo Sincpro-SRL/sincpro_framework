@@ -894,9 +894,9 @@ def test_on_a_shared_key_value_store_presence_list_and_a_sweep_of_every_owner_wo
 
 def test_only_the_methods_marked_are_operations_and_a_forgotten_mark_is_named():
     """`@bus.interaction.operation` says what a client may call; an unmarked method is the
-    class's own. One that takes an interaction's call is named by `find_problems`, and a mark
+    class's own. One that takes an interaction's call is named by `find_interaction_problems`, and a mark
     from another bus is refused."""
-    from sincpro_framework.interactions import find_problems
+    from sincpro_framework.interactions import find_interaction_problems
 
     sales = _bus("sales-marked")
     billing = _bus("billing-marked")
@@ -916,7 +916,7 @@ def test_only_the_methods_marked_are_operations_and_a_forgotten_mark_is_named():
     members = {step.member for step in Basket.declaration.steps.values()}
     assert "hold" in members and not {"priced", "forgotten"} & members
     assert Basket.declaration.unmarked == ("forgotten",)
-    assert find_problems(sales) == [
+    assert find_interaction_problems(sales) == [
         "sales-marked.Basket.forgotten takes an interaction's call but is no operation: mark "
         "it @sales-marked.interaction.operation, or it is a method only the class calls"
     ]

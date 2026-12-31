@@ -9,7 +9,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import event as engine_event
+from sqlalchemy import event
 
 from sincpro_framework.ddd.criteria import Criteria, Sort
 from sincpro_framework.plugins.conversations import (
@@ -45,11 +45,11 @@ def statements(repository: Any) -> Generator[list[str]]:
         if "SAVEPOINT" not in statement:
             seen.append(statement)
 
-    engine_event.listen(repository.database.engine, "before_cursor_execute", executed)
+    event.listen(repository.database.engine, "before_cursor_execute", executed)
     try:
         yield seen
     finally:
-        engine_event.remove(repository.database.engine, "before_cursor_execute", executed)
+        event.remove(repository.database.engine, "before_cursor_execute", executed)
 
 
 def writes(seen: list[str]) -> list[str]:

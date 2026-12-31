@@ -20,7 +20,7 @@ from importlib.util import find_spec
 from sincpro_framework.observability.domain import declared_exporters, otel_sdk_disabled
 from sincpro_framework.observability.metrics.domain.recorder import Recorder
 from sincpro_framework.observability.metrics.infrastructure.active import ActiveRecorder
-from sincpro_framework.settings import framework_settings
+from sincpro_framework.settings import MetricsBackend, framework_settings
 
 
 def _installed(module: str) -> bool:
@@ -45,7 +45,7 @@ def _otel_is_configured() -> bool:
     return host_meter_provider_is_real()
 
 
-def _standard_backend() -> str:
+def _standard_backend() -> MetricsBackend:
     """What OpenTelemetry's own variables ask for, when `SINCPRO_METRICS_BACKEND` asks nothing:
     `auto`, `otel`, `prometheus` or `off`.
 
@@ -54,15 +54,15 @@ def _standard_backend() -> str:
     not build (`console`) is off too — nothing would be sent.
     """
     if otel_sdk_disabled():
-        return "off"
+        return MetricsBackend.OFF
     exporters = declared_exporters(getattr(framework_settings, "otel_metrics_exporter", None))
     if not exporters:
-        return "auto"
+        return MetricsBackend.AUTO
     if "otlp" in exporters:
-        return "otel"
+        return MetricsBackend.OTEL
     if "prometheus" in exporters:
-        return "prometheus"
-    return "off"
+        return MetricsBackend.PROMETHEUS
+    return MetricsBackend.OFF
 
 
 def from_settings() -> Recorder | None:
@@ -82,20 +82,19 @@ def from_settings() -> Recorder | None:
         OTEL_METRICS_EXPORTER=none                        ->  None
         nothing set, no OTLP endpoint, no host provider   ->  None
 
-    Never a guess beyond that: an exporter the framework does not build, or an unknown backend
-    name, leaves metrics off."""
-    backend = (getattr(framework_settings, "metrics_backend", None) or "auto").lower()
-    if backend == "auto":
+    Never a guess beyond that: an exporter the framework does not build leaves metrics off."""
+    backend = framework_settings.metrics_backend
+    if backend == MetricsBackend.AUTO:
         backend = _standard_backend()
-    if backend == "off":
+    if backend == MetricsBackend.OFF:
         return None
-    if backend == "prometheus":
+    if backend == MetricsBackend.PROMETHEUS:
         from sincpro_framework.observability.metrics.adapters.prometheus import (
             PrometheusRecorder,
         )
 
         return PrometheusRecorder()
-    if backend == "otel" or (backend == "auto" and _otel_is_configured()):
+    if backend == MetricsBackend.OTEL or _otel_is_configured():
         from sincpro_framework.observability.metrics.adapters.otel import OtelRecorder
 
         return OtelRecorder.for_process()

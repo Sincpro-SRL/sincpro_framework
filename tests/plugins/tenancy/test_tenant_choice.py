@@ -53,7 +53,7 @@ from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryMembership
 HEADER = "x-tenant-id"
 
 
-class P(Permission):
+class ShopPermission(Permission):
     READ = "shop.read"
     PAY = "shop.pay"
 
@@ -91,14 +91,17 @@ class Shop:
         self.memberships.join("user:ana", "acme", role="clerk")
         self.memberships.join("user:ana", "globex", role="cashier")
         roles = GrantCatalog(
-            [Role("clerk", grants={P.READ}), Role("cashier", grants={P.READ, P.PAY})]
+            [
+                Role("clerk", grants={ShopPermission.READ}),
+                Role("cashier", grants={ShopPermission.READ, ShopPermission.PAY}),
+            ]
         )
         self.issuer = TokenIssuer(
             "https://shop.example",
             audience="shop",
             keys=SigningKeys.hmac({"k": "a token secret of thirty-two bytes!"}),
         )
-        self.auth = AccessControl[P](
+        self.auth = AccessControl[ShopPermission](
             providers=[
                 JwtProvider.for_token_issuer(
                     self.issuer,
@@ -115,7 +118,7 @@ class Shop:
         bus, auth, choice = self.bus, self.auth, self.tenancy
 
         @bus.feature(QueryWhere)
-        @auth.requires(P.READ)
+        @auth.requires(ShopPermission.READ)
         class Where(Feature):
             def execute(self, dto: QueryWhere) -> Answer:
                 return Answer(
@@ -123,7 +126,7 @@ class Shop:
                 )
 
         @bus.feature(CommandPay)
-        @auth.requires(P.PAY)
+        @auth.requires(ShopPermission.PAY)
         class Pay(Feature):
             def execute(self, dto: CommandPay) -> Answer:
                 return Answer(tenant=self.tenancy.active)
@@ -395,7 +398,7 @@ def test_a_project_without_tenancy_says_how_the_tenant_is_selected() -> None:
 
     class PaysInGlobex:
         def resolve(self, identity: Identity) -> Identity:
-            may = {P.PAY} if acting_tenant(identity) == "globex" else set()
+            may = {ShopPermission.PAY} if acting_tenant(identity) == "globex" else set()
             return identity.model_copy(update={"permissions": frozenset(may)})
 
     issuer = TokenIssuer(
@@ -403,7 +406,7 @@ def test_a_project_without_tenancy_says_how_the_tenant_is_selected() -> None:
         audience="shop",
         keys=SigningKeys.hmac({"k": "a token secret of thirty-two bytes!"}),
     )
-    auth = AccessControl[P](
+    auth = AccessControl[ShopPermission](
         providers=[JwtProvider.for_token_issuer(issuer, resolvers=[PaysInGlobex()])]
     )
     bus = UseFramework("own-selection", log_after_execution=False)
@@ -411,7 +414,7 @@ def test_a_project_without_tenancy_says_how_the_tenant_is_selected() -> None:
     select_tenants(bus, ByCompanyHeader())
 
     @bus.feature(CommandPay)
-    @auth.requires(P.PAY)
+    @auth.requires(ShopPermission.PAY)
     class Pay(Feature):
         def execute(self, dto: CommandPay) -> Answer:
             return Answer(tenant=security.identity.tenant)
@@ -467,7 +470,7 @@ def test_asking_whether_a_call_may_run_enters_no_tenant() -> None:
             told.append(event)
 
     shop = Shop(cross_tenant=lambda: True, publisher=Audit())
-    token = shop.token(permissions=frozenset({P.READ}))
+    token = shop.token(permissions=frozenset({ShopPermission.READ}))
     headers = {"authorization": f"Bearer {token}"}
     with security.authenticated_as(shop.bus, Credentials(transport="http", headers=headers)):
         with shop.bus.context({"tenant_id": "globex"}, kind=EntrypointKind.REST):
@@ -485,6 +488,8 @@ def test_asking_whether_a_call_may_run_enters_no_tenant() -> None:
     with shop.bus.context(
         {"user_id": "user:eve", "tenant_id": "initech"}, kind=EntrypointKind.REST
     ):
-        with security.as_identity(Identity.user("user:eve", permissions={P.READ})):
+        with security.as_identity(
+            Identity.user("user:eve", permissions={ShopPermission.READ})
+        ):
             assert shop.bus(QueryWhere(), Answer)
     assert len(told) == 1

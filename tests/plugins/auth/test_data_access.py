@@ -90,7 +90,10 @@ from sincpro_framework.plugins.auth import (
     security,
 )
 from sincpro_framework.plugins.auth.access_control.services.data_access import scopes
-from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import (
+    PermissionDenied,
+    Unauthenticated,
+)
 from sincpro_framework.plugins.auth.server.adapters.resolving_provider import (
     ResolvingProvider,
 )
@@ -401,9 +404,9 @@ def test_an_edit_never_reaches_a_record_out_of_reach_nor_overwrites_it(bus):
     second = id_of(bus, "O-2")
 
     with ana():
-        with pytest.raises(auth_exceptions.PermissionDenied):
+        with pytest.raises(PermissionDenied):
             bus(CommandEditOrder(id=second, values={"number": "O-2b"}))
-        with pytest.raises((auth_exceptions.PermissionDenied, DuplicateAggregate)):
+        with pytest.raises((PermissionDenied, DuplicateAggregate)):
             bus(CommandEditOrder(id=second, values={"number": "x", "seller_id": "user:ana"}))
     with security.as_system("look at bea's order"):
         found = bus(QueryGetOrder(id=second), ResponseOrder)
@@ -428,7 +431,7 @@ def test_a_form_that_stores_nothing_tells_nothing_of_a_record_out_of_reach(bus, 
 def test_a_record_written_outside_the_rules_is_refused(bus):
     with ana():
         assert bus(CommandOpenOrder(number="O-4", seller_id="user:ana")) is not None
-        with pytest.raises(auth_exceptions.PermissionDenied, match="is not among"):
+        with pytest.raises(PermissionDenied, match="is not among"):
             bus(CommandOpenOrder(number="O-5", seller_id="user:bea"))
 
 
@@ -472,7 +475,7 @@ def test_scope_of_answers_what_every_read_applies_for_a_read_by_hand():
     assert scope is not None
     assert [one.number for one in stored.search(SalesOrder, scope).items] == ["O-1"]
     assert unscoped is None
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         auth.scope_of(SalesOrder)
 
 
@@ -589,7 +592,7 @@ def test_a_filter_on_it_is_dropped_an_order_or_a_fold_by_it_refused(bus):
             folded,
             by_margin,
         ):
-            with pytest.raises(auth_exceptions.PermissionDenied, match="sales.margin.read"):
+            with pytest.raises(PermissionDenied, match="sales.margin.read"):
                 bus(QueryListOrders(criteria=refused))
     with boss():
         grouped = bus(QueryListOrders(criteria=folded), ResponseOrders)
@@ -624,7 +627,7 @@ def test_a_new_record_never_sets_a_field_the_caller_may_not_change(bus):
     opened = {"number": "O-9", "seller_id": "user:ana"}
 
     with ana():
-        with pytest.raises(auth_exceptions.PermissionDenied, match="sales.price.set"):
+        with pytest.raises(PermissionDenied, match="sales.price.set"):
             bus(CommandEditOrder(values={**opened, "price": "5"}))
         created = bus(CommandEditOrder(values=opened), ResponseEditOrder)
 
@@ -635,9 +638,9 @@ def test_a_form_never_changes_a_field_the_caller_may_not_change_nor_read(bus):
     first = id_of(bus, "O-1")
 
     with ana():
-        with pytest.raises(auth_exceptions.PermissionDenied, match="sales.price.set"):
+        with pytest.raises(PermissionDenied, match="sales.price.set"):
             bus(CommandEditOrder(id=first, values={"price": "150"}))
-        with pytest.raises(auth_exceptions.PermissionDenied, match="sales.margin.read"):
+        with pytest.raises(PermissionDenied, match="sales.margin.read"):
             bus(CommandEditOrder(id=first, values={"margin": "99"}))
         unchanged = bus(
             CommandEditOrder(id=first, values={"price": "100"}), ResponseEditOrder
@@ -716,7 +719,7 @@ def test_a_field_the_caller_may_not_read_is_refused_whatever_value_it_is_sent_wi
 
     with ana():
         for guess in ("5", "10"):
-            with pytest.raises(auth_exceptions.PermissionDenied, match="sales.margin.read"):
+            with pytest.raises(PermissionDenied, match="sales.margin.read"):
                 bus(QueryPreviewOrder(id=first, values={"margin": guess}))
 
 

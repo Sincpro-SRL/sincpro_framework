@@ -183,7 +183,7 @@ def test_the_overlay_of_the_core_reaches_the_extensions_that_inherit_the_field()
 
 # ── the kit a module runs in its own CI ────────────────────────────────────────
 
-from sincpro_framework.test_environment.unit.contracts.extension import (  # noqa: E402
+from sincpro_framework.test_environment.unit import (  # noqa: E402
     ExtensionContract,
 )
 

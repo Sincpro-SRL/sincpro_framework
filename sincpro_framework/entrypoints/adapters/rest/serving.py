@@ -11,7 +11,6 @@ Context: the route table and the document are built without a web library (`rout
 `openapi`); Starlette is only what serves them, imported inside these functions.
 """
 
-import asyncio
 import json
 import math
 from collections.abc import Callable, Sequence
@@ -32,6 +31,7 @@ from sincpro_framework.entrypoints.infrastructure.http import (
     document_tag,
     merge_http_context,
 )
+from sincpro_framework.entrypoints.infrastructure.probes import health_route, ready_route
 from sincpro_framework.exceptions import ClientError
 from sincpro_framework.plugins.auth import AccessControl, Credentials, Unauthenticated
 
@@ -256,24 +256,9 @@ def routes(
 
         served.append(Route(docs_path, docs, methods=["GET"]))
     if health_path is not None:
-
-        async def health(_request: Request) -> JSONResponse:
-            """200 `{"status": "ok"}` while every bus is built, else 503 `unhealthy`."""
-            healthy = is_healthy()
-            return JSONResponse(
-                {"status": "ok" if healthy else "unhealthy"},
-                status_code=200 if healthy else 503,
-            )
-
-        served.append(Route(health_path, health, methods=["GET"]))
+        served.append(health_route(is_healthy, health_path))
     if readiness is not None and ready_path is not None:
-
-        async def ready(_request: Request) -> JSONResponse:
-            """200 and every check while each passes, else 503 and the problem naming them."""
-            status, body = await asyncio.to_thread(readiness)
-            return JSONResponse(body, status_code=status)
-
-        served.append(Route(ready_path, ready, methods=["GET"]))
+        served.append(ready_route(readiness, ready_path))
     return served
 
 

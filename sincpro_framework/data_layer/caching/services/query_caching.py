@@ -17,7 +17,7 @@ Context — what each answer carries, and why:
   the rules were computed for (`caller_key`): two callers never share an answer either could
   not read. A context key named sensitive and partitioned by neither is refused.
 - **Its dependencies** are what it read: the repository notes every aggregate a unit of
-  reading touched (`common.reads`), so nobody declares them. Each is a tag with a
+  reading touched (`data_layer.reads`), so nobody declares them. Each is a tag with a
   version in the store; invalidating a tag is one `increment`, and an answer whose tags moved
   is not served. An answer that read nothing, with no declared dependencies, is never cached —
   there would be nothing to let it go by.
@@ -44,24 +44,24 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, get_type_hints
 from weakref import WeakKeyDictionary
 
 from pydantic import TypeAdapter
 
-from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.naming import qualified_name, registered_name
 from sincpro_framework.context import Owner, StoreSection
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.caching.adapters.keys import KeyEncoder
 from sincpro_framework.data_layer.caching.domain import exceptions
 from sincpro_framework.data_layer.caching.domain.policies import QueryCachePolicy
-from sincpro_framework.data_layer.caching.infrastructure.clock import utc_now
 from sincpro_framework.data_layer.caching.infrastructure.flight import (
     StoreSingleFlight,
     awaited,
 )
-from sincpro_framework.data_layer.reads import aggregate_tag, noting_reads
+from sincpro_framework.data_layer.reads import noting_reads
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.sincpro_abstractions import Feature
 
@@ -129,7 +129,7 @@ class QueryCaching:
         store: KeyValueStore | None = None,
         near: timedelta | None = None,
         sensitive: tuple[str, ...] = (),
-        now: Callable[[], datetime] = utc_now,
+        now: Callable[[], datetime] = partial(datetime.now, UTC),
         random: Callable[[], float] = random.random,
         namespace: str = "",
         enabled: bool = True,
@@ -326,7 +326,9 @@ class QueryCaching:
            write landed during the read, and the answer is not cached.
         4. Final: cached for its jittered ttl plus the stale window, here and near.
         """
-        declared = {aggregate_tag(model) for model in cached.policy.depends_on} | {EVERYTHING}
+        declared = {qualified_name(model) for model in cached.policy.depends_on} | {
+            EVERYTHING
+        }
         before = self._versions(declared)
         started = time.perf_counter()
         with noting_reads() as reads:
@@ -474,7 +476,7 @@ class QueryCaching:
             self.store.increment(self._tag_key(EVERYTHING))
             return
         for model in target.__mro__[:-1]:
-            self.store.increment(self._tag_key(aggregate_tag(model)))
+            self.store.increment(self._tag_key(qualified_name(model)))
 
     def _listener(self, name: str) -> "UseFramework":
         """A new bus named `name`, of the kind of the bus this caching caches for — logging no

@@ -23,9 +23,10 @@ from typing import Any, ClassVar
 
 from pydantic import Field
 
-from sincpro_framework.ddd import IRepository
+from sincpro_framework.ddd.repositories.uses_repository import UsesRepository
 from sincpro_framework.plugins.conversations.domain import exceptions
 from sincpro_framework.plugins.conversations.domain.channels import Channel, Delivery, Receipt
+from sincpro_framework.plugins.conversations.domain.generic_arguments import generic_arguments
 from sincpro_framework.plugins.conversations.domain.message import DeliveryStatus, Message
 from sincpro_framework.plugins.conversations.services import delivering
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
@@ -70,21 +71,7 @@ class ResendDeliveries[R: DataTransferObject](DataTransferObject):
     max_attempts: int = Field(default=5, ge=1, le=100)
 
 
-def _response(dto: Any) -> type:
-    """The response the DTO named in its base."""
-    for klass in type(dto).__mro__:
-        generic = getattr(klass, "__pydantic_generic_metadata__", None) or {}
-        if generic.get("origin") in (RecordDelivery, ResendDeliveries) and generic.get(
-            "args"
-        ):
-            return generic["args"][0]
-    raise exceptions.ProgrammingError(
-        f"{type(dto).__name__} names no response: class {type(dto).__name__}"
-        "(RecordDelivery[ResponseShopDelivery])"
-    )
-
-
-class ChannelDeliveries(Feature):
+class ChannelDeliveries(UsesRepository, Feature):
     """Answers `RecordDelivery` — a provider's receipt — and `ResendDeliveries` — what never
     went out, sent again through the channels the project names."""
 
@@ -99,13 +86,8 @@ class ChannelDeliveries(Feature):
 
     def execute(self, dto: Any) -> Any:
         """A receipt recorded, or what never went out sent again."""
-        repository = getattr(self, "repository", None)
-        if not isinstance(repository, IRepository):
-            raise exceptions.ProgrammingError(
-                f"{type(self).__name__} writes through the dependency named 'repository', and "
-                "the bus has none"
-            )
-        response = _response(dto)
+        repository = self.reads_from()
+        response = generic_arguments(type(dto), RecordDelivery, ResendDeliveries)[0]
         match dto:
             case RecordDelivery():
                 moved = delivering.record(

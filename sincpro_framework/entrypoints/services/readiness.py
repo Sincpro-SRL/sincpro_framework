@@ -23,9 +23,9 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, Self
 
-from sincpro_framework.common.failures import problem_of
 from sincpro_framework.entrypoints.domain.exceptions import NotReady
 from sincpro_framework.entrypoints.domain.readiness import CheckReport, ReadinessReport
+from sincpro_framework.problem import problem_of
 
 DEFAULT_TIMEOUT = timedelta(seconds=1)
 """The longest a check is waited for when none is given — Kubernetes' own probe timeout."""

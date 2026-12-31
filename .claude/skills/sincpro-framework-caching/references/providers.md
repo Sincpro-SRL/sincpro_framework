@@ -1,6 +1,6 @@
 # Providers, contracts and shared runs
 
-Deeper, in the framework repo: `docs/application_components/reliability/cache-idempotency.md` §"Providers".
+Deeper, in the framework repo: `docs/application_components/reliability/cache.md`.
 
 ## `KeyValueStore` — the six operations, and `replace`
 
@@ -47,8 +47,8 @@ class TestDictStore(KeyValueStoreContract):
         time.sleep(seconds)
 ```
 
-A codec, a freshness or an eviction of yours proves itself the same way, with
-`CodecContract`, `FreshnessContract`, `EvictionContract` (`sincpro_framework.test_environment.unit`).
+A codec or a freshness of yours proves itself the same way, with `CodecContract` and
+`FreshnessContract` (`sincpro_framework.test_environment.unit`).
 
 ## Records for idempotency and the queue inbox
 

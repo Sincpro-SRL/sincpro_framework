@@ -97,7 +97,7 @@ serves `/metrics` by itself when the process records to Prometheus. With several
 set `PROMETHEUS_MULTIPROC_DIR` before start.
 
 A backend of your own implements `Recorder` (`add`, `record`) — `from
-sincpro_framework.observability.metrics import Recorder` — and proves itself with `RecorderContract`
-(`sincpro_framework.observability.metrics.testing`). `InMemoryRecorder` answers `names()`,
-`totals(name)` and `observations(name)` for assertions. A recorder never has to guard itself: every call is shielded, measuring never
-fails the use case it measures.
+sincpro_framework.observability.metrics import Recorder` — and proves itself with a test class that
+inherits `RecorderContract` (`sincpro_framework.test_environment.unit`). `InMemoryRecorder` answers
+`names()`, `totals(name)` and `observations(name)` for assertions. A recorder never has to guard
+itself: every call is shielded, measuring never fails the use case it measures.

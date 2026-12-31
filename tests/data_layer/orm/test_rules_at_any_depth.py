@@ -38,9 +38,9 @@ from sincpro_framework.ddd import (
     apply_values,
     check,
     compute,
+    violations_of,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import violations_of
+from sincpro_framework.ddd.exceptions import ChecksFailed, InvalidValue
 
 from .engines import ENGINES, fresh
 
@@ -59,7 +59,7 @@ class Tax(Entity):
     @check(lambda tax: (tax.rate,))
     def within_a_hundred(self) -> None:
         if self.rate > 100:
-            raise ddd_exceptions.InvalidValue("A rate is at most 100")
+            raise InvalidValue("A rate is at most 100")
 
 
 @dataclass(kw_only=True)
@@ -96,7 +96,7 @@ class Shelf(Entity):
     @check(lambda shelf: (shelf.books,))
     def at_most_fifty(self) -> None:
         if len(self.books) > 50:
-            raise ddd_exceptions.InvalidValue(f"{len(self.books)} books do not fit")
+            raise InvalidValue(f"{len(self.books)} books do not fit")
 
 
 records = registry()
@@ -204,7 +204,7 @@ def test_a_save_computes_and_judges_the_records_two_levels_down(store: Store):
 
     refused = an_order(rate=1300)
     refused.id = refused.lines[0].order_id = "o2"
-    with pytest.raises(ddd_exceptions.ChecksFailed) as failed:
+    with pytest.raises(ChecksFailed) as failed:
         store.save(refused)
     assert [(one.path, one.rule) for one in failed.value.failures] == [
         (("lines", "l1", "taxes", "t1", "rate"), "Tax.within_a_hundred")

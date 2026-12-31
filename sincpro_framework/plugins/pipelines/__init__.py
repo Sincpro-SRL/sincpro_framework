@@ -15,10 +15,10 @@ of the input (`by`), the same `run_id` may continue (`resume`), and what a run b
 tenant and no user, a tenant, a user, a user across tenants — is read from the context and refuses
 none.
 
-    domain/        PipelineDeclaration, Resume, Retry, Await — the recipe as data; PipelineRun,
-                   StepState and their states; GetRun, FindRuns, ResponseRuns; RunNotFound
-    services/      PipelineRuns — the runs of whoever the context says, in its store;
-                   PipelineRecorder — the interceptor that writes the run
+    domain/        PipelineDeclaration, Resume, Await — the recipe as data; PipelineRun, StepState
+                   and their states; PipelineRuns — the runs of whoever the context says, in its
+                   store; GetRun, FindRuns, ResponseRuns; RunNotFound
+    services/      PipelineRecorder — the interceptor that writes the run
     entrypoint/    Pipeline — the ApplicationService base; PipelineReads — the runs read through
                    the bus
 

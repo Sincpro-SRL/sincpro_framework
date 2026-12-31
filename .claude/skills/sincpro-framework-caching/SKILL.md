@@ -49,9 +49,8 @@ project never builds it.
 | `Freshness` / `TimeToLive` / `Sliding` | How long a value is served as is | port / setting | `sincpro_framework.data_layer.caching` |
 | `Validation` / `Unconditional` / `ExternalVersion` | Whether a cached value is still right (an ETag-like version) | port / setting | `sincpro_framework.data_layer.caching` |
 | `FailurePolicy` / `Raise` / `FailSafe` | What a failing source answers (`FailSafe` = stale-if-error) | port / setting | `sincpro_framework.data_layer.caching` |
-| `Eviction` / `Lru` / `Unbounded` | Bound of the process tier | port / adapter | `sincpro_framework.data_layer.caching` / `sincpro_framework.data_layer.caching.adapters.eviction` |
 | `Codec` / `JsonCodec(shape)` | A value as bytes for a shared store | port / adapter | `sincpro_framework.data_layer.caching` / `sincpro_framework.data_layer.caching.adapters.json_codec` |
-| `CacheObserver` / `SpanObserver`, `MetricsObserver`, `CountingObserver`, `NoObserver`, `Observers` | Told each call's `CacheOutcome` / `IdempotencyOutcome` | port / adapter | `sincpro_framework.data_layer.caching` / `sincpro_framework.data_layer.caching.adapters.observers` |
+| `CacheOutcome` / `IdempotencyOutcome` | What each call did — `HIT`, `COMPUTED`, `STALE`, `FALLBACK`, `BYPASSED`… / `CLAIMED`, `REPLAYED`… —: on the active span and on `sincpro.cache.outcomes` / `sincpro.idempotency.outcomes` | closed set | `sincpro_framework.data_layer.caching` |
 | `IdempotencyPolicy` | `expires_after`, `in_progress_for`, `wait_for_completion`, `vary_by` | setting | `sincpro_framework.data_layer.caching` |
 | `IdempotentCommand` | Protocol: a Command with `idempotency_key()` | port (abstract) | `sincpro_framework.data_layer.caching` |
 | `IDEMPOTENCY_KEY` | Context key a transport fills with a received `Idempotency-Key` | setting | `sincpro_framework.data_layer.caching` |
@@ -60,7 +59,7 @@ project never builds it.
 | `DatabaseIdempotencyRecords(database, table)` / `template_table.idempotency_table(name, metadata)` | Exactly once: the claim commits on its own, the answer in the write's unit of work — `@bus.idempotency.exactly_once(records)` | adapter / table | `sincpro_framework.data_layer.orm` |
 | `KeyValueRuns(store)` | Crons across replicas: one claim per tick | adapter | `sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs` |
 | `KeyValueStoreContract` / `IdempotencyRecordsContract` | Test base classes a store / records of yours inherit | test contract | `sincpro_framework.test_environment.unit` |
-| `CodecContract` / `FreshnessContract` / `EvictionContract` | Same, for a codec / freshness / eviction | test contract | `sincpro_framework.test_environment.unit` |
+| `CodecContract` / `FreshnessContract` | Same, for a codec / a freshness | test contract | `sincpro_framework.test_environment.unit` |
 
 Look-alikes: `QueryCachePolicy` (a Query's answer) ≠ `CachePolicy` (any other value) ≠ `IdempotencyPolicy`.
 `QueryCachePolicy.depends_on` (a field: extra aggregates) ≠ `bus.cache.queries().depends_on(query)` (a
@@ -74,7 +73,7 @@ errors), `adapters/` (one engine each: in-memory, Redis/Valkey, Memcached, Dynam
 its library only when used), `entrypoint/` (`Leases`, and `StoreBypass`, the one breaker of a store
 that does not answer, used by the caches and `CircuitBreaker`). Caching is built on it,
 `sincpro_framework/data_layer/caching/`: `domain/` (strategies, policies, refusals), `adapters/`
-(`JsonCodec`, evictions, observers, `KeyValueRecords`, `KeyEncoder`), `infrastructure/` (one
+(`JsonCodec`, observers, `KeyValueRecords`, `KeyEncoder`), `infrastructure/` (one
 caller per key, the clock), `services/` (the operations, which no project imports),
 `entrypoint/` (`facades.py`: `CacheFacade`, `ConfiguredCache`, `IdempotencyFacade`, the global
 `cache` / `idempotency`; `bus_caching.py`: `BusCachingMixin`) — the facades delegate to the
@@ -246,7 +245,8 @@ value = tenants.get_or_compute(("tenant", "acme"), lambda: registry.resolve("acm
 - [references/cache-and-idempotency.md](references/cache-and-idempotency.md) — the strategies of a cached value, and idempotency
 - [references/providers.md](references/providers.md) — `KeyValueStore`, providers, contracts, `KeyValueRuns`
 
-Deep doc in the framework repo (not shipped with the package): `docs/application_components/reliability/cache-idempotency.md`.
+Deep docs in the framework repo (not shipped with the package): `docs/application_components/reliability/cache.md`,
+`docs/application_components/reliability/idempotency.md` and `docs/application_components/reliability/leases.md`.
 
 ## Related
 

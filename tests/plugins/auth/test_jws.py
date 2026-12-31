@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from sincpro_framework.common.serialization import base64url_decode, base64url_encode
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.domain.claims import ClaimRules, claim_names
 from sincpro_framework.plugins.auth.common.infrastructure import jws
@@ -15,7 +16,7 @@ RFC7515_A1 = (
     ".eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ"
     ".dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 )
-RFC7515_A1_KEY = jws.base64url_decode(
+RFC7515_A1_KEY = base64url_decode(
     "AyM1SysPpbyDfgZld3umj1qzKObwVMkoqQ-EstJQLr_T-1qS0gZH75aKtMN3Yj0iPS4hcgUuTwjAzZr1Z9CAow"
 )
 
@@ -56,11 +57,11 @@ def test_a_header_naming_another_algorithm_is_never_verified_by_the_key() -> Non
         "not-a-token",
         "a.b",
         "a.b.c.d",
-        f"{jws.base64url_encode(b'[1]')}.{jws.base64url_encode(b'{}')}.c2ln",
-        f"{jws.base64url_encode(b'{}')}.{jws.base64url_encode(b'not json')}.c2ln",
+        f"{base64url_encode(b'[1]')}.{base64url_encode(b'{}')}.c2ln",
+        f"{base64url_encode(b'{}')}.{base64url_encode(b'not json')}.c2ln",
         "x" * (jws.MAX_TOKEN_LENGTH + 1),
         "eyJ+YWxn.eyJz.c2ln",
-        f"{jws.base64url_encode(b'[' * 48_000)}.{jws.base64url_encode(b'{}')}.c2ln",
+        f"{base64url_encode(b'[' * 48_000)}.{base64url_encode(b'{}')}.c2ln",
     ],
     ids=[
         "no-dots",
@@ -174,6 +175,6 @@ def test_the_payload_is_compact_json() -> None:
         {"alg": "HS256"}, {"a": 1, "b": [1, 2]}, jws.HmacKey.from_secret(None, "s").sign
     )
     assert (
-        jws.base64url_decode(token.split(".")[1])
+        base64url_decode(token.split(".")[1])
         == json.dumps({"a": 1, "b": [1, 2]}, separators=(",", ":")).encode()
     )

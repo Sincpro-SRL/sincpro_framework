@@ -220,6 +220,8 @@ The [draft lifecycle](drafts.md#request-to-activation) locates the responsible o
 | `KeyValueStoreContract`, `IdempotencyRecordsContract`, `NoticeChannelContract`, `ObjectStoreContract` | `sincpro_framework.test_environment.unit` | A store adapter keeps the guarantees of its port. Implement the contract's factory method. |
 | `TenantIsolationContract`, `MembershipsContract`, `TenantCatalogContract` | `sincpro_framework.test_environment.unit` | Tenancy adapters keep their isolation and catalog guarantees. |
 | `AuthProviderContract`, `GrantStoreContract`, `ApiKeyStoreContract`, `RefreshTokensContract`, `RevocationsContract`, `TokenSourceContract`, `SessionAttributesContract` | `sincpro_framework.test_environment.unit` | Identity adapters keep the guarantees of their ports. |
+| `ExtensionContract`, `ComputedFieldsContract` | `sincpro_framework.test_environment.unit` | A module's extension keeps its core's records, and a computed field is the same in Python and in the database. |
+| `RecorderContract` | `sincpro_framework.test_environment.unit` | A backend of metrics adds up, counts and loses nothing under threads. |
 | `unregistered_dependencies(bus)` | `sincpro_framework.test_environment.unit` | Maps each handler to the dependencies it declares and nobody registered; `{}` when the wiring is whole. |
 | `import_cycles(package)`, `layer_violations(package)` | `sincpro_framework.test_environment.unit` | Architecture guards for CI. |
 | `python -m sincpro_framework.entrypoints map <module:targets>` | Command | What the composition publishes, where each operation runs, what each context hears. |

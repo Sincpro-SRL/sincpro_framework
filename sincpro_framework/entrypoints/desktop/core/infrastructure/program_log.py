@@ -9,7 +9,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from sincpro_framework.observability import process
-from sincpro_framework.settings import framework_settings
+from sincpro_framework.settings import LogBackend, LogLevel, framework_settings
 from sincpro_framework.sincpro_logger import configure_global_logging, logger
 
 FILE = "program.log"
@@ -50,9 +50,9 @@ def write_log_to(folder: Path, on_the_console: bool = False) -> None:
     2. One file for every logger, replaced by a new one when it is full.
     Final: a crash of Python itself, which no `logging` sees, is written where the errors go.
     """
-    level = framework_settings.sincpro_framework_log_level
-    framework_settings.sincpro_framework_log_backend = "stdlib"
-    configure_global_logging(level, backend="stdlib", renderer="json")
+    level = LogLevel(framework_settings.sincpro_framework_log_level)
+    framework_settings.sincpro_framework_log_backend = LogBackend.STDLIB
+    configure_global_logging(level.value, backend=LogBackend.STDLIB.value, renderer="json")
     process.bind_logger(logger)
     folder.mkdir(parents=True, exist_ok=True)
     handlers: list[logging.Handler] = [

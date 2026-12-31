@@ -28,6 +28,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from sincpro_framework import exceptions
+from sincpro_framework.entrypoints.services.architecture_facts import is_generated
 
 """The order use case kinds are told in, most hand-written first."""
 KINDS = ("feature", "app_service", "interaction", "record_operations", "event_handler")
@@ -55,10 +56,6 @@ def _concerns(problem: str, context: str) -> bool:
 
 def _counted(kinds: Counter[str]) -> dict[str, int]:
     return {kind: kinds[kind] for kind in KINDS if kinds[kind]}
-
-
-def _generated(use_case: Mapping[str, Any]) -> bool:
-    return bool(use_case.get("operation", {}).get("generated"))
 
 
 def _route(use_case: Mapping[str, Any]) -> str | None:
@@ -146,7 +143,7 @@ def _representative(operations: list[tuple[str, Mapping[str, Any]]]) -> Mapping[
     """The operation an interaction is told by — grouped under its entity, described by its
     purpose and tags: its written `start`, else its first written operation, else its first.
     """
-    written = [one for _, one in operations if not _generated(one)]
+    written = [one for _, one in operations if not is_generated(one)]
     return next(
         (one for one in written if one.get("operation", {}).get("kind") == "start"),
         written[0] if written else operations[0][1],
@@ -160,8 +157,8 @@ def _interaction(
     call it, what it reads, writes, calls and records, and where its method is —, the operations
     the framework generated and who may call them, and which write without handing the write to
     a Feature."""
-    written = [(identity, one) for identity, one in operations if not _generated(one)]
-    generated = [one for _, one in operations if _generated(one)]
+    written = [(identity, one) for identity, one in operations if not is_generated(one)]
+    generated = [one for _, one in operations if is_generated(one)]
     start = _representative(operations)
     told = [
         {
@@ -216,7 +213,7 @@ def _writers(architecture: Mapping[str, Any], context: str) -> dict[str, set[str
     found: dict[str, set[str]] = {}
     for home, other in architecture["contexts"].items():
         for identity, one in other["use_cases"].items():
-            if _generated(one):
+            if is_generated(one):
                 continue
             if home == context:
                 told = one.get("interaction") or _local(identity, home)
@@ -245,7 +242,7 @@ def _domain(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
     elsewhere: dict[str, set[str]] = {}
     counted: set[tuple[str, str]] = set()
     for identity, one in use_cases.items():
-        if _generated(one):
+        if is_generated(one):
             continue
         told = one.get("interaction") or _local(identity, context)
         home = homes.get(told) or _home(one)  # where the use cases list it
@@ -303,7 +300,7 @@ def _by_entity(
     entry, after the rest."""
     grouped: dict[str, list[dict[str, Any]]] = {}
     for identity, one in use_cases.items():
-        if one["kind"] != "interaction" and not _generated(one):
+        if one["kind"] != "interaction" and not is_generated(one):
             grouped.setdefault(_home(one), []).append(_use_case(identity, one, context))
     for name, operations in sorted(_interactions(use_cases).items()):
         grouped.setdefault(_home(_representative(operations)), []).append(
@@ -432,7 +429,7 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
     """
     described = architecture["contexts"][context]
     use_cases: Mapping[str, Mapping[str, Any]] = described["use_cases"]
-    written = {identity: one for identity, one in use_cases.items() if not _generated(one)}
+    written = {identity: one for identity, one in use_cases.items() if not is_generated(one)}
     domain = _domain(architecture, context)
     events = _events(described, context)
     integrations = _integrations(architecture, context)
@@ -478,7 +475,7 @@ def _composition_view(architecture: Mapping[str, Any]) -> dict[str, Any]:
     complexity = architecture.get("complexity", {})
     rows = []
     for context, described in architecture["contexts"].items():
-        written = [one for one in described["use_cases"].values() if not _generated(one)]
+        written = [one for one in described["use_cases"].values() if not is_generated(one)]
         rows.append(
             {
                 "context": context,

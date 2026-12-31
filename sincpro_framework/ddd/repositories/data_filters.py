@@ -339,11 +339,6 @@ class DataFilters:
         ):
             yield
 
-    @staticmethod
-    def is_disabled(name: str) -> bool:
-        """Whether the execution in play turned the filter of that name off."""
-        return name in DataFilterState.current().disabled
-
     def active(self) -> list[DataFilter]:
         """The filters this execution applies to this store: its own, unless turned off, and
         the ones the execution applied — one of the same name in place of the store's."""
@@ -527,11 +522,3 @@ class DataFilters:
             missing = [named for named in reach.ids if named not in within]
             if missing:
                 raise one.refusal_of_reference(record, reach, missing)
-
-    def check_references(
-        self,
-        records: Iterable[tuple[Any, Container[str] | None]],
-        found: Callable[[type, Criteria, set[Any]], set[Any]],
-    ) -> None:
-        """`references_of` the records, judged at once — a write that is its own transaction."""
-        self.refuse_out_of_reach(self.references_of(records), found)

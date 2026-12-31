@@ -22,6 +22,7 @@ from collections.abc import Callable, Hashable, Iterable
 from datetime import timedelta
 from typing import Any
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.plugins.auth.access_control.domain.access import Access
 from sincpro_framework.plugins.auth.access_control.domain.access_policies import (
     AccessPolicies,
@@ -57,7 +58,6 @@ from sincpro_framework.plugins.auth.common.domain.permissions import (
     Permission,
     RoleRequirement,
     Rule,
-    command_name,
     declared_permissions,
 )
 from sincpro_framework.plugins.auth.common.infrastructure.event_publishing import (
@@ -252,7 +252,7 @@ class PolicyAdministration:
         3. Under the tenant's lease: who acts holds what it requires, and what it replaces.
         Final: written over the version read, and published (`AccessPolicyAdded`).
         """
-        name = command if isinstance(command, str) else command_name(command)
+        name = command if isinstance(command, str) else qualified_name(command)
         actor = current_identity()
         action = f"requiring more of {name}"
         self.policy.validate_tenant(actor, tenant, action)
@@ -287,7 +287,7 @@ class PolicyAdministration:
         """Nothing required of `command`'s use case at runtime in that scope any more — by
         whoever may administer it and holds what was required; published (`AccessPolicyRemoved`).
         Nothing when nothing was required."""
-        name = command if isinstance(command, str) else command_name(command)
+        name = command if isinstance(command, str) else qualified_name(command)
         actor = current_identity()
         action = f"releasing {name}"
         self.policy.validate_tenant(actor, tenant, action)

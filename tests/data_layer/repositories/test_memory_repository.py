@@ -13,7 +13,6 @@ import pytest
 from sincpro_framework import exceptions
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     All,
     Condition,
@@ -31,6 +30,11 @@ from sincpro_framework.ddd.criteria import (
 from sincpro_framework.ddd.entity import ArchivableMixin, AuditedMixin, Entity
 from sincpro_framework.ddd.entity.entity_collection import EntityCollection
 from sincpro_framework.ddd.entity.entity_meta import FieldType
+from sincpro_framework.ddd.exceptions import (
+    AggregateNotFound,
+    InvalidCriteria,
+    StaleAggregate,
+)
 
 
 @dataclass
@@ -145,7 +149,7 @@ def test_the_short_readings_answer_the_same_as_the_adapter(ledger, accounts):
         ledger.get_by(Accounts, kind="asset")
     with pytest.raises(exceptions.ProgrammingError):
         ledger.one(Accounts)
-    with pytest.raises(ddd_exceptions.AggregateNotFound):
+    with pytest.raises(AggregateNotFound):
         ledger.one(Accounts, Criteria(selection=Condition(field="code", value="nobody")))
 
 
@@ -156,7 +160,7 @@ def test_folds_are_answered_over_the_whole_result_set(ledger, accounts):
         "all": sum(one.balance for one in accounts),
         "top": max(one.balance for one in accounts),
     }
-    with pytest.raises(ddd_exceptions.InvalidCriteria):
+    with pytest.raises(InvalidCriteria):
         ledger.measures(Accounts, None, evil="pg_sleep:balance")
 
 
@@ -227,7 +231,7 @@ def test_saving_raises_the_version_and_refuses_a_stale_write(ledger):
     assert mine.version == 2 and isinstance(mine.updated_at, datetime)
 
     theirs.balance = 7
-    with pytest.raises(ddd_exceptions.StaleAggregate):
+    with pytest.raises(StaleAggregate):
         ledger.save(theirs)
 
 
@@ -585,7 +589,7 @@ def test_a_stale_write_is_refused_the_way_the_engine_refuses_it():
     repository.save(theirs)  # moves the version
 
     mine.balance = 999
-    with pytest.raises(ddd_exceptions.StaleAggregate, match="changed since it was read"):
+    with pytest.raises(StaleAggregate, match="changed since it was read"):
         repository.save(mine)
 
     stored = repository.get(Account, account.id)

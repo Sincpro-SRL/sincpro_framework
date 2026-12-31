@@ -39,7 +39,6 @@ FRAMEWORK_FILES = (
 LEFT_OUT = (
     "sincpro_framework.entrypoints.desktop.__main__",
     "sincpro_framework.entrypoints.desktop.delivery",
-    "sincpro_framework.observability.metrics.testing",
     "sincpro_framework.test_environment.unit",
     "sincpro_framework.test_environment",
     "IPython",

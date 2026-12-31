@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Annotated, Any
 from pydantic import BaseModel, Field
 
 from sincpro_framework.aio.async_threads import on_async_thread
-from sincpro_framework.common.failures import Problem, problem_of
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.entrypoints.adapters.mcp import exceptions
 from sincpro_framework.entrypoints.adapters.mcp.auth import (
@@ -23,6 +22,7 @@ from sincpro_framework.exceptions import FailureKind
 from sincpro_framework.introspection import metamodel_of
 from sincpro_framework.observability import process
 from sincpro_framework.plugins.tenancy import Tenancy
+from sincpro_framework.problem import Problem, problem_of
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:

@@ -32,10 +32,11 @@ from pydantic import Field
 
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.data_layer.store import ChangeNotices
-from sincpro_framework.ddd import IRepository
 from sincpro_framework.ddd.multi_language import MultiLanguage
+from sincpro_framework.ddd.repositories.uses_repository import UsesRepository
 from sincpro_framework.plugins.conversations.domain import exceptions
 from sincpro_framework.plugins.conversations.domain.channels import Channel, Delivery
+from sincpro_framework.plugins.conversations.domain.generic_arguments import generic_arguments
 from sincpro_framework.plugins.conversations.domain.message import (
     Message,
     MessageChange,
@@ -96,30 +97,6 @@ class MarkNotificationsRead[R: DataTransferObject](DataTransferObject):
     ids: list[str] = Field(default_factory=list)
 
 
-def _response(dto: Any) -> type:
-    """The response the DTO named in its base — `ResponseMyInbox` for a
-    `QueryMyInbox(Inbox[ResponseMyInbox])`."""
-    for klass in type(dto).__mro__:
-        generic = getattr(klass, "__pydantic_generic_metadata__", None) or {}
-        if generic.get("origin") in (Inbox, MarkNotificationsRead) and generic.get("args"):
-            return generic["args"][0]
-    raise exceptions.ProgrammingError(
-        f"{type(dto).__name__} names no response: class {type(dto).__name__}"
-        "(Inbox[ResponseMyInbox])"
-    )
-
-
-def _repository(feature: Any) -> IRepository:
-    """The dependency named `repository`, refused when the bus has none."""
-    repository = getattr(feature, "repository", None)
-    if not isinstance(repository, IRepository):
-        raise exceptions.ProgrammingError(
-            f"{type(feature).__name__} writes through the dependency named 'repository', and "
-            "the bus has none"
-        )
-    return repository
-
-
 def _told(notices: ChangeNotices, topic: str, position: str) -> None:
     """`topic` stands at `position` now, where the context saves its notices. What was stored
     stays stored when the notice cannot be told: a client streaming it reads the position
@@ -130,7 +107,7 @@ def _told(notices: ChangeNotices, topic: str, position: str) -> None:
         logger.warning(f"{topic}: its change was not told: {error}")
 
 
-class ConversationEvents(Feature):
+class ConversationEvents(UsesRepository, Feature):
     """What a conversation does once its messages changed: who follows it, who is told and
     through which channels, and — with a `summary_class` — what each record's conversation is
     now. Register it with the context's message event; override what the project decides."""
@@ -154,7 +131,7 @@ class ConversationEvents(Feature):
             def mentioned(self, event) -> list[str]:
                 return [ref.key for ref in event.mentions if ref.entity == "Member"]
         """
-        return [ref.key for ref in event.mentions if ref.entity == "User"]
+        return [mention.key for mention in event.mentions if mention.entity == "User"]
 
     def notifies(self, event: MessageEvent) -> bool:
         """Whether `event` tells anybody — a post, unless the project says otherwise."""
@@ -191,14 +168,14 @@ class ConversationEvents(Feature):
         the main timeline, where every follower's level decides."""
         if not event.thread_id:
             return None
-        return threads.participants(_repository(self), type(self).message_class, event)
+        return threads.participants(self.reads_from(), type(self).message_class, event)
 
     def execute(self, dto: Any) -> Any:
         """A message event: summed up when the class keeps summaries, and told to the followers
         when `notifies` says so — the deliveries sent and the inboxes told once committed."""
         if not isinstance(dto, MessageEvent):
             return None
-        repository = _repository(self)
+        repository = self.reads_from()
         bus = use_context().bus
         bounded_context = bus.label if bus is not None else ""
         summary_class = type(self).summary_class
@@ -233,7 +210,7 @@ class ConversationEvents(Feature):
         return None
 
 
-class NotificationInbox(Feature):
+class NotificationInbox(UsesRepository, Feature):
     """The caller's notifications: `Inbox` reads them, `MarkNotificationsRead` marks them."""
 
     notification_class: ClassVar[type[Notification]] = Notification
@@ -268,14 +245,14 @@ class NotificationInbox(Feature):
 
     def execute(self, dto: Any) -> Any:
         """An `Inbox` read, or a `MarkNotificationsRead` written."""
-        response = _response(dto)
+        response = generic_arguments(type(dto), Inbox, MarkNotificationsRead)[0]
         match dto:
             case Inbox():
                 bus = use_context().bus
                 topic = f"inbox:{bus.label if bus is not None else ''}:{self.recipient()}"
                 position = use_context().notices().positions([topic])[0].position
                 page, cursor, unread = reading.inbox(
-                    _repository(self),
+                    self.reads_from(),
                     type(self).notification_class,
                     self.recipient(),
                     dto.unread_only,
@@ -291,7 +268,7 @@ class NotificationInbox(Feature):
                 )
             case MarkNotificationsRead():
                 marked = reading.mark_notifications_read(
-                    _repository(self),
+                    self.reads_from(),
                     type(self).notification_class,
                     self.recipient(),
                     list(dto.ids),

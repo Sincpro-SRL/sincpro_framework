@@ -114,11 +114,11 @@ an entrypoint when the service needs one.
 | **Multi-tenancy** | Tenant resolution, memberships, isolation on every read and write, per-tenant settings, numbering, migrations and crons | [Tenancy](docs/application_components/identity/tenancy.md) |
 | **Events** | Domain events recorded with the change, published on commit, delivered in order over Kafka, RabbitMQ, Redis or NATS | [Domain events](docs/application_components/events.md) · [Brokers](docs/application_components/brokers.md) |
 | **Long-running work** | Pipelines of steps with retries and approvals, interactions with versioned state, record conversations, live changes | [Pipelines](docs/application_components/pipelines.md) · [Interactions](docs/application_components/interactions.md) · [Conversations](docs/application_components/conversations.md) |
-| **Reliability** | An HTTP client that retries only what may be repeated, query caching with invalidation on commit, idempotency, rate limits, circuit breakers, leases — on memory, Redis/Valkey, Memcached or DynamoDB | [Cache and idempotency](docs/application_components/reliability/cache-idempotency.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) · [HTTP client](docs/application_components/reliability/http-client.md) |
+| **Reliability** | An HTTP client that retries only what may be repeated, query caching with invalidation on commit, idempotency, rate limits, circuit breakers, leases — on memory, Redis/Valkey, Memcached or DynamoDB | [Cache](docs/application_components/reliability/cache.md) · [Idempotency](docs/application_components/reliability/idempotency.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) · [HTTP client](docs/application_components/reliability/http-client.md) |
 | **Entrypoints** | FastAPI/Starlette REST, JSON-RPC, gRPC, MCP, queues, crons, workers; published contracts and generated clients | [Entrypoints](docs/entrypoints/README.md) · [Contracts](docs/entrypoints/contracts.md) |
 | **Distribution** | Bounded contexts hosted by other services and called as if local, over gRPC or HTTP | [Remote bounded contexts](docs/entrypoints/remote-contexts.md) |
 | **Operations** | Migrations across contexts and stores, readiness, deployment, verification of a composed service | [Migrations](docs/core/persistence/migrations.md) · [Deploy a service](docs/entrypoints/deployment.md) · [Verify a service](docs/application_components/operate.md) |
-| **Data and files** | Analysis with pandas, polars or DuckDB over Arrow; object storage; AWS adapters | [Read models for analysis](docs/application_components/analytics.md) · [Object storage](docs/application_components/object-storage.md) |
+| **Data and files** | Analysis with pandas, polars or DuckDB over Arrow; object storage; AWS adapters | [Analyse and export](docs/application_components/analytics.md) · [Object storage](docs/application_components/object-storage.md) |
 | **Observability** | Traces, errors and metrics per use case, by default | [Observability](docs/application_components/observability.md) · [Metrics](docs/application_components/metrics.md) |
 | **Settings** | Typed settings per bounded context from YAML and the environment | [Settings](docs/core/settings.md) |
 
@@ -390,36 +390,25 @@ class PaymentFeature(Feature):
 
 #### Propagating context into a `ThreadPoolExecutor`
 
-- The node in play lives in a `ContextVar`, which is isolated **per OS thread**. A plain
-  `executor.submit(bus.execute, dto)` runs `execute` in a *new* thread that never saw it —
-  every Feature's `self.context` there is empty. `ContextExecutor` (from
-  `sincpro_framework.context`) hands each task the submitter's context on its own.
-- For a pool the project owns, `bus.thread_context()` on a built bus (`framework.bus` or
-  `self.feature_bus`, not `UseFramework` itself) answers the bus bound to the calling thread's
-  context (`in_context`) — pass its `.execute` (not the raw bus) to the executor instead.
-- Call `thread_context()` **once per task you submit**, not once for a whole batch: a captured
-  `contextvars.Context` can only be entered by one thread at a time, so sharing a single one
-  across concurrent workers raises `RuntimeError`.
+A thread starts with nothing of who submitted the work: every Feature's `self.context` there is
+empty. `ContextExecutor` is a pool that hands each task the submitter's context, and `in_context`
+wraps one function for a pool the project already has.
 
 ```python
-from concurrent.futures import ThreadPoolExecutor
+from sincpro_framework.context import ContextExecutor, in_context
 
-class SyncManyFeature(ApplicationService):
-    def execute(self, dto: SyncManyDTO) -> SyncManyResponse:
-        with ThreadPoolExecutor(max_workers=3) as executor:
-            futures = [
-                # captured here, in this thread, once per task
-                executor.submit(self.feature_bus.thread_context().execute, item_dto)
-                for item_dto in dto.items
-            ]
-            results = [f.result() for f in futures]
-        return SyncManyResponse(results=results)
+class SyncMany(ApplicationService):
+    def execute(self, dto: CommandSyncMany) -> ResponseSyncMany:
+        with ContextExecutor(max_workers=3) as pool:
+            results = list(pool.map(self.feature_bus.execute, dto.items))
+        return ResponseSyncMany(results=results)
+
+existing_pool.submit(in_context(self.feature_bus.execute), item)      # a pool of the project's
 ```
 
 #### Async fan-out with `get_async_bus()`
 
-- `thread_context()` is for **sync** code managing a `ThreadPoolExecutor` of its own. A caller
-  that is already `async def` (an async host handler, a script) fans out with
+- A caller that is already `async def` (an async host handler, a script) fans out with
   `framework.get_async_bus()`: get it **once** and await it from as many tasks as wanted — each
   call takes its own copy of the caller's context.
 - Each call runs on one of the bus's async threads — the pool REST, JSON-RPC, MCP, a queue and a
@@ -511,7 +500,7 @@ records changes, and a live stream can tell authorized clients which views to re
 Retries of a write can reuse the first answer through idempotency. A rate limiter bounds
 incoming traffic or paces calls out, and a circuit breaker pauses calls to a failing dependency.
 The composition chooses the stores used to share coordination between replicas.
-[Cache and idempotency](docs/application_components/reliability/cache-idempotency.md) · [Rate limiting](docs/application_components/reliability/rate-limits.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) · [HTTP client](docs/application_components/reliability/http-client.md)
+[Idempotency](docs/application_components/reliability/idempotency.md) · [Cache](docs/application_components/reliability/cache.md) · [Rate limiting](docs/application_components/reliability/rate-limits.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) · [HTTP client](docs/application_components/reliability/http-client.md)
 
 Object storage keeps file bytes behind a port. The application can create uploads, publish
 a URL for object access and clean up expired objects. AWS adapters implement ports for services
@@ -536,7 +525,7 @@ See [docs/application_components/brokers.md](docs/application_components/brokers
 
 ### Caching
 
-See [Cache and idempotency](docs/application_components/reliability/cache-idempotency.md).
+See [Cache](docs/application_components/reliability/cache.md) and [Idempotency](docs/application_components/reliability/idempotency.md).
 
 - Infrastructure the use case never sees: the composition says which Queries cache their answers —
   `bus.cache.queries(Query, QueryCachePolicy(ttl=…))`.
@@ -1262,9 +1251,9 @@ builds through mapping, queries, hooks, transactions and events. Its examples ru
 | Filter, order, page, aggregate or choose which archived rows to include | [Criteria and query semantics](docs/core/persistence/criteria.md) |
 | Group writes, lock rows or recover from contention | [Transactions, concurrency and recovery](docs/core/persistence/transactions.md) |
 | Control record visibility and what can be read or written | [Row scope, fields and archive lifecycle](docs/core/persistence/access.md) |
-| Apply a policy around repository operations | [Hooks](docs/core/persistence/hooks.md), [rules](docs/core/persistence/rules.md) |
+| Say what an entity computes and what has to be true of it, or ask another system before each write | [Rules of an entity](docs/core/persistence/rules.md), [hooks](docs/core/persistence/hooks.md) |
 | Track changes, reconstruct an aggregate or deliver committed events | [Domain events and delivery](docs/application_components/events.md), [billing repository guide](docs/core/persistence/guide.md) |
-| Extend an aggregate from another module | [Entity extensions](docs/core/persistence/extensions.md), [fiscal invoice example](docs/core/persistence/fiscal-extension.md) |
+| Add fields to an aggregate of another module, without editing it | [Entity extensions](docs/core/persistence/extensions.md) |
 
 ### Active Record
 
@@ -1387,7 +1376,7 @@ polars.DataFrame(sales)                                              # or sales.
 | Out | Parquet, Arrow IPC, columnar JSON with exact decimals, `__arrow_c_stream__`; `version` is an ETag |
 | Extra | the core needs nothing; Parquet and Arrow need `[data-analysis]` (pyarrow) |
 
-The whole of it, runnable: [Read models for analysis](docs/application_components/analytics.md).
+The whole of it, runnable: [Analyse and export](docs/application_components/analytics.md).
 
 ## Runtime use cases
 
@@ -1413,7 +1402,7 @@ registry.execute("sincpro_runtime.billing.quote.CommandQuote", {"amount": 100})
 | Code | a stored use case imports the code's Commands, calls its Features, `replaces=` one of them |
 | Store | `UseCaseStore` (`active`, `save`) — `InMemoryUseCases` in the core, `DatabaseUseCases` in `orm` (`[sqlalchemy]`), or yours |
 
-The whole of it, runnable: [Load use cases at runtime](docs/application_components/runtime-use-cases.md).
+The whole of it, runnable: [Load use cases while the service runs](docs/application_components/runtime-use-cases.md).
 
 ## 📖 Documentation: living specifications
 
@@ -1524,8 +1513,7 @@ The bus always instruments. Extras and env vars only decide **where** data goes.
   from an upstream `traceparent`, or with explicit IDs.
 
 [Observability](docs/application_components/observability.md) ·
-[Execution metrics](docs/application_components/metrics.md) ·
-[Attributes on execution spans](docs/application_components/span-attributes.md) ·
+[Measure a use case, and describe each run](docs/application_components/metrics.md) ·
 [Failures and error handlers](docs/core/failures.md)
 
 ## Configuration or settings
@@ -1680,7 +1668,7 @@ The [CI matrix](.github/workflows/02-check_code.yaml) covers Python 3.12, 3.13 a
 The matrix uses the regular interpreter builds. The original free-threading investigation
 found differences in two places: native extensions can enable the GIL on import, and a
 worker thread can inherit context depending on the interpreter build. The thread-context tests
-exercise the regular builds' behavior. `ContextExecutor` and `thread_context()` capture
-context explicitly for the work a caller submits. [Async callers](docs/core/async.md) · [Thread-context tests](tests/context/test_thread_context.py)
+exercise the regular builds' behavior. `ContextExecutor` and `in_context` capture context
+explicitly for the work a caller submits. [Async callers](docs/core/async.md) · [Tests of a pool](tests/context/test_a_pool_of_the_project.py)
 
 [License](LICENSE.md)

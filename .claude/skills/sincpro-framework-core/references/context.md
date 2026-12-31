@@ -64,8 +64,6 @@ ContextThread(target=refresh).start()
 existing_pool.submit(in_context(refresh), arg)
 ```
 
-`bus.thread_context().execute` still works (one per task) for existing code.
-
 - **Async fan-out:** `framework.get_async_bus()` returns a stateless `AsyncBus` that runs each
   call on the bus's async threads (its own `async_threads=`, else the process's
   `SINCPRO_FRAMEWORK_ASYNC_THREADS`, 40), in a copy of the

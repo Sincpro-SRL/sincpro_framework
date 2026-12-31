@@ -8,8 +8,7 @@ import json
 import pytest
 from sqlalchemy import event
 
-from sincpro_framework import UseFramework
-from sincpro_framework.common.failures import problem_of
+from sincpro_framework import UseFramework, problem_of
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -24,7 +23,7 @@ from sincpro_framework.ddd import (
     Specification,
     Through,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import AggregateNotFound, ClientError, InvalidValue
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
@@ -387,7 +386,7 @@ def test_a_rule_judges_the_customer_the_form_chose(store: Store, desk):
     assert [one.message for one in previewed.warnings] == ["Poor buys up to 100"]
     assert previewed.values["customer"] == {"id": "poor", "name": "Poor"}
 
-    refused = pytest.raises(ddd_exceptions.ClientError, match="Poor buys up to 100")
+    refused = pytest.raises(ClientError, match="Poor buys up to 100")
     with refused, store.context():
         desk(
             CommandEditOrder(
@@ -597,7 +596,7 @@ def test_a_draft_is_judged_by_the_customer_it_chose(desk):
         ResponseEditOrder,
     )
     with DataFilters.applied(OnlyTheNorth()):
-        with pytest.raises(ddd_exceptions.AggregateNotFound):
+        with pytest.raises(AggregateNotFound):
             desk(QueryGetOrder(id="o1", draft=True), ResponseOrder)
         assert desk(QueryListOrders(drafts=True), ResponseOrders).orders == []
 
@@ -718,7 +717,7 @@ def test_a_page_of_the_items_is_refused_and_nothing_is_lost(store: Store, desk):
     if page["cursor"] is None:
         page["cursor"] = "the page a store that cuts it would answer"
 
-    with pytest.raises(ddd_exceptions.InvalidValue, match="sent as a page") as refused:
+    with pytest.raises(InvalidValue, match="sent as a page") as refused:
         desk(
             CommandEditParcel(id="p1", values={"items": page}, action=EditAction.SAVE),
             ResponseEditParcel,

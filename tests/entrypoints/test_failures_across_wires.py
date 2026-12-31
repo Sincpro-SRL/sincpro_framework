@@ -8,7 +8,7 @@ every use case's schema.
 """
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import grpc
@@ -19,15 +19,26 @@ from google.rpc import error_details_pb2
 from grpc_status import rpc_status
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.common.failures import (
-    GUIDANCE_OF,
+from sincpro_framework import (
+    DataTransferObject,
+    Feature,
+    NextStep,
+    UseFramework,
+    exceptions,
     problem_of,
-    refined_failure_kind,
 )
-from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.entrypoints import GrpcGateway, RestGateway, RpcGateway
+from sincpro_framework.common.failures import GUIDANCE_OF, refined_failure_kind
+from sincpro_framework.data_layer.caching.domain.exceptions import (
+    AlreadyInProgress,
+    KeyReused,
+)
+from sincpro_framework.ddd.exceptions import DomainError, DuplicateAggregate, StaleAggregate
+from sincpro_framework.entrypoints import (
+    FastApiGateway,
+    GrpcGateway,
+    RestGateway,
+    RpcGateway,
+)
 from sincpro_framework.entrypoints.adapters.fastapi import install_problem_handlers
 from sincpro_framework.entrypoints.adapters.grpc.wire import scalar_to_struct
 from sincpro_framework.entrypoints.adapters.mcp.mcp import told_to_the_model, tool_function
@@ -37,13 +48,13 @@ from sincpro_framework.entrypoints.adapters.rpc.errors import (
     INTERNAL_ERROR,
     NOT_FOUND,
 )
-from sincpro_framework.entrypoints.domain.surface import Exposure
+from sincpro_framework.entrypoints.domain.surface import Exposure, Profile
 from sincpro_framework.entrypoints.infrastructure import json_schema
 
 RAISED = {
-    "domain": ddd_exceptions.DomainError("an invoice has to balance"),
-    "stale": ddd_exceptions.StaleAggregate("invoice F-1 was written by someone else"),
-    "duplicate": ddd_exceptions.DuplicateAggregate("invoice F-1 already exists"),
+    "domain": DomainError("an invoice has to balance"),
+    "stale": StaleAggregate("invoice F-1 was written by someone else"),
+    "duplicate": DuplicateAggregate("invoice F-1 already exists"),
     "internal": RuntimeError("postgres://admin:hunter2@db"),
 }
 
@@ -76,7 +87,7 @@ def test_each_failure_is_one_kind() -> None:
     ]
 
 
-class InvoiceNotFound(ddd_exceptions.DomainError):
+class InvoiceNotFound(DomainError):
     failure_kind = exceptions.FailureKind.NOT_FOUND
 
 
@@ -93,8 +104,8 @@ def test_every_base_says_its_own_kind_and_a_subclass_may_say_another() -> None:
         exceptions.ClientError("a request that does not validate"),
         exceptions.ServiceUnavailableError("the database did not answer"),
         exceptions.OutcomeUnknownError("sent, and no answer came back"),
-        caching_exceptions.AlreadyInProgress("k"),
-        caching_exceptions.KeyReused("k"),
+        AlreadyInProgress("k"),
+        KeyReused("k"),
         InvoiceNotFound("F-9"),
         ZeroDivisionError("a crash"),
     ]
@@ -295,6 +306,52 @@ def test_one_failure_says_the_same_kind_next_step_guidance_and_wait_on_every_wir
         info.metadata["guidance"],
         retry.retry_delay.seconds,
     ) == (*expected[:3], 30)
+
+
+type Told = tuple[dict[str, Any], dict[str, Any]]
+"""What a wire answered a failed call with, and what its document says it answers."""
+
+
+def _told_by_fastapi(payload: dict[str, Any]) -> Told:
+    app = FastApiGateway({"billing": _billing()}, profile=Profile.RPC).app()
+    answered = TestClient(app).post("/billing/command-fail", json=payload)
+    return answered.json(), app.openapi()["components"]["schemas"]["Problem"]
+
+
+def _told_by_rest(payload: dict[str, Any]) -> Told:
+    gateway = RestGateway({"billing": _billing()})
+    answered = TestClient(gateway.app()).post("/billing/command-fail", json=payload)
+    described = gateway.openapi()["components"]["schemas"]["Error"]
+    return answered.json()["error"], described["properties"]["error"]
+
+
+def _told_by_json_rpc(payload: dict[str, Any]) -> Told:
+    rpc = _rpc_catalog()
+    answered = rpc.handle(
+        {"jsonrpc": "2.0", "id": 1, "method": "billing.fail", "params": payload}
+    )
+    assert isinstance(answered, dict)
+    return answered["error"]["data"], rpc.discover()["components"]["schemas"]["ErrorData"]
+
+
+@pytest.mark.parametrize("told_by", [_told_by_fastapi, _told_by_rest, _told_by_json_rpc])
+@pytest.mark.parametrize(
+    "payload",
+    [{"how": "domain"}, {"how": "not_found"}, {"how": "down"}, {"how": "internal"}, {}],
+    ids=["domain", "not_found", "down", "internal", "invalid"],
+)
+def test_a_failure_answers_what_the_document_of_its_wire_says(
+    told_by: Callable[[dict[str, Any]], Told], payload: dict[str, Any]
+) -> None:
+    """A document that promised a member nobody sends, and kept quiet the next step every failure
+    carries, made a generated client blind to it."""
+    jsonschema = pytest.importorskip("jsonschema")
+    told, described = told_by(payload)
+
+    jsonschema.Draft202012Validator(described).validate(told)
+    besides = set(told) - set(described["properties"])
+    assert [one for one in besides if f"`{one}`" not in described["description"]] == []
+    assert set(described["properties"]["next_step"]["enum"]) == set(NextStep)
 
 
 def test_one_failure_names_the_trace_it_is_found_by_on_every_wire(

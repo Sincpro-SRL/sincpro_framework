@@ -21,7 +21,7 @@ from sincpro_framework.ddd import (
     ImportFormat,
     ResponseImport,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import ImportRefused
 from sincpro_framework.ddd.importing.imports import written_relations
 
 
@@ -119,7 +119,7 @@ def test_a_key_to_a_record_with_a_text_identity_finds_it_by_its_id():
 
 
 def test_a_key_to_a_text_identity_no_record_holds_is_refused_naming_it():
-    with pytest.raises(ddd_exceptions.ImportRefused, match="no Organo has id 'ASAMBLEA'"):
+    with pytest.raises(ImportRefused, match="no Organo has id 'ASAMBLEA'"):
         bus_with(MemoryRepository())(
             CommandImportMiembros(
                 content=json_of([{"organo_id": "ASAMBLEA", "nombre": "Ana"}]),

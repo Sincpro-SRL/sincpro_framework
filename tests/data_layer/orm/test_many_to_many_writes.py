@@ -11,8 +11,7 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Table, Text, select
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework, exceptions
-from sincpro_framework.common.failures import problem_of
+from sincpro_framework import UseFramework, exceptions, problem_of
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -25,13 +24,13 @@ from sincpro_framework.ddd import (
     ResponseEdit,
     Specification,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.relation_attribute import (
     RelationAttribute,
     relation_attribute,
 )
 from sincpro_framework.ddd.entity.relations import RelationKind
+from sincpro_framework.ddd.exceptions import InvalidValue
 
 
 @dataclass
@@ -343,7 +342,7 @@ def test_a_form_that_drops_a_label_unlinks_it(store, labels):
 def test_a_label_that_does_not_exist_is_answered_pointing_at_it(store, labels):
     bus = a_help_desk(store)
 
-    with pytest.raises(ddd_exceptions.InvalidValue) as refused:
+    with pytest.raises(InvalidValue) as refused:
         saved(bus, values={"subject": "x", "labels": [labels["urgent"].id, "no-such-label"]})
 
     [error] = problem_of(refused.value).errors
@@ -354,7 +353,7 @@ def test_a_label_that_does_not_exist_is_answered_pointing_at_it(store, labels):
 def test_a_label_is_never_created_from_the_ticket_form(store, labels):
     bus = a_help_desk(store)
 
-    with pytest.raises(ddd_exceptions.InvalidValue, match="never creates one") as refused:
+    with pytest.raises(InvalidValue, match="never creates one") as refused:
         saved(bus, values={"subject": "x", "labels": [{"name": "brand new"}]})
 
     assert problem_of(refused.value).errors[0].pointer == "#/values/labels/0"

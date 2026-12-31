@@ -279,16 +279,16 @@ def test_a_revoked_session_or_a_subject_signed_out_is_refused() -> None:
         provider.authenticate(bearer(mint(claims(sid="sid-2", iat=NOW - 5))))
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
 
 
 def test_the_identity_goes_through_its_resolvers() -> None:
     provider = JwtProvider(
-        issuer(), resolvers=[RolePermissions({"accountant": {Perm.ISSUE}})]
+        issuer(), resolvers=[RolePermissions({"accountant": {BillingPermission.ISSUE}})]
     )
     identity = provider.authenticate(bearer(mint(claims())))
-    assert identity is not None and identity.permissions == {Perm.ISSUE}
+    assert identity is not None and identity.permissions == {BillingPermission.ISSUE}
 
 
 def test_a_refusal_says_where_to_get_a_token() -> None:
@@ -315,7 +315,7 @@ def test_a_refusal_says_where_to_get_a_token() -> None:
 class TestJwtProviderContract(AuthProviderContract):
     def make_provider(self) -> AuthProvider:
         return JwtProvider(
-            issuer(), resolvers=[RolePermissions({"accountant": {Perm.ISSUE}})]
+            issuer(), resolvers=[RolePermissions({"accountant": {BillingPermission.ISSUE}})]
         )
 
     def accepted(self) -> Credentials:
@@ -328,7 +328,7 @@ class TestJwtProviderContract(AuthProviderContract):
         return bearer(mint(claims(exp=NOW - 120)))
 
     def granted_permission(self) -> str | None:
-        return Perm.ISSUE
+        return BillingPermission.ISSUE
 
 
 class CommandIssue(DataTransferObject):
@@ -340,15 +340,18 @@ class Issued(DataTransferObject):
 
 
 def test_a_project_app_answers_an_expired_token_401_saying_why() -> None:
-    auth = AccessControl[Perm](
+    auth = AccessControl[BillingPermission](
         providers=[
-            JwtProvider(issuer(), resolvers=[RolePermissions({"accountant": {Perm.ISSUE}})])
+            JwtProvider(
+                issuer(),
+                resolvers=[RolePermissions({"accountant": {BillingPermission.ISSUE}})],
+            )
         ]
     )
     billing = UseFramework("jwt-billing", log_after_execution=False)
 
     @billing.feature(CommandIssue)
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     class Issue(Feature):
         def execute(self, dto: CommandIssue) -> Issued:
             return Issued(by=security.identity.subject)

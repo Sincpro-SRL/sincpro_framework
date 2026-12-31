@@ -108,9 +108,9 @@ def _structured(mapper: Mapper[Any]) -> dict[str, TypeEngine[Any]]:
         found = (
             columns,
             {
-                prop.key: prop.columns[0].type
-                for prop in columns
-                if not isinstance(prop.columns[0].type, SCALAR_COLUMNS)
+                attribute.key: attribute.columns[0].type
+                for attribute in columns
+                if not isinstance(attribute.columns[0].type, SCALAR_COLUMNS)
             },
         )
         STRUCTURED[mapper] = found

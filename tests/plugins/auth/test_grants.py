@@ -61,7 +61,7 @@ def as_the_platform() -> Iterator[None]:
         yield
 
 
-class P(Permission):
+class BillingPermission(Permission):
     READ = "billing.invoice.read"
     ISSUE = "billing.invoice.issue"
     APPROVE = "billing.payment.approve"
@@ -70,19 +70,30 @@ class P(Permission):
 
 accounting = Category("accounting", "Accounting", sequence=1)
 invoicing = Privilege("invoicing", "Invoicing", category=accounting, placeholder="No access")
-clerk = Role("billing.clerk", "Clerk", grants={P.READ}, privilege=invoicing, sequence=10)
+clerk = Role(
+    "billing.clerk",
+    "Clerk",
+    grants={BillingPermission.READ},
+    privilege=invoicing,
+    sequence=10,
+)
 manager = Role(
     "billing.manager",
     "Manager",
-    grants={P.ISSUE},
+    grants={BillingPermission.ISSUE},
     implies=(clerk,),
     privilege=invoicing,
     sequence=20,
 )
-approver = Role("billing.approver", "Approver", grants={P.APPROVE}, implies=(manager,))
-portal = Role("portal", "Portal", grants={P.PORTAL}, disjoint={"billing.clerk"})
+approver = Role(
+    "billing.approver", "Approver", grants={BillingPermission.APPROVE}, implies=(manager,)
+)
+portal = Role(
+    "portal", "Portal", grants={BillingPermission.PORTAL}, disjoint={"billing.clerk"}
+)
 catalog = GrantCatalog(
-    [approver, portal], entitlements=[Entitlement("e-invoicing", gates={P.ISSUE})]
+    [approver, portal],
+    entitlements=[Entitlement("e-invoicing", gates={BillingPermission.ISSUE})],
 )
 
 
@@ -92,7 +103,11 @@ def test_a_role_grants_what_it_implies_transitively() -> None:
         "billing.manager",
         "billing.clerk",
     }
-    assert catalog.permissions_of({"billing.approver"}) == {P.READ, P.ISSUE, P.APPROVE}
+    assert catalog.permissions_of({"billing.approver"}) == {
+        BillingPermission.READ,
+        BillingPermission.ISSUE,
+        BillingPermission.APPROVE,
+    }
     assert catalog.permissions_of({"offline_access"}) == frozenset()
     assert catalog.closure({"offline_access"}) == {"offline_access"}
 
@@ -110,11 +125,13 @@ def test_disjoint_roles_and_two_levels_of_one_privilege_conflict() -> None:
 
 
 def test_a_catalog_that_cannot_hold_is_a_programming_error() -> None:
-    loose = Role("billing.manager", grants={P.ISSUE}, privilege=invoicing, sequence=20)
+    loose = Role(
+        "billing.manager", grants={BillingPermission.ISSUE}, privilege=invoicing, sequence=20
+    )
     with pytest.raises(exceptions.ProgrammingError, match="does not imply"):
         GrantCatalog([clerk, loose])
     with pytest.raises(exceptions.ProgrammingError, match="two roles"):
-        GrantCatalog([clerk, Role("billing.clerk", grants={P.ISSUE})])
+        GrantCatalog([clerk, Role("billing.clerk", grants={BillingPermission.ISSUE})])
     with pytest.raises(exceptions.ProgrammingError, match="nobody declared"):
         GrantCatalog([Role("a", disjoint={"ghost"})])
 
@@ -135,12 +152,12 @@ def test_the_catalog_describes_itself_for_an_administration_screen() -> None:
         "billing.manager",
     ]
     assert described.other_roles == ["billing.approver", "portal"]
-    assert described.entitlements == {"e-invoicing": [P.ISSUE]}
+    assert described.entitlements == {"e-invoicing": [BillingPermission.ISSUE]}
 
 
 def test_a_role_permissions_table_becomes_a_catalog() -> None:
     table = RolePermissions(
-        {"accountant": {P.ISSUE}, "viewer": {P.READ}},
+        {"accountant": {BillingPermission.ISSUE}, "viewer": {BillingPermission.READ}},
         implies={"accountant": {"viewer"}, "viewer": {"accountant"}},
     )
     built = GrantCatalog.from_role_permissions(table)
@@ -211,9 +228,15 @@ def test_token_roles_and_assigned_roles_both_grant() -> None:
     from_token = resolver.resolve(
         Identity.user("user:bea", tenant="bo", roles={"app:billing"})
     )
-    assert from_token.permissions == {P.READ} and from_token.roles == {"billing.clerk"}
+    assert from_token.permissions == {BillingPermission.READ} and from_token.roles == {
+        "billing.clerk"
+    }
     assigned = resolver.resolve(Identity.user("user:ana", tenant="bo"))
-    assert assigned.permissions == {P.READ, P.ISSUE, P.APPROVE}
+    assert assigned.permissions == {
+        BillingPermission.READ,
+        BillingPermission.ISSUE,
+        BillingPermission.APPROVE,
+    }
 
 
 def test_scopes_cap_a_third_party_client_never_the_services_own() -> None:
@@ -222,8 +245,12 @@ def test_scopes_cap_a_third_party_client_never_the_services_own() -> None:
     held = Identity.user("user:ana", roles={"billing.approver"}, scopes={"billing:read"})
     third = resolver.resolve(held.model_copy(update={"client": "reports-app"}))
     own = resolver.resolve(held.model_copy(update={"client": "billing-web"}))
-    assert third.permissions == {P.READ}
-    assert own.permissions == {P.READ, P.ISSUE, P.APPROVE}
+    assert third.permissions == {BillingPermission.READ}
+    assert own.permissions == {
+        BillingPermission.READ,
+        BillingPermission.ISSUE,
+        BillingPermission.APPROVE,
+    }
     assert third.roles == {"billing.clerk"}  # a role is held only while all it grants is
     assert own.roles == {"billing.approver", "billing.manager", "billing.clerk"}
 
@@ -234,9 +261,12 @@ def test_a_tenant_without_the_entitlement_is_never_granted_what_it_gates() -> No
         grants.assign(Assignment(subject="user:ana", tenant=tenant, role="billing.manager"))
     grants.entitle("bo", "e-invoicing")
     resolver = GrantResolver(catalog, grants, entitlements=True)
-    assert P.ISSUE in resolver.resolve(Identity.user("user:ana", tenant="bo")).permissions
+    assert (
+        BillingPermission.ISSUE
+        in resolver.resolve(Identity.user("user:ana", tenant="bo")).permissions
+    )
     not_entitled = resolver.resolve(Identity.user("user:ana", tenant="pe"))
-    assert not_entitled.permissions == {P.READ}
+    assert not_entitled.permissions == {BillingPermission.READ}
     assert not_entitled.roles == {"billing.clerk"}
 
 
@@ -276,7 +306,7 @@ def test_without_revocations_an_assignment_holds_once_the_cache_lapses() -> None
     grants.assign(Assignment(subject="user:ana", tenant="bo", role="billing.clerk"))
     assert resolver.resolve(ana).permissions == frozenset()
     clock.advance(minutes=5)
-    assert resolver.resolve(ana).permissions == {P.READ}
+    assert resolver.resolve(ana).permissions == {BillingPermission.READ}
 
 
 ISSUER = "https://auth.acme.bo/realms/acme"
@@ -304,11 +334,11 @@ def test_a_role_taken_away_holds_on_the_very_next_call() -> None:
         ),
         resolvers=[GrantResolver(catalog, grants, revocations=revocations)],
     )
-    auth = AccessControl[P](providers=[provider])
+    auth = AccessControl[BillingPermission](providers=[provider])
     billing = UseFramework("grants-billing", log_after_execution=False)
 
     @billing.feature(CommandIssue)
-    @auth.requires(P.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     class Issue(Feature):
         def execute(self, dto: CommandIssue) -> Issued:
             return Issued(by=security.identity.subject)
@@ -383,10 +413,10 @@ def test_the_revocation_check_and_the_resolver_share_one_read() -> None:
     credentials = Credentials(transport="http", headers={"authorization": f"Bearer {token}"})
     store.reads = 0
     identity = provider.authenticate(credentials)
-    assert identity is not None and P.ISSUE in identity.permissions
+    assert identity is not None and BillingPermission.ISSUE in identity.permissions
     assert store.reads == 1
     admin.withdraw("bo", "e-invoicing")
     store.reads = 0
     identity = provider.authenticate(credentials)
-    assert identity is not None and P.ISSUE not in identity.permissions
+    assert identity is not None and BillingPermission.ISSUE not in identity.permissions
     assert store.reads == 1

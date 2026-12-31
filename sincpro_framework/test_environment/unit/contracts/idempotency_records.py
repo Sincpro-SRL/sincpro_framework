@@ -61,7 +61,10 @@ class IdempotencyRecordsContract:
             with lock:
                 won.append(claimed)
 
-        threads = [threading.Thread(target=race, args=(f"o{n}",)) for n in range(self.racers)]
+        threads = [
+            threading.Thread(target=race, args=(f"o{number}",))
+            for number in range(self.racers)
+        ]
         for thread in threads:
             thread.start()
         for thread in threads:

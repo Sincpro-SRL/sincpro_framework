@@ -15,7 +15,8 @@ A handler that only watches errors must end with `raise`: what it returns is the
 
 from typing import TYPE_CHECKING, Any, Callable, Sequence, TypeAlias
 
-from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, Placement, name_of, ordered
+from sincpro_framework.common.naming import qualified_name
+from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, Placement, ordered
 
 if TYPE_CHECKING:
     from sincpro_framework.ioc import FrameworkContainer
@@ -54,9 +55,9 @@ def compose_handler(
         """`handler`'s answer — or, when it raised, the next link's answer to that error."""
         try:
             return handler(error)
-        except Exception as exc:
+        except Exception as raised:
             if next_handler:
-                return next_handler(exc)
+                return next_handler(raised)
             raise
 
     return _wrapped
@@ -77,8 +78,8 @@ def build_error_handler_chain(handlers: list[ErrorHandler]) -> ErrorHandler | No
     if not handlers:
         return None
     chain: ErrorHandler | None = None
-    for h in reversed(handlers):
-        chain = compose_handler(h, chain)
+    for handler in reversed(handlers):
+        chain = compose_handler(handler, chain)
     return chain
 
 
@@ -87,7 +88,7 @@ class BusErrorHandlersMixin:
     application service — each in the order every extension point uses, handed to the buses
     when they are built."""
 
-    _sp_container: "FrameworkContainer"
+    _container: "FrameworkContainer"
 
     if TYPE_CHECKING:
 
@@ -107,11 +108,9 @@ class BusErrorHandlersMixin:
     def _add_error_handlers_provided_by_user(self):
         """Each chain handed to the bus it answers for — `None` too, so a generation built after
         every handler of a chain was switched off answers with none."""
-        self._sp_container.framework_bus.add_attributes(
-            handle_error=self.global_error_handler
-        )
-        self._sp_container.feature_bus.add_attributes(handle_error=self.feature_error_handler)
-        self._sp_container.app_service_bus.add_attributes(
+        self._container.framework_bus.add_attributes(handle_error=self.global_error_handler)
+        self._container.feature_bus.add_attributes(handle_error=self.feature_error_handler)
+        self._container.app_service_bus.add_attributes(
             handle_error=self.app_service_error_handler
         )
 
@@ -132,7 +131,7 @@ class BusErrorHandlersMixin:
             ).notes
         ]
         return notes + [
-            f"{name_of(handler)} is switched off, but it is not registered here"
+            f"{qualified_name(handler)} is switched off, but it is not registered here"
             for handler in self._error_handlers_off
             if handler not in registered
         ]
@@ -170,7 +169,7 @@ class BusErrorHandlersMixin:
             raise TypeError("The handler must be a callable")
         placements.append(Placement(handler, sequence, tuple(before), tuple(after), replaces))
         self._apply_error_chains()
-        self._registered(replay, f"error handler {name_of(handler)}")
+        self._registered(replay, f"error handler {qualified_name(handler)}")
 
     def without_error_handler(self, handler: ErrorHandler) -> None:
         """Switch off an error handler of any of the three kinds — one registered later too;
@@ -180,7 +179,7 @@ class BusErrorHandlersMixin:
         self._apply_error_chains()
         self._registered(
             lambda bus: bus.without_error_handler(handler),
-            f"switching off error handler {name_of(handler)}",
+            f"switching off error handler {qualified_name(handler)}",
         )
 
     def add_global_error_handler(

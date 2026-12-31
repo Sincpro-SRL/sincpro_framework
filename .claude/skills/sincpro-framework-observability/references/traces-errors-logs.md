@@ -1,7 +1,7 @@
 # Traces, errors and logs
 
 The long form, in the framework repo: `docs/application_components/observability.md`,
-`docs/application_components/span-attributes.md`, `docs/core/failures.md`.
+`docs/application_components/metrics.md`, `docs/core/failures.md`.
 
 ## What runs with no extra
 

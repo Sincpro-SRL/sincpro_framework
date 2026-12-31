@@ -23,7 +23,7 @@ from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvi
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 
 
-class P(Permission):
+class BillingPermission(Permission):
     APPROVE = "billing.payment.approve"
 
 
@@ -39,12 +39,15 @@ class Answer(DataTransferObject):
     by: str = ""
 
 
-def guarded() -> tuple[UseFramework, AccessControl[P]]:
-    auth = AccessControl[P](clock=lambda: NOW.timestamp())
+def guarded() -> tuple[UseFramework, AccessControl[BillingPermission]]:
+    auth = AccessControl[BillingPermission](clock=lambda: NOW.timestamp())
     billing = UseFramework("step-up-billing", log_after_execution=False)
 
     @billing.feature(CommandApprove)
-    @auth.requires(P.APPROVE, auth.assurance(methods={"mfa"}, max_age=timedelta(minutes=5)))
+    @auth.requires(
+        BillingPermission.APPROVE,
+        auth.assurance(methods={"mfa"}, max_age=timedelta(minutes=5)),
+    )
     class Approve(Feature):
         def execute(self, dto: CommandApprove) -> Answer:
             return Answer(by=security.identity.subject)
@@ -60,7 +63,7 @@ def guarded() -> tuple[UseFramework, AccessControl[P]]:
 
 
 def person(methods: set[str], minutes_ago: int, level: str | None = None) -> Identity:
-    return Identity.user("user:ana", permissions={P.APPROVE}).model_copy(
+    return Identity.user("user:ana", permissions={BillingPermission.APPROVE}).model_copy(
         update={
             "assurance": Assurance(level=level, methods=frozenset(methods)),
             "authenticated_at": NOW - timedelta(minutes=minutes_ago),
@@ -79,7 +82,7 @@ def test_a_strong_recent_authentication_is_let_through() -> None:
     [
         (person({"pwd"}, minutes_ago=2), "mfa required"),
         (person({"pwd", "mfa"}, minutes_ago=30), "a recent authentication required"),
-        (Identity.user("user:ana", permissions={P.APPROVE}), "mfa required"),
+        (Identity.user("user:ana", permissions={BillingPermission.APPROVE}), "mfa required"),
     ],
 )
 def test_too_weak_or_too_old_is_asked_to_step_up_never_forbidden(

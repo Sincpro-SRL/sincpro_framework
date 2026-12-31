@@ -144,7 +144,7 @@ store.save(RuntimeUseCase(name="echo", source=ECHO))
 registry = BusRegistry(bus, store)
 assert registry.execute("core-only.CommandEcho", {"said": "hi"}).said == "hi"
 
-from dataclasses import dataclass as _dataclass
+from dataclasses import dataclass
 from sincpro_framework.data_layer.caching import QueryCachePolicy
 from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
@@ -153,7 +153,7 @@ from sincpro_framework.ddd import Entity
 from sincpro_framework.data_layer.repositories import MemoryRepository
 
 
-@_dataclass
+@dataclass
 class Note(Entity):
     text: str = ""
 
@@ -209,19 +209,19 @@ from sincpro_framework.plugins.auth.server.adapters.service_tokens import Servic
 from sincpro_framework.test_environment.unit import AuthProviderContract, granting
 
 
-class Perm(Permission):
+class PingPermission(Permission):
     PING = "core.ping"
 
 
 keys = InMemoryApiKeys()
-secret = keys.issue(ApiKey(subject="apikey:bot", permissions={Perm.PING}))
+secret = keys.issue(ApiKey(subject="apikey:bot", permissions={PingPermission.PING}))
 tokens = ServiceTokenProvider("core", {"k": "shared"})
-auth = AccessControl[Perm](providers=[ApiKeyProvider(keys), tokens])
+auth = AccessControl[PingPermission](providers=[ApiKeyProvider(keys), tokens])
 guarded = UseFramework("core-only-auth", log_after_execution=False)
 
 
 @guarded.feature(CommandPing)
-@auth.requires(Perm.PING)
+@auth.requires(PingPermission.PING)
 class GuardedPing(Feature):
     def execute(self, dto: CommandPing) -> ResponsePing:
         return ResponsePing(pong=True)
@@ -260,12 +260,11 @@ from sincpro_framework.plugins.auth.client.adapters.client_credentials import (
     ClientCredentials,
 )
 from sincpro_framework.plugins.auth.client.adapters.token_cache import TokenCache
-from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue as _Memory
 from sincpro_framework.test_environment.unit import FakeTokenEndpoint
 
 token_server = FakeTokenEndpoint(clients={"core": "s"})
 outbound = ClientCredentials(client_id="core", client_secret="s", issuer=token_server.issuer,
-                             http=token_server, cache=TokenCache(_Memory()))
+                             http=token_server, cache=TokenCache(InMemoryKeyValue()))
 assert call_with_credentials(outbound, OutgoingRequest(url="https://api.example/x"),
                              token_server.resource()).status == 200
 
@@ -365,15 +364,14 @@ from sincpro_framework.data_layer.caching import (
     CachePolicy,
     Sliding,
 )
-from sincpro_framework.data_layer.caching.adapters.eviction import Lru
 from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.entrypoints import Exposure, grpc, internal, mcp, queue, rest, rpc
-from sincpro_framework.entrypoints.services.gateway import Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 from sincpro_framework import FailureKind
 from sincpro_framework.common.failures import refined_failure_kind
 
-kept = Cache(eviction=Lru(max_entries=10))
+kept = Cache(max_entries=10)
 fresh = CachePolicy(
     freshness=Sliding(idle_for=timedelta(minutes=1), at_most=timedelta(minutes=5)),
     failure=FailSafe(serve_for=timedelta(minutes=5)),
@@ -485,14 +483,14 @@ for gateway, serve, extra in (
 
 # --- metrics: declared and recorded with no backend installed ---------------------------------
 
-from enum import StrEnum as _StrEnum
+from enum import StrEnum
 
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 from sincpro_framework.observability.field_paths import field_path
 
 
-class Channel(_StrEnum):
+class Channel(StrEnum):
     WEB = "web"
 
 

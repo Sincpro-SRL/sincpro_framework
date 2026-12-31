@@ -19,7 +19,7 @@ from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import (
     Interaction,
     InteractionCommand,
-    find_problems,
+    find_interaction_problems,
 )
 
 ANA = {"user_id": "ana", "tenant_id": "acme"}
@@ -247,7 +247,7 @@ def test_find_problems_names_a_deadline_the_store_outlives_and_not_living_in_mem
         def release(self, dto: Close) -> None:
             """Gives back what it holds."""
 
-    assert find_problems(forgetful) == [
+    assert find_interaction_problems(forgetful) == [
         "dues-problems.Claim expires after 30 days, 0:00:00 but its store forgets an entry 7 "
         "days, 0:00:00 after its last write: it is gone before its deadline and its release "
         "never runs — give the interactions a store with a longer entry_ttl "
@@ -257,7 +257,7 @@ def test_find_problems_names_a_deadline_the_store_outlives_and_not_living_in_mem
     forgetful.store_context_in(
         InMemoryKeyValue(), interactions=InMemoryContexts(entry_ttl=timedelta(days=90))
     )
-    assert find_problems(forgetful) == []
+    assert find_interaction_problems(forgetful) == []
 
 
 def test_an_owner_s_index_is_spread_so_one_save_rewrites_a_part_of_it():

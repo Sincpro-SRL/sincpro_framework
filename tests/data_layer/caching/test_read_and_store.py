@@ -25,12 +25,12 @@ from sincpro_framework.data_layer.caching import (
     TimeToLive,
 )
 from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
-from sincpro_framework.data_layer.caching.adapters.observers import CountingObserver
 from sincpro_framework.data_layer.caching.domain import exceptions
 from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.test_environment.unit import ManualClock
+from tests.data_layer.caching.counting_observer import CountingObserver
 from tests.data_layer.caching.test_cache_resilience import FlakyStore
 
 START = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)

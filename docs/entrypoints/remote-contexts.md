@@ -173,7 +173,6 @@ from sincpro_framework.remote_execution import (
     ContextTimeout,
     ContextUnavailable,
     HostedAt,
-    HostedContext,
     Scheme,
     serve_contexts,
 )
@@ -354,17 +353,17 @@ In a project's suite, pytest collects the subclass and runs those two tests.
 ### The context map, as the deployment writes it
 
 ```python
-[entry] = HostedContext.parse_all("billing=grpcs://billing.internal:443?timeout=5")
-assert entry.context == "billing" and entry.at.scheme is Scheme.GRPCS
-assert entry.at.timeout == 5.0 and entry.at.circuit_breaker is False
+billing_at = HostedAt.parse_all("billing=grpcs://billing.internal:443?timeout=5")["billing"]
+assert billing_at.scheme is Scheme.GRPCS and billing_at.timeout == 5.0
+assert billing_at.circuit_breaker is False
 
 host.stop(0)
 ```
 
 ## Configure the move
 
-The calling service names where Billing runs. The conf file is validated when it loads, each
-error at its path:
+The calling service names where Billing runs. A misspelt key is refused when the conf file loads,
+and an address nothing reaches when the first bus is created, naming its path (`context_map.0.at`):
 
 ```yaml
 context_map:
@@ -404,7 +403,7 @@ the events each context hears and the process-wide listeners.
 
 | API | Effect |
 |---|---|
-| `context_map` (settings) | List of `HostedContext(context, at)`, read when each bus is created. `extra="forbid"`: a misspelt key is an error |
+| `context_map` (settings) | List of `ContextAddress(context, at)`, read when each bus is created. `extra="forbid"`: a misspelt key is an error |
 | `SINCPRO_CONTEXT_MAP` | `billing=grpc://b:50051?timeout=5, catalog=http://c:8000`. Wins over the conf file, per context |
 | `bus.hosted_by(address, circuit_breaker=None)` | Points this bus at `address` (URL or `HostedAt`). Replaces what the map said |
 | `bus.run_here()` | Runs the context in this process whatever the map says. Serving calls it |

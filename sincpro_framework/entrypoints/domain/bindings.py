@@ -8,13 +8,28 @@ no Starlette, grpc or FastMCP object reaches a `services/` module through here.
 """
 
 from datetime import date
-from typing import ClassVar, Literal
+from enum import StrEnum
+from typing import ClassVar
 
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
-type HttpMethod = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
-type RestBody = Literal["json", "merge-patch"]
-type RestConcurrency = Literal["if-match"]
+
+class HttpMethod(StrEnum):
+    """The method of a route."""
+
+    GET = "GET"
+    POST = "POST"
+    PUT = "PUT"
+    PATCH = "PATCH"
+    DELETE = "DELETE"
+
+
+class QueueKind(StrEnum):
+    """What a use case does with a message: a Command is consumed, point to point; a DomainEvent is
+    heard, by every group that wants it."""
+
+    CONSUMES = "consumes"
+    HEARS = "hears"
 
 
 class Deprecation(ImmutableDataTransferObject, extra="forbid"):
@@ -59,8 +74,6 @@ class RestBinding(Binding):
     summary: str | None = None
     responses: tuple[type, ...] = ()
     """The domain errors to document for this operation."""
-    body: RestBody | None = None
-    concurrency: RestConcurrency | None = None
 
 
 class RpcBinding(Binding):
@@ -101,7 +114,7 @@ class QueueBinding(Binding):
 
     wire: ClassVar[str] = "queue"
 
-    kind: Literal["consumes", "hears"]
+    kind: QueueKind
     channel: str | None = None
     producers: tuple[str, ...] = ()
     max_attempts: int | None = None

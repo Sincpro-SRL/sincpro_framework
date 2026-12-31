@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sincpro_framework import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.services import cascade
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.ddd.exceptions import ConstraintViolation, StaleAggregate
 
 from .cascade_models import (
     Check,
@@ -349,7 +349,7 @@ def test_a_changed_child_is_written_with_its_version_checked(repository):
 
     assert repository.get_by(CodeRepo, name="api-v2").version == 2
     stale.name = "lost"
-    with pytest.raises(ddd_exceptions.StaleAggregate):
+    with pytest.raises(StaleAggregate):
         repository.save(stale)
 
 
@@ -440,7 +440,7 @@ def test_two_writers_editing_different_parts_of_one_root_do_not_both_win(reposit
 
     [api] = [one for one in first.repositories if one.name == "api"]
     api.name = "api-v2"
-    with pytest.raises(ddd_exceptions.StaleAggregate):
+    with pytest.raises(StaleAggregate):
         repository.save(first)
     assert names(repository, CodeRepo) == ["api", "web-v2"]
 
@@ -497,7 +497,7 @@ def test_a_part_goes_with_its_root_and_a_reference_is_left_to_its_foreign_key(re
     referenced = Workspace(code="sp-2")
     repository.save(referenced)
     repository.save(Member(workspace_id=referenced.id, name="ana"))
-    with pytest.raises(ddd_exceptions.ConstraintViolation, match="foreign key"):
+    with pytest.raises(ConstraintViolation, match="foreign key"):
         repository.remove(repository.get_by(Workspace, code="sp-2"))
     assert [member.name for member in repository.fetch_all(Member).items] == ["ana"]
 

@@ -35,9 +35,9 @@ from sincpro_framework.entrypoints.domain.layers import Wrapper
 from sincpro_framework.entrypoints.domain.resources import route_parts
 from sincpro_framework.entrypoints.domain.surface import Exposure, Profile, Resolved
 from sincpro_framework.entrypoints.entrypoint.client_contract import contract_of
+from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.entrypoints.infrastructure.changes import noticed_reads
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
-from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.use_bus import UseFramework
 
 if TYPE_CHECKING:

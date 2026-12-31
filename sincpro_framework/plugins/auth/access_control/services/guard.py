@@ -16,6 +16,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.context import ContextKey, context_scopes, said_by_caller, use_context
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.repositories.data_filters import DataFilters
@@ -35,7 +36,6 @@ from sincpro_framework.plugins.auth.common.domain.identity import Identity, Iden
 from sincpro_framework.plugins.auth.common.domain.permissions import (
     AccessDeclaration,
     WhenDenied,
-    command_name,
 )
 from sincpro_framework.plugins.auth.common.domain.resolver import resolved_in
 from sincpro_framework.plugins.auth.common.infrastructure.permission_versions import (
@@ -219,7 +219,7 @@ class BusGuard:
             if refused is not None:
                 yield refused, declaration.when_denied
         intercepted = self.decisions.evaluate_every_call(
-            identity, command.__name__, dto, context, command_name(command)
+            identity, command.__name__, dto, context, qualified_name(command)
         )
         if intercepted is not None:
             yield intercepted, WhenDenied.RAISE
@@ -316,7 +316,7 @@ class HookGuard:
     def find_declaration(self, hooks: "Hooks", hook: type) -> AccessDeclaration | None:
         """What `hook` declared — or, when nothing, what the hooks it replaces there did."""
         return self.access.declarations.find(
-            hook, hooks.replacements.get(command_name(hook), ())
+            hook, hooks.replacements.get(qualified_name(hook), ())
         )
 
     def __call__(self, hooks: "Hooks", hook: type["Hook"], moment: str, record: Any) -> bool:

@@ -162,8 +162,12 @@ def locate(
         )
         for frame, line in traceback.walk_tb(error.__traceback__)
     ]
-    own = [loc for loc in locations if _belongs_to(loc.module, package)]
-    outside = [loc for loc in locations if not _belongs_to(loc.module, FRAMEWORK_PACKAGE)]
+    own = [location for location in locations if _belongs_to(location.module, package)]
+    outside = [
+        location
+        for location in locations
+        if not _belongs_to(location.module, FRAMEWORK_PACKAGE)
+    ]
     candidates = own or outside
     error_at = candidates[-1] if candidates else None
     raised_at = locations[-1] if locations and locations[-1] != error_at else None

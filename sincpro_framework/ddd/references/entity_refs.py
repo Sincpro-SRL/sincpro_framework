@@ -27,7 +27,6 @@ from sincpro_framework.ddd.reads.reads import (
     key_of,
     named_in_type,
 )
-from sincpro_framework.plugins.auth import security
 from sincpro_framework.use_bus import UseFramework
 
 
@@ -102,8 +101,7 @@ class EntityRefs:
         """The record `ref` names, as its `Get` answers it — `AggregateNotFound` when there is
         none, refused as its `Get` refuses whoever is calling."""
         bus, get, _ = self.reads(ref)
-        with security.as_identity(security.identity):
-            answer: Any = bus(get(id=ref.key))
+        answer: Any = bus(get(id=ref.key))
         return getattr(answer, answer.record_field())
 
     def read_many(self, refs: Sequence[EntityRef]) -> list[tuple[Any, FieldAccess] | None]:
@@ -125,27 +123,26 @@ class EntityRefs:
             grouped.setdefault((ref.bounded_context, ref.entity), []).append(ref)
         for group in grouped.values():
             bus, get, many = self.reads(group[0])
-            with security.as_identity(security.identity):
-                if many is not None:
-                    answer: Any = bus(many(ids=list(dict.fromkeys(one.key for one in group))))
-                    entity, _ = declared_by(get)
-                    key = key_of(entity)
-                    held = {
-                        str(getattr(one, key)): (one, answer.field_access)
-                        for one in getattr(answer, answer.records_field())
-                    }
-                    found.update({one: held.get(one.key) for one in group})
+            if many is not None:
+                answer: Any = bus(many(ids=list(dict.fromkeys(one.key for one in group))))
+                entity, _ = declared_by(get)
+                key = key_of(entity)
+                held = {
+                    str(getattr(one, key)): (one, answer.field_access)
+                    for one in getattr(answer, answer.records_field())
+                }
+                found.update({one: held.get(one.key) for one in group})
+                continue
+            for one in group:
+                try:
+                    answered: Any = bus(get(id=one.key))
+                except exceptions.AggregateNotFound:
+                    found[one] = None
                     continue
-                for one in group:
-                    try:
-                        answered: Any = bus(get(id=one.key))
-                    except exceptions.AggregateNotFound:
-                        found[one] = None
-                        continue
-                    found[one] = (
-                        getattr(answered, answered.record_field()),
-                        answered.field_access,
-                    )
+                found[one] = (
+                    getattr(answered, answered.record_field()),
+                    answered.field_access,
+                )
         return [found.get(one) for one in refs]
 
     def resolve_many(self, refs: Sequence[EntityRef]) -> list[Any]:

@@ -15,14 +15,10 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.common.scoping import ScopedValue
 
 _units: ContextVar[tuple[set[str], ...]] = ContextVar("sincpro_reading_units", default=())
-
-
-def aggregate_tag(model: type) -> str:
-    """The name an aggregate is noted and invalidated by: its module and class."""
-    return f"{model.__module__}.{model.__qualname__}"
 
 
 def reading() -> bool:
@@ -34,7 +30,7 @@ def note_read(model: type) -> None:
     """Notes that `model` was read, in every unit of reading open now — the innermost and
     each one around it. Outside any unit, nothing happens."""
     for unit in _units.get():
-        unit.add(aggregate_tag(model))
+        unit.add(qualified_name(model))
 
 
 @contextmanager

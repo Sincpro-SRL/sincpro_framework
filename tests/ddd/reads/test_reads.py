@@ -30,9 +30,9 @@ from sincpro_framework.ddd import (
     Sort,
     Specification,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.declarations import presentation_of
+from sincpro_framework.ddd.exceptions import AggregateNotFound
 from sincpro_framework.ddd.metamodel import StoreFacts, description_of, model_of
 from sincpro_framework.ddd.reads.reads import declared_by
 
@@ -135,7 +135,7 @@ def test_get_narrowed_by_the_caller_keeps_the_identity_and_what_it_named():
 def test_a_missing_record_is_not_found_on_every_wire():
     bus = bus_with(CAJA)
 
-    with pytest.raises(ddd_exceptions.AggregateNotFound) as raised:
+    with pytest.raises(AggregateNotFound) as raised:
         bus(QueryGetAccount(id="gone"), ResponseAccount)
 
     assert refined_failure_kind(raised.value) is exceptions.FailureKind.NOT_FOUND
@@ -339,7 +339,7 @@ def test_get_finds_a_record_by_the_key_the_entity_names():
     answer = bus(QueryGetLedger(id="1.2"), ResponseLedger)
 
     assert answer.ledger.id == BANK.id
-    with pytest.raises(ddd_exceptions.AggregateNotFound):
+    with pytest.raises(AggregateNotFound):
         bus(QueryGetLedger(id=BANK.id), ResponseLedger)
 
 
@@ -375,7 +375,7 @@ def test_a_caller_filter_adds_to_the_key_instead_of_replacing_it():
     bus = ledgers(CASH, CLOSED)
     only_active = Criteria(selection=Condition(field="active", value=True))
 
-    with pytest.raises(ddd_exceptions.AggregateNotFound):
+    with pytest.raises(AggregateNotFound):
         bus(QueryGetLedger(id="1.3", criteria=only_active), ResponseLedger)
     assert (
         bus(QueryGetLedger(id="1.1", criteria=only_active), ResponseLedger).ledger.code

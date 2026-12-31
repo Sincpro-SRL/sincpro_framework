@@ -22,7 +22,7 @@ The top level holds what nearly every project imports; each component has its ow
 """
 
 from .bus_pipeline.interceptors import CallNext, Interceptor
-from .common.failures import NextStep, Problem, problem_of
+from .common.failures import NextStep
 from .data_layer.caching.entrypoint.facades import cache, idempotency
 from .exceptions import (
     ClientError,
@@ -33,6 +33,7 @@ from .exceptions import (
     ProgrammingError,
     ServiceUnavailableError,
 )
+from .problem import Problem, problem_of
 from .sincpro_abstractions import (
     ApplicationService,
     DataTransferObject,

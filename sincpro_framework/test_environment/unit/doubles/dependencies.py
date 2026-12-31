@@ -10,6 +10,7 @@ import inspect
 from contextlib import contextmanager
 from typing import Any, Generator
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.test_environment.unit import exceptions
 from sincpro_framework.use_bus import UseFramework
 
@@ -105,5 +106,5 @@ def unregistered_dependencies(framework: UseFramework) -> dict[str, tuple[str, .
         declared = type(handler)
         absent = sorted(_declared(declared) - registered)
         if absent:
-            missing[f"{declared.__module__}.{declared.__qualname__}"] = tuple(absent)
+            missing[qualified_name(declared)] = tuple(absent)
     return missing

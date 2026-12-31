@@ -14,7 +14,7 @@ import pyarrow.parquet
 import pytest
 
 from sincpro_framework import exceptions
-from sincpro_framework.data_layer.data_analysis import DataFrame, QueryCache
+from sincpro_framework.data_layer.data_analysis import DataFrame, Direction, QueryCache
 from tests.data_layer.data_analysis.conftest import CountingRepository, Line, criteria
 
 
@@ -43,7 +43,9 @@ def test_sort_and_select_are_there_and_the_rest_goes_to_a_dataframe_library(
 ):
     frame = _frame(repository)
 
-    top = frame.sort([("amount", "desc"), ("id", "asc")]).select(["id", "amount"])
+    top = frame.sort([("amount", Direction.DESCENDING), ("id", Direction.ASCENDING)]).select(
+        ["id", "amount"]
+    )
 
     assert top.columns == ("id", "amount")
     assert top.column("amount")[0] == max(frame.column("amount"))

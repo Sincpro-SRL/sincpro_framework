@@ -254,15 +254,18 @@ def _fingerprint(declaration: Declaration, added_by: Mapping[str, str]) -> str:
             "readonly": sorted(presented.readonly),
             "required": sorted(presented.required),
             "readonly_when": {
-                k: v.model_dump(mode="json") for k, v in presented.readonly_when.items()
+                key: condition.model_dump(mode="json")
+                for key, condition in presented.readonly_when.items()
             },
             "required_when": {
-                k: v.model_dump(mode="json") for k, v in presented.required_when.items()
+                key: condition.model_dump(mode="json")
+                for key, condition in presented.required_when.items()
             },
             "visible_when": {
-                k: v.model_dump(mode="json") for k, v in presented.visible_when.items()
+                key: condition.model_dump(mode="json")
+                for key, condition in presented.visible_when.items()
             },
-            "totals": {k: str(v) for k, v in presented.totals.items()},
+            "totals": {key: str(total) for key, total in presented.totals.items()},
         },
         "defaults": declaration.defaults,
         "labels": declaration.labels,

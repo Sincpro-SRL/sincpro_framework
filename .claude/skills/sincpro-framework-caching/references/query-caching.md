@@ -1,6 +1,6 @@
 # A Query's answer: `bus.cache.queries`
 
-Deeper, in the framework repo: `docs/application_components/reliability/cache-idempotency.md`.
+Deeper, in the framework repo: `docs/application_components/reliability/cache.md`.
 
 ```python
 from datetime import timedelta

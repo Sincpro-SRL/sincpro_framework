@@ -32,10 +32,10 @@ from sincpro_framework.ddd import (
     check,
     compute,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import Formulas
 from sincpro_framework.ddd.criteria.services.programs import reader
 from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
+from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.ddd.metamodel import (
     StoreFacts,
     contract_of,
@@ -104,7 +104,7 @@ class Order(Entity):
     @check(lambda o: [o.delivery, o.stage])
     def delivery_when_confirmed(self) -> None:
         if self.stage == Stage.CONFIRMED and self.delivery is None:
-            raise ddd_exceptions.InvalidValue("A confirmed order needs a delivery date")
+            raise InvalidValue("A confirmed order needs a delivery date")
 
 
 @dataclass

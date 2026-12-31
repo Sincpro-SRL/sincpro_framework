@@ -35,7 +35,7 @@ covers those three: `bus.context(...)`, `@bus.interceptor(...)` / `replaces=`, a
 | `bus.current_context()` | The context in play as this bus sees it, read-only — the object `self.context` is | function | method of `UseFramework` |
 | `use_context()` | The same context from anywhere, no bus in hand (`sincpro-framework-context`) | function | `from sincpro_framework.context import use_context` |
 | `EntityRef` / `EntityRefs` / `Resolve` | A record of any bounded context as one text (`billing.Invoice:0192…`) for a payload that comes back later; resolved only through that record's own `Get`, its guards deciding anew; `Resolve` publishes it on every wire — docs/core/references.md | value / service / DTO | `from sincpro_framework.ddd.references import EntityRef, EntityRefs, Resolve, EntityRefResolution` |
-| `bus.thread_context()` | The bus bound to the caller's context (`in_context`), for one `ThreadPoolExecutor` task — hand its `.execute` to the pool (prefer `ContextExecutor`) | function | method of every `Bus` |
+| `ContextExecutor` / `in_context(function)` | A thread pool that hands each task its submitter's context / one function for a pool of the project's, wrapped once for any number of tasks at a time | class / function | `from sincpro_framework.context import ContextExecutor, in_context` |
 | `AsyncBus` | `bus.get_async_bus()`: stateless `async` door of a bus for `async def` code of the project's; each call on the bus's async threads — the same ones every async gateway (REST, JSON-RPC, MCP, queues) runs it on, automatically — docs/core/async.md | adapter | `from sincpro_framework.aio import AsyncBus` |
 | `async_threads=` / `SINCPRO_FRAMEWORK_ASYNC_THREADS` | How many calls coming through async doors run at once: the process's pool (40) shared by every bus, or `UseFramework("sandbox", async_threads=8)` — a bus's own, so a slow context never takes the others' threads. Sync callers (`billing(dto)`, crons, gRPC) never use them | setting | `UseFramework(..., async_threads=)` / environment |
 | `self.context.cancelled` | `True` once whoever awaited the call stopped waiting (an MCP tool call cancelled, a queue's `time_limit`, a task cancelled); nothing is stopped for it — a use case that works in steps reads it and stops itself | value | property of `self.context` / `use_context()` |
@@ -227,7 +227,7 @@ and a `fresh()` generation hears it too.
 - **Income** (`sincpro_framework.bus_pipeline.incomes`): every Feature and ApplicationService that
   begins emits an `ExecutionStarted` — the DTO as it was handed, the flow's context — after the
   context providers and **before the interceptors**. `@bus.on_start`, `start_listeners.subscribe(fn)`,
-  `bus.publish_starts(to=…)`. Depth: `docs/core/incomes.md`.
+  `bus.publish_starts(to=…)`. Depth: `docs/core/signals.md`.
 - **Outcome** (`sincpro_framework.bus_pipeline.outcomes`): every one that answered emits an
   `ExecutionCompleted` — the DTO, the response; none when an error handler answered for it. When no
   handler answered and the exception reaches the caller, an `ExecutionFailed` goes with it — once,
@@ -237,7 +237,7 @@ and a `fresh()` generation hears it too.
   `bus.publish_failures(to=…)`. Every one of them hears less when told: `use_cases=[Command, ...]`,
   `when=Condition(field="context.tenant_id", value="acme")` (any criteria filter over the event by
   path — `kind`, `dto.amount`, `response.total`; a list must all hold; also as JSON), and the
-  decorator takes them (`@bus.on_failure(use_cases=[...])`). Depth: `docs/core/outcomes.md`.
+  decorator takes them (`@bus.on_failure(use_cases=[...])`). Depth: `docs/core/signals.md`.
 
 **Saying what a write would do** (`from sincpro_framework import DryRunnable, Preview`). A Command that inherits
 `DryRunnable` carries `dry_run: bool = False`; its handler adds `def preview(self, dto) -> Preview`
@@ -271,7 +271,7 @@ lists the runs whose worker died. Depth: `docs/application_components/pipelines.
 each read and write a piece of the same process — a purchase on a phone and a desktop, an assistant a
 team fills — write one `class BuyTicket(Interaction[PurchaseState])` registered with `@bus.interaction`: each
 method marked `@bus.interaction.operation` taking an `InteractionCommand` (writes) or `InteractionQuery`
-(reads) is an operation — an unmarked public method is the class's own, and `find_problems(bus)` names
+(reads) is an operation — an unmarked public method is the class's own, and `find_interaction_problems(bus)` names
 one that takes an interaction's call —, `self.state`
 is stored in the context store when it changed, and `start`, `read`, `heartbeat`, `presence`, `list`
 are methods of the base `Interaction`, answered for a class that does not write them, each with a
@@ -290,7 +290,7 @@ webhook (a named id two owners opened: signal it inside the owner's context — 
 for one), reading only what each owner's index says is due — `interaction_sweeps(bus)`
 (`entrypoints.adapters.cron`) is that cron, one per class. Stored in the `interactions` section
 (`store_context_in(store, interactions=KeyValueContexts(…, entry_ttl=timedelta(days=90)))`); an entry
-lasts the store's `entry_ttl` after its last write. `find_problems(bus)` names interactions on the
+lasts the store's `entry_ttl` after its last write. `find_interaction_problems(bus)` names interactions on the
 process memory with no store set, one that expires with no `release`, and a deadline past `entry_ttl`. `on_event(self, event)`
 gets an `InteractionEvent` per stored write (STARTED/CHANGED/SIGNALED/RELEASED, `fields`) after the
 call answered; `history = N` adds a generated `history` operation. Every answer carries its

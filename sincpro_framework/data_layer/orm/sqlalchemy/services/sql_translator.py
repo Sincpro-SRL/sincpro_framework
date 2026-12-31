@@ -151,23 +151,23 @@ class _Member(FunctionElement[bool]):
 
 
 @compiles(_Member)
-def _member_by_pattern(element: _Member, compiler: Any, **kw: Any) -> str:
+def _member_by_pattern(element: _Member, compiler: Any, **options: Any) -> str:
     """An engine the framework knows nothing of: the JSON as text, holding the member."""
     column, _, pattern = element.clauses
     held = _as_stored_text(column).like(pattern, escape=LIKE_ESCAPE)
-    return f"({compiler.process(held, **kw)})"
+    return f"({compiler.process(held, **options)})"
 
 
 @compiles(_Member, "sqlite")
-def _member_by_position(element: _Member, compiler: Any, **kw: Any) -> str:
+def _member_by_position(element: _Member, compiler: Any, **options: Any) -> str:
     """SQLite: where the member starts in the JSON as text, each letter in its own case."""
     column, written, _ = element.clauses
     held = func.instr(_as_stored_text(column), written) > 0
-    return f"({compiler.process(held, **kw)})"
+    return f"({compiler.process(held, **options)})"
 
 
 @compiles(_Member, "postgresql")
-def _member_contained(element: _Member, compiler: Any, **kw: Any) -> str:
+def _member_contained(element: _Member, compiler: Any, **options: Any) -> str:
     """PostgreSQL: contained in the `jsonb`. A column of another type, and an expression that does
     not say its own, are read as text."""
     column, written, _ = element.clauses
@@ -175,9 +175,9 @@ def _member_contained(element: _Member, compiler: Any, **kw: Any) -> str:
         isinstance(column.type, NullType)
         or column.type.compile(dialect=compiler.dialect) != "JSONB"
     ):
-        return _member_by_pattern(element, compiler, **kw)
+        return _member_by_pattern(element, compiler, **options)
     held = column.bool_op("@>")(cast(written, postgresql.JSONB))
-    return f"({compiler.process(held, **kw)})"
+    return f"({compiler.process(held, **options)})"
 
 
 def _holds_member(column: Any, member: str) -> ColumnElement[bool]:
@@ -211,23 +211,23 @@ class _Folded(FunctionElement[str]):
 
 
 @compiles(_Folded)
-def _folded_as_lower(element: _Folded, compiler: Any, **kw: Any) -> str:
+def _folded_as_lower(element: _Folded, compiler: Any, **options: Any) -> str:
     """An engine the framework does not fold for: lowercased, as `like` read before accents."""
-    return f"lower({compiler.process(element.clauses, **kw)})"
+    return f"lower({compiler.process(element.clauses, **options)})"
 
 
 @compiles(_Folded, "sqlite")
-def _folded_as_function(element: _Folded, compiler: Any, **kw: Any) -> str:
+def _folded_as_function(element: _Folded, compiler: Any, **options: Any) -> str:
     """SQLite: the function `Database` registered on the connection."""
-    return f"{FOLDING_FUNCTION}({compiler.process(element.clauses, **kw)})"
+    return f"{FOLDING_FUNCTION}({compiler.process(element.clauses, **options)})"
 
 
 @compiles(_Folded, "postgresql")
 @compiles(_Folded, "duckdb")
-def _folded_as_translate(element: _Folded, compiler: Any, **kw: Any) -> str:
+def _folded_as_translate(element: _Folded, compiler: Any, **options: Any) -> str:
     """PostgreSQL and DuckDB: lowercased, then each accented letter replaced by its plain one —
     an uppercase one too, which `lower()` under the `C` collation leaves as it is."""
-    text = compiler.process(element.clauses, **kw)
+    text = compiler.process(element.clauses, **options)
     accented = compiler.render_literal_value(FROM_LETTERS, Text())
     plain = compiler.render_literal_value(TO_LETTERS, Text())
     return f"translate(lower({text}), {accented}, {plain})"
@@ -292,15 +292,15 @@ class _ManyMembers(ColumnElement[bool]):
 
 
 @compiles(_ManyMembers)
-def _members_in_a_list(element: _ManyMembers, compiler: Any, **kw: Any) -> str:
+def _members_in_a_list(element: _ManyMembers, compiler: Any, **options: Any) -> str:
     """Every engine but PostgreSQL: the ordinary `IN` / `NOT IN`, one parameter per value."""
     values = _compared(element.column, element.values)
     chosen = element.column.not_in(values) if element.negated else element.column.in_(values)
-    return compiler.process(chosen, **kw)
+    return compiler.process(chosen, **options)
 
 
 @compiles(_ManyMembers, "postgresql")
-def _members_in_an_array(element: _ManyMembers, compiler: Any, **kw: Any) -> str:
+def _members_in_an_array(element: _ManyMembers, compiler: Any, **options: Any) -> str:
     """PostgreSQL: the values as ONE array parameter.
 
     in      column, 100_000 ids          ->  column = ANY(:values)
@@ -311,7 +311,7 @@ def _members_in_an_array(element: _ManyMembers, compiler: Any, **kw: Any) -> str
     chosen = (
         element.column != all_(values) if element.negated else element.column == any_(values)
     )
-    return compiler.process(chosen, **kw)
+    return compiler.process(chosen, **options)
 
 
 def _members(column: Any, values: Sequence[Any], negated: bool) -> ColumnElement[bool]:

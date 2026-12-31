@@ -193,7 +193,7 @@ def spelled(text: str) -> str:
     """A name as a person may write it, reduced to what tells it apart: case, accents, spaces
     and punctuation aside — `"Razón social"`, `"razon_social"` and `"RAZON SOCIAL"` read alike.
     """
-    return "".join(char for char in fold(text) if char.isalnum())
+    return "".join(character for character in fold(text) if character.isalnum())
 
 
 def _spellings(entity: type, names: Iterable[str]) -> dict[str, set[str]]:

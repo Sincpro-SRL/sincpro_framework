@@ -28,7 +28,7 @@ from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.grants import RolePermissions
 from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 
-from .test_jwt_provider import NOW, Perm, claims, issuer, mint
+from .test_jwt_provider import NOW, BillingPermission, claims, issuer, mint
 
 GOOD = mint(claims())
 EXPIRED = mint(claims(exp=NOW - 120))
@@ -48,17 +48,20 @@ class CommandApprovePayment(DataTransferObject):
 
 
 def _billing() -> UseFramework:
-    """A billing context whose one command needs `Perm.ISSUE`, granted to Keycloak's
+    """A billing context whose one command needs `BillingPermission.ISSUE`, granted to Keycloak's
     `accountant` client role."""
-    auth = AccessControl[Perm](
+    auth = AccessControl[BillingPermission](
         providers=[
-            JwtProvider(issuer(), resolvers=[RolePermissions({"accountant": {Perm.ISSUE}})])
+            JwtProvider(
+                issuer(),
+                resolvers=[RolePermissions({"accountant": {BillingPermission.ISSUE}})],
+            )
         ]
     )
     bus = UseFramework("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     @rest.post("/invoices", status=201)
     @entrypoints.grpc()
     @entrypoints.rpc()
@@ -67,7 +70,7 @@ def _billing() -> UseFramework:
             return Issued(number=f"F-{dto.total}", by=security.identity.subject)
 
     @bus.feature(CommandApprovePayment)
-    @auth.requires(Perm.ISSUE, auth.assurance(methods={"hwk"}))
+    @auth.requires(BillingPermission.ISSUE, auth.assurance(methods={"hwk"}))
     @rest.post("/payments")
     @entrypoints.rpc()
     class ApprovePayment(Feature):
@@ -186,11 +189,13 @@ def test_a_refusal_in_spanish_is_an_ascii_challenge_and_a_whole_sentence_in_the_
 ):
     """RFC 6750 §3 allows only printable ASCII in `error_description`: httpx refuses anything
     else. The header carries the sentence without its accents; the problem body keeps it."""
-    auth = AccessControl[Perm](providers=[JwtProvider(issuer(), resolvers=[_Disabled()])])
+    auth = AccessControl[BillingPermission](
+        providers=[JwtProvider(issuer(), resolvers=[_Disabled()])]
+    )
     bus = UseFramework("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     @rest.post("/invoices", status=201)
     class IssueInvoice(Feature):
         def execute(self, dto: CommandIssueInvoice) -> Issued:

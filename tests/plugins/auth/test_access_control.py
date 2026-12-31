@@ -23,6 +23,7 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
+from sincpro_framework.context import in_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Condition, Criteria, Entity
 from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
@@ -37,7 +38,10 @@ from sincpro_framework.plugins.auth import (
     security,
 )
 from sincpro_framework.plugins.auth.access_control.services.guard import BusGuard
-from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import (
+    PermissionDenied,
+    Unauthenticated,
+)
 from sincpro_framework.plugins.auth.grants import RolePermissions
 from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.test_environment.unit import (
@@ -171,31 +175,27 @@ def test_what_the_identity_holds_runs(billing: UseFramework) -> None:
 
 
 def test_what_it_lacks_is_denied_naming_the_permission(billing: UseFramework) -> None:
-    with security.as_identity(NOBODY_SPECIAL), pytest.raises(
-        auth_exceptions.PermissionDenied
-    ) as refused:
+    with security.as_identity(NOBODY_SPECIAL), pytest.raises(PermissionDenied) as refused:
         billing(CommandIssueInvoice())
     assert refused.value.requirement == BillingPermission.ISSUE_INVOICE
     assert refused.value.subject == "user:2"
 
 
 def test_nobody_is_asked_to_authenticate(billing: UseFramework) -> None:
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         billing(CommandIssueInvoice())
 
 
 def test_any_of_is_met_by_one(billing: UseFramework) -> None:
     with granting(BillingPermission.AUDIT):
         billing(CommandReadInvoices())
-    with security.as_identity(NOBODY_SPECIAL), pytest.raises(
-        auth_exceptions.PermissionDenied
-    ):
+    with security.as_identity(NOBODY_SPECIAL), pytest.raises(PermissionDenied):
         billing(CommandReadInvoices())
 
 
 def test_public_needs_nobody_and_authenticated_needs_anybody(billing: UseFramework) -> None:
     billing(CommandHealth())
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         billing(CommandMyProfile())
     with security.as_identity(NOBODY_SPECIAL):
         assert _by(billing(CommandMyProfile())) == "user:2"
@@ -273,9 +273,7 @@ def test_a_nested_use_case_that_declares_its_own_permission_is_checked_again() -
             return self.feature_bus.execute(CommandReadInvoices(), Answer)
 
     auth.on(billing)
-    with security.as_identity(ACCOUNTANT), pytest.raises(
-        auth_exceptions.PermissionDenied
-    ) as refused:
+    with security.as_identity(ACCOUNTANT), pytest.raises(PermissionDenied) as refused:
         billing(CommandCheckout())
     assert refused.value.requirement == BillingPermission.AUDIT
 
@@ -296,9 +294,7 @@ def test_a_replacement_that_declares_nothing_keeps_what_it_replaces_required() -
             return Answer(by="bolivia")
 
     auth.on(billing)
-    with security.as_identity(NOBODY_SPECIAL), pytest.raises(
-        auth_exceptions.PermissionDenied
-    ):
+    with security.as_identity(NOBODY_SPECIAL), pytest.raises(PermissionDenied):
         billing(CommandIssueInvoice())
     with security.as_identity(ACCOUNTANT):
         assert _by(billing(CommandIssueInvoice())) == "bolivia"
@@ -322,14 +318,12 @@ def test_an_interceptor_that_answers_by_itself_never_answers_before_the_guard() 
         return Answer(by="cache")
 
     auth.on(billing)
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         billing(CommandIssueInvoice())
 
 
 def test_an_identity_written_into_the_context_is_not_who_acts(billing: UseFramework) -> None:
-    with billing.context({"identity": ACCOUNTANT}) as forged, pytest.raises(
-        auth_exceptions.Unauthenticated
-    ):
+    with billing.context({"identity": ACCOUNTANT}) as forged, pytest.raises(Unauthenticated):
         forged(CommandIssueInvoice())
 
 
@@ -338,9 +332,9 @@ def test_who_acts_follows_the_execution_into_a_thread(billing: UseFramework) -> 
     billing(CommandHealth())
     assert billing.bus is not None
     with security.as_identity(ACCOUNTANT):
-        handle = billing.bus.feature_bus.thread_context()
+        execute = in_context(billing.bus.feature_bus.execute)
         worker = threading.Thread(
-            target=lambda: seen.append(_by(handle.execute(CommandMyProfile())))
+            target=lambda: seen.append(_by(execute(CommandMyProfile())))
         )
         worker.start()
         worker.join()
@@ -364,7 +358,7 @@ class _HeaderKeys(AuthProvider):
         if key is None:
             return None
         if key not in self.keys:
-            raise auth_exceptions.Unauthenticated("unknown key")
+            raise Unauthenticated("unknown key")
         return Identity.user(self.keys[key], tenant="bo")
 
     def has_permission(
@@ -375,9 +369,7 @@ class _HeaderKeys(AuthProvider):
         context: Mapping[str, Any] | None = None,
     ) -> bool:
         if resource is not None and getattr(resource, "total", 0) > 10_000:
-            raise auth_exceptions.PermissionDenied(
-                identity.subject, permission, "above the limit"
-            )
+            raise PermissionDenied(identity.subject, permission, "above the limit")
         return (identity.subject, permission) in self.api
 
     def scope(self, identity: Identity, aggregate: type) -> Criteria | None:
@@ -407,7 +399,7 @@ def test_the_first_provider_that_recognizes_the_credentials_answers() -> None:
     )
     assert (by_token.subject, by_token.provider) == ("user:9", "static")
     assert auth.authenticate(Credentials(transport="http")).is_anonymous
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         auth.authenticate(Credentials(transport="http", headers={"x-api-key": "stolen"}))
 
 
@@ -418,7 +410,7 @@ def test_the_identitys_own_provider_is_asked_with_the_resource() -> None:
     identity = auth.authenticate(Credentials(transport="http", headers={"x-api-key": "k-1"}))
     with security.as_identity(identity):
         billing(CommandIssueInvoice())
-        with pytest.raises(auth_exceptions.PermissionDenied) as refused:
+        with pytest.raises(PermissionDenied) as refused:
             auth.check(BillingPermission.ISSUE_INVOICE, Invoice(total=50_000))
     assert refused.value.reason == "above the limit"
     assert ("has_permission", "user:1", "billing.invoice.issue") in recording.asked
@@ -502,7 +494,7 @@ def test_a_hook_that_requires_a_permission_refuses_the_write() -> None:
 
     auth.on(hooks)
     invoices = MemoryRepository(hooks=hooks)
-    with security.as_identity(ACCOUNTANT), pytest.raises(auth_exceptions.PermissionDenied):
+    with security.as_identity(ACCOUNTANT), pytest.raises(PermissionDenied):
         invoices.save(Invoice(total=1))
     with granting(BillingPermission.WRITE_INVOICE):
         invoices.save(Invoice(total=1))
@@ -588,7 +580,7 @@ def test_a_replacement_made_in_a_combination_keeps_what_it_replaces_required() -
 
     auth.on(core)
     invoices = MemoryRepository(hooks=core.combined_with(client))
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         invoices.save(Invoice(total=1))
     with granting(BillingPermission.WRITE_INVOICE):
         invoices.save(Invoice(total=1))
@@ -599,7 +591,7 @@ def test_a_copy_made_before_the_collection_is_guarded_is_guarded_too() -> None:
     core, _ = _guarded_core_hooks(auth)
     invoices = MemoryRepository(hooks=core.without())
     auth.on(core)
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         invoices.save(Invoice(total=1))
 
 
@@ -623,7 +615,7 @@ def test_a_collection_guarded_twice_is_guarded_once_and_a_combination_asks_once(
 
 def test_reads_scoped_by_identity_are_refused_to_nobody() -> None:
     auth = AccessControl[BillingPermission](providers=[_keys()])
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         auth.scope_of(Invoice)
 
 
@@ -698,7 +690,7 @@ def test_the_system_is_granted_every_check_scope_and_batch() -> None:
 def test_nobody_is_refused_a_check_with_unauthenticated(
     auth: AccessControl[BillingPermission],
 ) -> None:
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         auth.check(BillingPermission.ISSUE_INVOICE)
     assert auth.permitted(BillingPermission.ISSUE_INVOICE, [None, None]) == [False, False]
 
@@ -714,9 +706,7 @@ def test_an_identity_opened_by_hand_answers_with_its_own_permissions(
 def test_a_provider_that_refuses_a_whole_batch_refuses_each() -> None:
     class RefusesBatches(_HeaderKeys):
         def permitted(self, identity, permission, resources, context=None) -> list[bool]:
-            raise auth_exceptions.PermissionDenied(
-                identity.subject, permission, "no batch for you"
-            )
+            raise PermissionDenied(identity.subject, permission, "no batch for you")
 
     auth = AccessControl[BillingPermission](
         providers=[RefusesBatches({"k-1": "user:1"}, set())]
@@ -794,7 +784,7 @@ def test_a_permission_is_asked_by_its_value_as_by_its_member() -> None:
         assert not auth.allows("billing.audit")
         assert auth.allows(auth.any_of("billing.audit", "billing.credit.read"))
         auth.check("billing.credit.read")
-        with pytest.raises(auth_exceptions.PermissionDenied):
+        with pytest.raises(PermissionDenied):
             auth.check("billing.audit")
         assert auth.permitted("billing.credit.read", [1, 2]) == [True, True]
         assert auth.permitted("billing.audit", [1]) == [False]

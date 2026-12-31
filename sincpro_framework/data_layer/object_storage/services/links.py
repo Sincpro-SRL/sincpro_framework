@@ -14,8 +14,6 @@ next multiple of `expires_in`, so an object keeps the same link — and a browse
 for that window, and lives between one and two `expires_in`.
 """
 
-import base64
-import binascii
 import hashlib
 import hmac
 import math
@@ -23,6 +21,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
+from sincpro_framework.common.serialization import base64url_decode, base64url_encode
 from sincpro_framework.data_layer.object_storage.domain import exceptions
 from sincpro_framework.data_layer.object_storage.domain.publication import Refusal
 from sincpro_framework.exceptions import ProgrammingError
@@ -33,14 +32,6 @@ class Linked(NamedTuple):
 
     key: str
     ends_at: datetime
-
-
-def _encoded(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).decode().rstrip("=")
-
-
-def _decoded(text: str) -> bytes:
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
 class ObjectLinks:
@@ -57,7 +48,9 @@ class ObjectLinks:
             raise ProgrammingError(
                 "a link needs the storage's secret: ObjectStorage(store, secret)"
             )
-        return _encoded(hmac.new(self.secret, body.encode(), hashlib.sha256).digest()[:16])
+        return base64url_encode(
+            hmac.new(self.secret, body.encode(), hashlib.sha256).digest()[:16]
+        )
 
     def link(self, key: str, expires_in: timedelta) -> str:
         """`key` and its end, signed: `{key}.{end}.{signature}`, the key in base64url, the end in
@@ -67,7 +60,7 @@ class ObjectLinks:
         if window <= 0:
             raise ProgrammingError(f"a link lasts some time, not {expires_in}")
         end = math.ceil((self.now() + expires_in).timestamp() / window) * window
-        body = f"{_encoded(key.encode())}.{int(end)}"
+        body = f"{base64url_encode(key.encode())}.{int(end)}"
         return f"{body}.{self._signature(body)}"
 
     def linked(self, token: str) -> Linked:
@@ -85,9 +78,9 @@ class ObjectLinks:
             )
         encoded, _, end = body.partition(".")
         try:
-            key = _decoded(encoded).decode()
+            key = base64url_decode(encoded).decode()
             ends_at = datetime.fromtimestamp(int(end), UTC)
-        except (binascii.Error, UnicodeDecodeError, ValueError) as broken:
+        except ValueError as broken:
             raise exceptions.PublicationRefused(
                 Refusal.FORGED, "the link was not made by this service"
             ) from broken

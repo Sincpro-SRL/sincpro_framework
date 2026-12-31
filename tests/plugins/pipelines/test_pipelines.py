@@ -23,7 +23,7 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
 )
 from sincpro_framework.context import use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts
-from sincpro_framework.context.domain import exceptions as context_exceptions
+from sincpro_framework.context.domain.exceptions import EntryConflict
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.domain.owner import Owner
 from sincpro_framework.plugins.pipelines import (
@@ -34,8 +34,7 @@ from sincpro_framework.plugins.pipelines import (
     Resume,
     StepStatus,
 )
-from sincpro_framework.plugins.pipelines.entrypoint import pipeline as pipeline_module
-from sincpro_framework.plugins.pipelines.entrypoint import pipeline as recorder_module
+from sincpro_framework.plugins.pipelines.entrypoint import pipeline
 
 
 class CommandRunNightly(DataTransferObject):
@@ -444,7 +443,7 @@ def test_a_step_the_bus_does_not_answer_is_said_when_the_bus_is_built_and_refuse
     monkeypatch,
 ):
     said: list[str] = []
-    monkeypatch.setattr(recorder_module, "logger", type("L", (), {"warning": said.append})())
+    monkeypatch.setattr(pipeline, "logger", type("L", (), {"warning": said.append})())
 
     class CommandUnknown(DataTransferObject):
         needs: str
@@ -480,7 +479,7 @@ def test_a_step_that_is_not_a_data_transfer_object_is_a_programming_error():
 
 
 def test_the_pipeline_module_is_what_a_project_imports():
-    assert pipeline_module.Pipeline is Pipeline
+    assert pipeline.Pipeline is Pipeline
 
 
 # --- many at once ---------------------------------------------------------------------------------
@@ -542,5 +541,5 @@ def test_a_second_writer_of_the_same_run_makes_the_run_fail_instead_of_overwriti
 
     shop = Shop("pipe-two", answers={CommandBill: another_replica})
 
-    with pytest.raises(context_exceptions.EntryConflict):
+    with pytest.raises(EntryConflict):
         shop.run(run_id="r-1")

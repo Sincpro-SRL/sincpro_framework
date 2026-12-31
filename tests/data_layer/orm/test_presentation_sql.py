@@ -31,10 +31,10 @@ from sincpro_framework.ddd import (
     Sort,
     Specification,
     detail_of,
+    matching,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import matching
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.exceptions import AggregateNotFound
 
 
 @dataclass
@@ -183,7 +183,7 @@ def test_get_through_the_bus_brings_the_declared_detail_with_its_relation(ledger
 
     assert written["ledger"]["code"] == "1.2.3"
     assert [one["amount"] for one in written["ledger"]["entries"]["items"]] == [4]
-    with pytest.raises(ddd_exceptions.AggregateNotFound):
+    with pytest.raises(AggregateNotFound):
         bus(QueryGetLedger(id="gone"), ResponseLedger)
 
 

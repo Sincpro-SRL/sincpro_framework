@@ -23,13 +23,13 @@ from sincpro_framework.ddd import (
     Get,
     ResponsePaginatedQuery,
     ResponseRecord,
+    history_of,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import history_of
 from sincpro_framework.ddd.criteria import (
     Operator,
     Sort,
 )
+from sincpro_framework.ddd.exceptions import AggregateNotFound
 
 
 @dataclass(kw_only=True)
@@ -259,7 +259,7 @@ def test_a_key_other_than_the_identity_finds_the_record_first():
 
     assert names(answer) == ["IssueOpened"]
     assert answer.events[0].entity_id == account.id
-    with pytest.raises(ddd_exceptions.AggregateNotFound, match="Account 9.9.9"):
+    with pytest.raises(AggregateNotFound, match="Account 9.9.9"):
         bus(QueryAccountEvents(id="9.9.9"), ResponseProjectEvents)
 
 

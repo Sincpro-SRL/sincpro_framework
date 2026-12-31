@@ -35,7 +35,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework
-from sincpro_framework.data_layer import exceptions as data_exceptions
+from sincpro_framework.data_layer.exceptions import InvalidCriteria
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
     entity_table,
@@ -384,7 +384,7 @@ def test_a_filter_over_the_groups_that_cannot_be_read_is_refused(
     store, measure, operator, value
 ):
     """An answer of groups has nowhere to say what was left out."""
-    with pytest.raises(data_exceptions.InvalidCriteria, match=f"answers '{measure}' as"):
+    with pytest.raises(InvalidCriteria, match=f"answers '{measure}' as"):
         groups(store, Condition(field=measure, operator=operator, value=value))
 
 

@@ -12,7 +12,6 @@ import pytest
 
 from sincpro_framework import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     Condition,
     Criteria,
@@ -22,6 +21,7 @@ from sincpro_framework.ddd.criteria import (
     Sort,
     Specification,
 )
+from sincpro_framework.ddd.exceptions import AggregateNotFound, InvalidCriteria
 
 from .models import ROW_COUNT, Thing, Things
 
@@ -59,7 +59,7 @@ def test_one_answers_none_as_not_found_and_refuses_two(store: Repository, things
     assert only.thing_id == "th_0007"
     with pytest.raises(exceptions.ProgrammingError):
         store.one(Things, Criteria(selection=Condition(field="size", value=3)))
-    with pytest.raises(ddd_exceptions.AggregateNotFound) as missing:
+    with pytest.raises(AggregateNotFound) as missing:
         store.one(Things, Criteria(selection=Condition(field="size", value=99)))
     assert missing.value.failure_kind is exceptions.FailureKind.NOT_FOUND
 
@@ -92,7 +92,7 @@ def test_get_by_answers_a_natural_key(store: Repository):
     assert store.get_by(Things, name="nobody") is None
     with pytest.raises(exceptions.ProgrammingError, match="a natural key names one"):
         store.get_by(Things, size=3)
-    with pytest.raises(ddd_exceptions.InvalidCriteria):
+    with pytest.raises(InvalidCriteria):
         store.get_by(Things)
 
 
@@ -110,7 +110,7 @@ def test_pluck_honours_the_filter_and_refuses_an_unknown_column(store: Repositor
     only = store.pluck(Things, "name", Criteria(selection=Condition(field="size", value=0)))
 
     assert only and all(name.startswith("thing ") for name in only)
-    with pytest.raises(ddd_exceptions.InvalidCriteria):
+    with pytest.raises(InvalidCriteria):
         store.pluck(Things, "legacy_flag")
 
 

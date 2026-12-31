@@ -15,8 +15,9 @@ from functools import cache
 from pathlib import Path
 
 import sincpro_framework
-from tests.core.test_exported_names import _answered_lazily as answered_lazily
-from tests.docs.test_doc_imports import _imports as documented_imports
+from tests.core.test_exported_names import answered_lazily
+from tests.docs.test_doc_imports import documented_imports
+from tests.spelled_files import is_there_as_written
 
 PACKAGE = Path(sincpro_framework.__file__).parent
 WRITTEN = PACKAGE.parent / "docs" / "public-names.md"
@@ -41,10 +42,8 @@ def _parsed(path: Path) -> ast.Module:
 def _file_of(module: str) -> Path | None:
     """The file of a module: its own, or the `__init__` of a package."""
     here = PACKAGE.parent.joinpath(*module.split("."))
-    return next(
-        (one for one in (here.with_suffix(".py"), here / "__init__.py") if one.is_file()),
-        None,
-    )
+    files = (here.with_suffix(".py"), here / "__init__.py")
+    return next((one for one in files if is_there_as_written(one, PACKAGE.parent)), None)
 
 
 def _listed(module: ast.Module) -> set[str]:

@@ -41,7 +41,6 @@ AROUND_THE_CORE = {
 what tests an application."""
 
 KNOW_A_PLUGIN = {
-    "ddd/references/entity_refs.py",
     "entrypoints/adapters/fastapi/calling.py",
     "entrypoints/adapters/fastapi/exceptions.py",
     "entrypoints/adapters/fastapi/problems.py",
@@ -61,14 +60,13 @@ KNOW_A_PLUGIN = {
     "entrypoints/adapters/rpc/serving.py",
     "entrypoints/adapters/rpc/wire.py",
     "entrypoints/domain/layers.py",
+    "entrypoints/entrypoint/gateway.py",
     "entrypoints/entrypoint/mcp.py",
     "entrypoints/entrypoint/rest.py",
     "entrypoints/entrypoint/rpc.py",
     "entrypoints/services/architecture_facts.py",
     "entrypoints/services/architecture_measures.py",
-    "entrypoints/services/gateway.py",
     "entrypoints/services/scalar_execution.py",
-    "infrastructure/transport/grpc.py",
     "remote_execution/adapters/grpc.py",
     "remote_execution/adapters/http.py",
     "remote_execution/entrypoint/grpc.py",
@@ -78,49 +76,19 @@ KNOW_A_PLUGIN = {
 """The files outside of `plugins` that import one. What tests an application knows all of it."""
 
 KNOWN_CYCLIC = {
-    ("aio", "context"),
-    ("aio", "settings"),
-    ("bus_pipeline", "common"),
-    ("bus_pipeline", "context"),
-    ("bus_pipeline", "ddd"),
-    ("common", "ddd"),
-    ("context", "common"),
     ("context", "data_layer"),
-    ("context", "observability"),
-    ("data_layer", "common"),
     ("data_layer", "context"),
     ("data_layer", "ddd"),
     ("data_layer", "infrastructure"),
     ("data_layer", "observability"),
-    ("ddd", "common"),
     ("ddd", "context"),
     ("ddd", "data_layer"),
-    ("ddd", "plugins"),
-    ("infrastructure", "common"),
     ("infrastructure", "context"),
     ("infrastructure", "data_layer"),
     ("infrastructure", "observability"),
-    ("infrastructure", "plugins"),
-    ("observability", "common"),
     ("observability", "context"),
     ("observability", "settings"),
-    ("plugins", "bus_pipeline"),
-    ("plugins", "common"),
-    ("plugins", "context"),
-    ("plugins", "data_layer"),
-    ("plugins", "ddd"),
-    ("plugins", "infrastructure"),
-    ("plugins", "observability"),
-    ("remote_execution", "aio"),
-    ("remote_execution", "common"),
-    ("remote_execution", "context"),
-    ("remote_execution", "infrastructure"),
-    ("remote_execution", "observability"),
-    ("remote_execution", "plugins"),
-    ("remote_execution", "settings"),
-    ("settings", "common"),
     ("settings", "infrastructure"),
-    ("settings", "remote_execution"),
 }
 """`(importer, imported)` — the imports between packages that close a cycle today."""
 
@@ -181,6 +149,13 @@ def test_no_new_import_closes_a_cycle_between_packages():
 
     assert sorted(cyclic - KNOWN_CYCLIC) == [], "import the other way, or move the piece"
     assert sorted(KNOWN_CYCLIC - cyclic) == [], "no longer a cycle: drop it from KNOWN_CYCLIC"
+
+
+def test_common_knows_no_other_package():
+    """Every package builds on it: what it knew, each of them would know too."""
+    assert {
+        imported for package, imported in _package_imports() if package == "common"
+    } == set()
 
 
 def test_the_root_holds_the_core_and_what_is_around_it():

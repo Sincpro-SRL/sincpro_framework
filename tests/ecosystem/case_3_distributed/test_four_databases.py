@@ -18,7 +18,7 @@ keeps answering, while another one is down.
 """
 
 import pytest
-import sqlalchemy as sa
+import sqlalchemy
 from sqlalchemy.exc import OperationalError
 
 from sincpro_framework.ddd.criteria import Condition, Criteria, Sort
@@ -62,7 +62,7 @@ def test_not_one_of_the_other_contexts_tables_is_reachable(four_databases: Shop)
     ):
         with four_databases.store(name).database.session() as session:
             with pytest.raises(OperationalError, match="no such table"):
-                session.execute(sa.text(f"SELECT * FROM {missing}")).all()
+                session.execute(sqlalchemy.text(f"SELECT * FROM {missing}")).all()
 
 
 def test_a_reference_across_contexts_is_a_question_somebody_answers(

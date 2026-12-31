@@ -32,13 +32,12 @@ from sincpro_framework.plugins.auth.grants.adapters.stores import InMemoryGrants
 from sincpro_framework.plugins.tenancy import Tenancy, TenantNotAllowed, TenantRequired
 from sincpro_framework.plugins.tenancy.adapters.identity import IdentityMemberships
 from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryMemberships
-from tests.plugins.auth.test_grants import P as GrantP
-from tests.plugins.auth.test_grants import catalog
+from tests.plugins.auth.test_grants import BillingPermission, catalog
 from tests.plugins.auth.test_runtime_policies import (
     APPROVE,
     Answer,
     CommandApprovePayment,
-    P,
+    PaymentPermission,
     billing,
 )
 
@@ -51,13 +50,13 @@ def _run(bus: UseFramework, dto: Any, identity: Identity, context: dict) -> Answ
 
 
 def test_a_token_of_no_tenant_meets_the_requirements_of_the_tenant_it_acts_in():
-    auth = AccessControl[P](policies=InMemoryAccessPolicies())
+    auth = AccessControl[PaymentPermission](policies=InMemoryAccessPolicies())
     bus = billing(auth)
     with security.as_identity(
         Identity.user("user:root-bo", tenant="bo", roles={"cash.supervisor@bo"})
     ):
         auth.policies.require(APPROVE, auth.role("cash.supervisor@bo"), tenant="bo")
-    of_several = Identity.user("user:multi", permissions={P.READ})
+    of_several = Identity.user("user:multi", permissions={PaymentPermission.READ})
 
     with pytest.raises(PermissionDenied, match="cash.supervisor@bo"):
         _run(bus, CommandApprovePayment(number="F-1"), of_several, {"tenant_id": "bo"})
@@ -70,7 +69,7 @@ def test_the_roles_assigned_in_a_tenant_hold_where_the_call_acts():
     resolver = GrantResolver(catalog, grants)
     of_several = Identity.user("user:ana")
     with UseFramework("acting", log_after_execution=False).context({"tenant_id": "bo"}):
-        assert GrantP.ISSUE in resolver.resolve(of_several).permissions
+        assert BillingPermission.ISSUE in resolver.resolve(of_several).permissions
     assert resolver.resolve(of_several).permissions == frozenset()
 
 
@@ -78,7 +77,7 @@ def test_a_platform_identity_keeps_what_entitlements_gate():
     grants = InMemoryGrants()
     grants.assign(Assignment(subject="user:root", tenant=None, role="billing.manager"))
     resolver = GrantResolver(catalog, grants, entitlements=True)
-    assert GrantP.ISSUE in resolver.resolve(Identity.user("user:root")).permissions
+    assert BillingPermission.ISSUE in resolver.resolve(Identity.user("user:root")).permissions
 
 
 def test_a_tenant_claim_that_is_a_list_is_refused_never_read_as_text():
@@ -95,7 +94,7 @@ class CommandWhere(DataTransferObject):
 def test_tenancy_validates_the_verified_subject_inside_the_guard():
     """auth binds who the caller is (`user_id`); tenancy, just inside the guard, checks the
     tenant the caller names against that subject's memberships."""
-    auth = AccessControl[P]()
+    auth = AccessControl[PaymentPermission]()
     tenancy = Tenancy(memberships=InMemoryMemberships({"user:ana": ["bo", "pe"]}))
     bus = UseFramework("tenancy-guarded", log_after_execution=False)
 
@@ -123,7 +122,10 @@ def test_a_platform_role_holds_in_every_tenant_the_platform_enters():
     with UseFramework("acting-platform", log_after_execution=False).context(
         {"tenant_id": "pe"}
     ):
-        assert GrantP.ISSUE in resolver.resolve(Identity.user("user:root")).permissions
+        assert (
+            BillingPermission.ISSUE
+            in resolver.resolve(Identity.user("user:root")).permissions
+        )
 
 
 def test_a_token_of_no_tenant_never_embeds_the_tenant_its_sign_in_named():
@@ -138,7 +140,7 @@ def test_a_token_of_no_tenant_never_embeds_the_tenant_its_sign_in_named():
     with UseFramework("sign-in", log_after_execution=False).context({"tenant_id": "bo"}):
         tokens = sessions.issue(Identity.user("user:ana"))
     verified = JwtProvider.for_token_issuer(sessions).authenticate(bearer(tokens))
-    assert verified is not None and GrantP.ISSUE not in verified.permissions
+    assert verified is not None and BillingPermission.ISSUE not in verified.permissions
 
 
 @dataclass

@@ -27,7 +27,7 @@ from sincpro_framework.data_layer.caching import IdempotencyRecord, RecordState
 from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import StaleAggregate
 from sincpro_framework.entrypoints import QueueGateway, queue
 from sincpro_framework.entrypoints.adapters.queue import (
     DEAD_LETTER_FROM,
@@ -40,7 +40,7 @@ from sincpro_framework.entrypoints.adapters.queue import (
     Verdict,
     inbox_key,
 )
-from sincpro_framework.entrypoints.adapters.queue.flavours import FLAVOURS
+from sincpro_framework.entrypoints.adapters.queue.flavours import FLAVOURS, BrokerName
 from sincpro_framework.event_driven import ATTEMPTS_HEADER, Envelope
 from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue
 from sincpro_framework.plugins.auth import AccessControl, HexDigest, Permission, security
@@ -262,7 +262,7 @@ def test_a_conflict_is_retried():
         class IssueInvoice(Feature):
             def execute(self, dto: CommandIssueInvoice) -> None:
                 ran.append("tried")
-                raise ddd_exceptions.StaleAggregate("a newer invoice was saved")
+                raise StaleAggregate("a newer invoice was saved")
 
         return [bus]
 
@@ -845,7 +845,7 @@ class _Held(_Message):
 
 def test_a_broker_that_holds_a_retry_is_handed_the_wait_and_the_consumer_goes_on():
     wire = QueueWire(_Recording(), QueueOptions(retry_jitter=False))
-    wire.flavour = FLAVOURS["nats"]
+    wire.flavour = FLAVOURS[BrokerName.NATS]
     wire.retry_by = RetryBy.NACK
     body, _, headers = issue(5)
     message = _Held(body, headers)

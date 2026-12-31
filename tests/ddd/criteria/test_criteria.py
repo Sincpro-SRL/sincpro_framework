@@ -23,8 +23,7 @@ def test_a_fold_only_takes_a_known_aggregate():
 
 
 from sincpro_framework import ddd
-from sincpro_framework.ddd import Criteria, Cursor, Pagination
-from sincpro_framework.ddd import criteria as criteria_package
+from sincpro_framework.ddd import Criteria, Cursor, Pagination, criteria
 from sincpro_framework.ddd.criteria import (
     All,
     Any,
@@ -293,10 +292,10 @@ def test_the_filter_nodes_are_written_in_code_by_the_names_json_uses():
         ).expression
     )
     assert (
-        criteria_package.All,
-        criteria_package.Any,
-        criteria_package.Not,
-        criteria_package.Condition,
+        criteria.All,
+        criteria.Any,
+        criteria.Not,
+        criteria.Condition,
     ) == (
         ddd.All,
         ddd.Any,

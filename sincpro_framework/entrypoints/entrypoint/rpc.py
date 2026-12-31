@@ -27,8 +27,9 @@ from sincpro_framework.entrypoints.adapters.rpc.wire import (
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Exposure, Resolved, Wire
 from sincpro_framework.entrypoints.entrypoint.client_contract import contract_of
+from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
-from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
+from sincpro_framework.entrypoints.infrastructure.probes import health_route, ready_route
 from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.use_bus import UseFramework
 
@@ -176,16 +177,16 @@ class RpcGateway(Gateway):
         )
 
     def health_route(self, path: str = "/healthz") -> Any:
-        """A `GET` route answering `200 {"status": "ok"}` / `503 {"status": "unhealthy"}`
-        from `is_healthy()` (`serving.health_route`). Included in `.routes()`/`.app()` by
-        default; `health_path=None` on either drops it for a host that wires its own."""
-        return serving.health_route(self.is_healthy, path)
+        """The route that says whether this process is alive, from `is_healthy()`. `.routes()` and
+        `.app()` include it; `health_path=None` on either drops it for a host that wires its own.
+        """
+        return health_route(self.is_healthy, path)
 
     def ready_route(self, path: str = "/readyz") -> Any:
-        """A `GET` route answering 200 and every check of `readiness` while each passes, 503 and
-        the problem naming those that failed (`serving.ready_route`). Included in
-        `.routes()`/`.app()` by default; `ready_path=None` on either drops it."""
-        return serving.ready_route(self.readiness.answer, path)
+        """The route that says whether this process is ready for a request, from the checks of
+        `readiness`. `.routes()` and `.app()` include it; `ready_path=None` on either drops it.
+        """
+        return ready_route(self.readiness.answer, path)
 
     def routes(
         self,

@@ -86,6 +86,6 @@ def test_the_identity_is_the_first_field_the_class_declares():
     """Context: pins the convention `EntityCollection.identity_of` relies on. The mapper knows the
     primary key and the collection knows only the class, so the two agree by convention — and
     a convention nothing checks is one that breaks on the aggregate nobody looked at."""
-    from dataclasses import fields as dataclass_fields
+    from dataclasses import fields
 
-    assert ModelIntrospection.describe(Thing).identity == dataclass_fields(Thing)[0].name
+    assert ModelIntrospection.describe(Thing).identity == fields(Thing)[0].name

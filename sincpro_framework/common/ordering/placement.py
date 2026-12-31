@@ -31,20 +31,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sincpro_framework import exceptions
+from sincpro_framework.common.naming import qualified_name
 
 DEFAULT_SEQUENCE = 10
 """The place of what is hung on a point with none of its own."""
-
-
-def refused(message: str) -> exceptions.ProgrammingError:
-    """The error an order that cannot exist raises — a wiring mistake: `ProgrammingError`."""
-    return exceptions.ProgrammingError(message)
-
-
-def name_of(item: Any) -> str:
-    """`module.qualname` of a function or class — of its class for a callable instance."""
-    qualname = getattr(item, "__qualname__", type(item).__qualname__)
-    return f"{item.__module__}.{qualname}"
 
 
 @dataclass(frozen=True)
@@ -130,14 +120,14 @@ def _placed(
         if target in successor:
             latest = current(target)
             notes.append(
-                f"{name_of(placement.item)} replaces {name_of(target)}, which "
-                f"{name_of(latest)} already replaced — it replaces {name_of(latest)}"
+                f"{qualified_name(placement.item)} replaces {qualified_name(target)}, which "
+                f"{qualified_name(latest)} already replaced — it replaces {qualified_name(latest)}"
             )
             target = latest
         taken = nodes.pop(target, None)
         if taken is None:
             notes.append(
-                f"{name_of(placement.item)} replaces {name_of(target)}, which is not registered "
+                f"{qualified_name(placement.item)} replaces {qualified_name(target)}, which is not registered "
                 "here — it runs as a registration of its own"
             )
             nodes[placement.item] = own
@@ -200,9 +190,9 @@ def _sorted(
                 heapq.heappush(free, (sequence[later], nodes[later].index, later))
     if len(placed) < len(nodes):
         cycle = _cycle(edges, set(nodes) - set(placed))
-        raise refused(
+        raise exceptions.ProgrammingError(
             "these run before one another in a circle, so no order exists: "
-            + " → ".join(name_of(item) for item in cycle)
+            + " → ".join(qualified_name(item) for item in cycle)
         )
     return placed
 
@@ -232,7 +222,9 @@ def ordered(placements: Sequence[Placement], off: Iterable[Any] = ()) -> Ordered
     switched_off = tuple(off)
     for item in switched_off:
         if item not in nodes:
-            notes.append(f"{name_of(item)} is switched off, but it is not registered here")
+            notes.append(
+                f"{qualified_name(item)} is switched off, but it is not registered here"
+            )
             continue
         del nodes[item]
     edges: dict[Any, set[Any]] = {item: set() for item in nodes}
@@ -247,7 +239,7 @@ def ordered(placements: Sequence[Placement], off: Iterable[Any] = ()) -> Ordered
                 edges[earlier].add(node.item)
                 incoming[node.item] += 1
     by_registration = _sorted(
-        nodes, edges, incoming, {i: n.sequence for i, n in nodes.items()}
+        nodes, edges, incoming, {item: node.sequence for item, node in nodes.items()}
     )
     effective = {item: node.sequence for item, node in nodes.items()}
     for item in reversed(by_registration):

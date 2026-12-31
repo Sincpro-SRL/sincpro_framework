@@ -41,13 +41,13 @@ from sincpro_framework.entrypoints.domain.surface import (
     Resolved,
     Wire,
 )
-from sincpro_framework.entrypoints.infrastructure.registry import entrypoint_bindings
-from sincpro_framework.entrypoints.services.gateway import (
+from sincpro_framework.entrypoints.entrypoint.gateway import (
     DEFAULT_LAYERS,
     Buses,
     Gateway,
     Published,
 )
+from sincpro_framework.entrypoints.infrastructure.registry import entrypoint_bindings
 from sincpro_framework.event_driven import Broker, Delivery, Subscriber
 from sincpro_framework.use_bus import UseFramework
 

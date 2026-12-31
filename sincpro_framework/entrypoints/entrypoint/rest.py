@@ -24,7 +24,7 @@ from typing import Any
 from sincpro_framework.entrypoints.adapters.rest import routing, serving
 from sincpro_framework.entrypoints.adapters.rest.openapi import openapi_document
 from sincpro_framework.entrypoints.adapters.rest.routing import RestRoute, build_routes
-from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.plugins.auth import Credentials, Unauthenticated, security
 from sincpro_framework.use_bus import UseFramework
 

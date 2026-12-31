@@ -34,9 +34,8 @@ from sincpro_framework.entrypoints.domain.bindings import (
     HttpMethod,
     McpBinding,
     QueueBinding,
+    QueueKind,
     RestBinding,
-    RestBody,
-    RestConcurrency,
     RpcBinding,
 )
 from sincpro_framework.entrypoints.infrastructure.registry import entrypoint_bindings
@@ -101,19 +100,15 @@ class _Rest:
         tags: tuple[str, ...] = (),
         summary: str | None = None,
         responses: tuple[type, ...] = (),
-        body: RestBody | None = None,
-        concurrency: RestConcurrency | None = None,
         deprecated: Deprecated = None,
     ) -> Callable[[T], T]:
         """An HTTP operation, its method left to be derived unless given.
 
             @rest("/invoices/{number}")              # GET for a ReadOnly, POST for a Command
-            @rest(method="PUT")                      # the path derived from the DTO's name
+            @rest(method=HttpMethod.PUT)                      # the path derived from the DTO's name
 
-        `status` the success code, `location` the `Location` template of a 201, `responses`
-        the domain errors to document, `body="merge-patch"` a partial body, `concurrency=
-        "if-match"` an `If-Match` precondition — a REST host refuses at build time what it
-        does not serve yet. A field not given is derived by the REST wire.
+        `status` the success code, `location` the `Location` template of a 201, `responses` the
+        domain errors to document. A field not given is derived by the REST wire.
         """
         binding = _declared_only(
             RestBinding,
@@ -124,8 +119,6 @@ class _Rest:
             tags=tags,
             summary=summary,
             responses=responses,
-            body=body,
-            concurrency=concurrency,
             deprecated=_deprecation(deprecated),
         )
 
@@ -140,8 +133,6 @@ class _Rest:
         tags: tuple[str, ...],
         summary: str | None,
         responses: tuple[type, ...],
-        body: RestBody | None,
-        concurrency: RestConcurrency | None,
         deprecated: Deprecated,
     ) -> Callable[[T], T]:
         """The decorator with `method` fixed — what each verb below calls."""
@@ -153,8 +144,6 @@ class _Rest:
             tags=tags,
             summary=summary,
             responses=responses,
-            body=body,
-            concurrency=concurrency,
             deprecated=deprecated,
         )
 
@@ -166,8 +155,6 @@ class _Rest:
         tags: tuple[str, ...] = (),
         summary: str | None = None,
         responses: tuple[type, ...] = (),
-        body: RestBody | None = None,
-        concurrency: RestConcurrency | None = None,
         deprecated: Deprecated = None,
     ) -> Callable[[T], T]:
         """A `GET` at `path` — a read: the Command must only read (`ReadOnly`, a `Query`, or a
@@ -178,15 +165,13 @@ class _Rest:
         Every other field as `rest(...)` takes it.
         """
         return self._verb(
-            "GET",
+            HttpMethod.GET,
             path,
             status,
             location,
             tags,
             summary,
             responses,
-            body,
-            concurrency,
             deprecated,
         )
 
@@ -198,8 +183,6 @@ class _Rest:
         tags: tuple[str, ...] = (),
         summary: str | None = None,
         responses: tuple[type, ...] = (),
-        body: RestBody | None = None,
-        concurrency: RestConcurrency | None = None,
         deprecated: Deprecated = None,
     ) -> Callable[[T], T]:
         """A `POST` at `path` — create or act.
@@ -209,15 +192,13 @@ class _Rest:
         Every other field as `rest(...)` takes it.
         """
         return self._verb(
-            "POST",
+            HttpMethod.POST,
             path,
             status,
             location,
             tags,
             summary,
             responses,
-            body,
-            concurrency,
             deprecated,
         )
 
@@ -229,8 +210,6 @@ class _Rest:
         tags: tuple[str, ...] = (),
         summary: str | None = None,
         responses: tuple[type, ...] = (),
-        body: RestBody | None = None,
-        concurrency: RestConcurrency | None = None,
         deprecated: Deprecated = None,
     ) -> Callable[[T], T]:
         """A `PUT` at `path` — replace the resource whole.
@@ -240,15 +219,13 @@ class _Rest:
         Every other field as `rest(...)` takes it.
         """
         return self._verb(
-            "PUT",
+            HttpMethod.PUT,
             path,
             status,
             location,
             tags,
             summary,
             responses,
-            body,
-            concurrency,
             deprecated,
         )
 
@@ -260,25 +237,23 @@ class _Rest:
         tags: tuple[str, ...] = (),
         summary: str | None = None,
         responses: tuple[type, ...] = (),
-        body: RestBody | None = None,
-        concurrency: RestConcurrency | None = None,
         deprecated: Deprecated = None,
     ) -> Callable[[T], T]:
-        """A `PATCH` at `path` — change part of a resource; with no `body="merge-patch"`
-        the Command may require no field outside the path.
+        """A `PATCH` at `path` — change part of a resource: the Command requires no field outside
+        the path.
 
-            @rest.patch("/invoices/{number}", body="merge-patch")
+            @rest.patch("/invoices/{number}")
+
+        Every other field as `rest(...)` takes it.
         """
         return self._verb(
-            "PATCH",
+            HttpMethod.PATCH,
             path,
             status,
             location,
             tags,
             summary,
             responses,
-            body,
-            concurrency,
             deprecated,
         )
 
@@ -290,8 +265,6 @@ class _Rest:
         tags: tuple[str, ...] = (),
         summary: str | None = None,
         responses: tuple[type, ...] = (),
-        body: RestBody | None = None,
-        concurrency: RestConcurrency | None = None,
         deprecated: Deprecated = None,
     ) -> Callable[[T], T]:
         """A `DELETE` at `path` — it answers no body: `execute` answers `None`.
@@ -301,15 +274,13 @@ class _Rest:
         Every other field as `rest(...)` takes it.
         """
         return self._verb(
-            "DELETE",
+            HttpMethod.DELETE,
             path,
             status,
             location,
             tags,
             summary,
             responses,
-            body,
-            concurrency,
             deprecated,
         )
 
@@ -442,7 +413,7 @@ class _Queue:
         """
         binding = _declared_only(
             QueueBinding,
-            kind="consumes",
+            kind=QueueKind.CONSUMES,
             channel=channel,
             producers=producers,
             max_attempts=max_attempts,
@@ -470,7 +441,7 @@ class _Queue:
         """
         binding = _declared_only(
             QueueBinding,
-            kind="hears",
+            kind=QueueKind.HEARS,
             group=group,
             channel=channel,
             max_attempts=max_attempts,

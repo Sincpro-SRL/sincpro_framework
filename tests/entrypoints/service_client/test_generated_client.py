@@ -18,8 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import Field, ValidationError
 
-from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
-from sincpro_framework.common.failures import problem_of
+from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, problem_of
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search

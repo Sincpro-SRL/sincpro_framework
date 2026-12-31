@@ -57,18 +57,24 @@ from sincpro_framework.plugins.auth.grants.services.role_administration import (
 from sincpro_framework.plugins.auth.grants.services.tenant_catalogs import TenantCatalogs
 
 
-class P(Permission):
+class BillingPermission(Permission):
     READ = "billing.invoice.read"
     ISSUE = "billing.invoice.issue"
     EXPORT = "billing.invoice.export"
 
 
 invoicing = Privilege("invoicing", "Invoicing")
-clerk = Role("billing.clerk", "Clerk", grants={P.READ}, privilege=invoicing, sequence=10)
+clerk = Role(
+    "billing.clerk",
+    "Clerk",
+    grants={BillingPermission.READ},
+    privilege=invoicing,
+    sequence=10,
+)
 manager = Role(
     "billing.manager",
     "Manager",
-    grants={P.ISSUE},
+    grants={BillingPermission.ISSUE},
     implies=(clerk,),
     privilege=invoicing,
     sequence=20,
@@ -79,15 +85,17 @@ catalog = GrantCatalog([manager, admin_role, portal])
 AUDITOR = RoleDefinition(
     key="billing.auditor",
     name="Auditor",
-    grants=frozenset({P.EXPORT}),
+    grants=frozenset({BillingPermission.EXPORT}),
     implies=frozenset({"billing.clerk"}),
 )
-DESK = RoleDefinition(key="cash.desk", tenant="bo", grants=frozenset({P.READ}))
+DESK = RoleDefinition(
+    key="cash.desk", tenant="bo", grants=frozenset({BillingPermission.READ})
+)
 BO_ADMIN = Identity.user(
     "user:root-bo",
     tenant="bo",
     roles={"billing.manager", "billing.clerk"},
-    permissions={P.READ, P.ISSUE},
+    permissions={BillingPermission.READ, BillingPermission.ISSUE},
 )
 """Tenant bo's administrator: a manager — reads and issues, never exports."""
 PLATFORM = Identity.system("the platform")
@@ -122,7 +130,7 @@ def live(definitions: Any = None, clock: Clock | None = None) -> TenantCatalogs:
     return TenantCatalogs(
         catalog,
         definitions or InMemoryRoleDefinitions(),
-        permissions=P,
+        permissions=BillingPermission,
         clock=clock or Clock(),
     )
 
@@ -146,7 +154,7 @@ def test_a_role_defined_for_every_tenant_grants_what_it_says_and_what_it_implies
     RoleAdministration(roles, grants, publisher=audit).define(AUDITOR)
     GrantAdministration(roles, grants).assign("user:ana", "bo", "billing.auditor")
     ana = resolved(roles, grants, "user:ana", "bo")
-    assert ana.permissions == {P.EXPORT, P.READ}
+    assert ana.permissions == {BillingPermission.EXPORT, BillingPermission.READ}
     assert ana.roles == {"billing.auditor", "billing.clerk"}
     (defined,) = audit.events
     assert isinstance(defined, RoleDefined) and defined.entity_id == "billing.auditor"
@@ -160,7 +168,7 @@ def test_a_tenants_role_is_held_by_its_tenants_name_for_that_tenant_alone() -> N
     assert "cash.desk@bo" not in roles.catalog("pe").roles
     assert "cash.desk@bo" not in roles.catalog().roles
     GrantAdministration(roles, grants).assign("user:ana", "bo", "cash.desk@bo")
-    assert resolved(roles, grants, "user:ana", "bo").permissions == {P.READ}
+    assert resolved(roles, grants, "user:ana", "bo").permissions == {BillingPermission.READ}
     with pytest.raises(InvalidGrant, match="is not a role"):
         GrantAdministration(roles, grants).assign("user:bea", "pe", "cash.desk@bo")
 
@@ -183,7 +191,9 @@ def test_a_tenant_never_names_a_role_the_code_or_every_tenant_requires() -> None
 def test_what_is_defined_only_adds_to_the_code() -> None:
     roles = RoleAdministration(live(), InMemoryGrants())
     with pytest.raises(InvalidGrant, match="declared in code"):
-        roles.define(RoleDefinition(key="billing.clerk", grants=frozenset({P.EXPORT})))
+        roles.define(
+            RoleDefinition(key="billing.clerk", grants=frozenset({BillingPermission.EXPORT}))
+        )
     with pytest.raises(InvalidGrant, match="which no code declares"):
         roles.define(RoleDefinition(key="billing.root", grants=frozenset({"billing.all"})))
     with pytest.raises(InvalidGrant, match="is not a role"):
@@ -228,12 +238,20 @@ def test_a_tenants_administrator_defines_and_gives_only_what_it_holds() -> None:
         )  # its tenant's own, of what it holds
         with pytest.raises(PermissionDenied, match="needs billing.invoice.export"):
             defining.define(
-                RoleDefinition(key="cash.export", tenant="bo", grants=frozenset({P.EXPORT}))
+                RoleDefinition(
+                    key="cash.export",
+                    tenant="bo",
+                    grants=frozenset({BillingPermission.EXPORT}),
+                )
             )
         with pytest.raises(PermissionDenied, match="in tenant pe, not bo"):
             assigning.assign("user:bea", "pe", "billing.clerk")
         with pytest.raises(PermissionDenied, match="every tenant"):
-            defining.define(RoleDefinition(key="billing.viewer", grants=frozenset({P.READ})))
+            defining.define(
+                RoleDefinition(
+                    key="billing.viewer", grants=frozenset({BillingPermission.READ})
+                )
+            )
         with pytest.raises(PermissionDenied, match="every tenant"):
             assigning.entitle("bo", "payments")
     with pytest.raises(Unauthenticated):
@@ -262,13 +280,18 @@ def test_nobody_administers_themselves() -> None:
 
 def test_a_weaker_administrator_never_takes_away_what_it_could_not_give() -> None:
     roles, grants = live(), InMemoryGrants()
-    owner = RoleDefinition(key="cash.owner", tenant="bo", grants=frozenset({P.EXPORT}))
+    owner = RoleDefinition(
+        key="cash.owner", tenant="bo", grants=frozenset({BillingPermission.EXPORT})
+    )
     with as_(PLATFORM):
         RoleAdministration(roles, grants).define(owner)
         GrantAdministration(roles, grants).assign("user:owner", "bo", "cash.owner@bo")
         GrantAdministration(roles, grants).assign("user:owner", "bo", "billing.manager")
     clerk_admin = Identity.user(
-        "user:clerk-admin", tenant="bo", roles={"billing.clerk"}, permissions={P.READ}
+        "user:clerk-admin",
+        tenant="bo",
+        roles={"billing.clerk"},
+        permissions={BillingPermission.READ},
     )
     with as_(clerk_admin):
         with pytest.raises(PermissionDenied, match="cash.owner@bo"):
@@ -279,7 +302,7 @@ def test_a_weaker_administrator_never_takes_away_what_it_could_not_give() -> Non
             )
         with pytest.raises(PermissionDenied, match="billing.invoice.export"):
             RoleAdministration(roles, grants).define(
-                owner.model_copy(update={"grants": frozenset({P.READ})})
+                owner.model_copy(update={"grants": frozenset({BillingPermission.READ})})
             )
         with pytest.raises(PermissionDenied, match="billing.invoice.export"):
             RoleAdministration(roles, grants).remove("cash.owner", "bo")
@@ -346,7 +369,11 @@ def test_a_role_that_may_take_something_away_refuses_the_tokens_of_its_scope() -
         Recorder(),
     )
     defining = RoleAdministration(roles, grants, revocations, publisher=audit)
-    defining.define(DESK.model_copy(update={"grants": frozenset({P.READ, P.EXPORT})}))
+    defining.define(
+        DESK.model_copy(
+            update={"grants": frozenset({BillingPermission.READ, BillingPermission.EXPORT})}
+        )
+    )
     defining.define(
         RoleDefinition(key="cash.lead", tenant="bo", implies=frozenset({"cash.desk@bo"}))
     )
@@ -354,7 +381,12 @@ def test_a_role_that_may_take_something_away_refuses_the_tokens_of_its_scope() -
     cy, bea = Identity.user("user:cy", tenant="bo"), Identity.user("user:bea", tenant="pe")
     before, elsewhere = revocations.permission_epoch(cy), revocations.permission_epoch(bea)
     defining.define(
-        DESK.model_copy(update={"grants": frozenset({P.READ, P.EXPORT}), "name": "Desk"})
+        DESK.model_copy(
+            update={
+                "grants": frozenset({BillingPermission.READ, BillingPermission.EXPORT}),
+                "name": "Desk",
+            }
+        )
     )
     assert revocations.permission_epoch(cy) == before  # only renamed: nothing taken
     defining.define(DESK)  # grants shrunk
@@ -366,9 +398,9 @@ def test_a_role_that_may_take_something_away_refuses_the_tokens_of_its_scope() -
     assert len(audit.events) == events  # nothing changed: nothing published
     changed = audit.events[-1]
     assert isinstance(changed, RoleChanged)
-    assert changed.previous["grants"] == sorted({P.READ, P.EXPORT}) and changed.grants == [
-        P.READ
-    ]
+    assert changed.previous["grants"] == sorted(
+        {BillingPermission.READ, BillingPermission.EXPORT}
+    ) and changed.grants == [BillingPermission.READ]
     defining.define(AUDITOR)
     defining.define(AUDITOR.model_copy(update={"grants": frozenset()}))  # every tenant's
     assert revocations.permission_epoch(bea) == elsewhere + 1
@@ -517,15 +549,17 @@ def test_a_key_used_at_runtime_is_never_granted_by_an_old_assignment() -> None:
     RoleAdministration(roles, grants).define(AUDITOR)
     GrantAdministration(roles, grants).assign("user:sup", "pe", "billing.auditor")
     RoleAdministration(roles, grants).remove("billing.auditor")
-    auditor_in_code = Role("billing.auditor", "Auditor", grants={P.EXPORT})
+    auditor_in_code = Role("billing.auditor", "Auditor", grants={BillingPermission.EXPORT})
     later = TenantCatalogs(
         GrantCatalog([manager, admin_role, portal, auditor_in_code]),
         definitions,
-        permissions=P,
+        permissions=BillingPermission,
         clock=Clock(),
     )  # a deploy months later declares the key
     sup = GrantResolver(later, grants).resolve(Identity.user("user:sup", tenant="pe"))
-    assert P.EXPORT not in sup.permissions and "billing.auditor" not in sup.roles
+    assert (
+        BillingPermission.EXPORT not in sup.permissions and "billing.auditor" not in sup.roles
+    )
     assert "rename it in code" in later.problems("pe")["billing.auditor"]
     with pytest.raises(InvalidGrant, match="never given again"):
         GrantAdministration(later, grants).assign("user:new", "pe", "billing.auditor")
@@ -580,7 +614,9 @@ def test_a_store_that_lost_a_document_never_answers_with_what_was_built_of_it() 
         assert "cash.desk@bo" in roles.catalog("bo").roles
         store.delete("sincpro:auth:roles:bo")  # evicted: its versions start again from 1
         RoleAdministration(roles, InMemoryGrants()).define(
-            RoleDefinition(key="cash.other", tenant="bo", grants=frozenset({P.READ}))
+            RoleDefinition(
+                key="cash.other", tenant="bo", grants=frozenset({BillingPermission.READ})
+            )
         )
     clock.now += 1.0
     in_effect = roles.catalog("bo").roles
@@ -618,7 +654,9 @@ def test_a_change_is_checked_against_what_is_stored_never_a_stale_catalog() -> N
     assert "cash.desk@bo" in there.catalog("bo").roles  # there read it, and holds it a second
     with as_(PLATFORM):
         RoleAdministration(here, InMemoryGrants()).define(
-            RoleDefinition(key="cash.export", tenant="bo", grants=frozenset({P.EXPORT}))
+            RoleDefinition(
+                key="cash.export", tenant="bo", grants=frozenset({BillingPermission.EXPORT})
+            )
         )
     with as_(BO_ADMIN), pytest.raises(PermissionDenied, match="billing.invoice.export"):
         RoleAdministration(there, InMemoryGrants()).define(
@@ -654,8 +692,16 @@ def test_two_administrators_writing_one_version_never_lose_a_role() -> None:
     store = KeyValueRoleDefinitions(InMemoryKeyValue())
     first = RoleAdministration(live(store), InMemoryGrants())
     second = RoleAdministration(live(store), InMemoryGrants())
-    first.define(RoleDefinition(key="cash.lead", tenant="bo", grants=frozenset({P.READ})))
-    second.define(RoleDefinition(key="cash.viewer", tenant="bo", grants=frozenset({P.READ})))
+    first.define(
+        RoleDefinition(
+            key="cash.lead", tenant="bo", grants=frozenset({BillingPermission.READ})
+        )
+    )
+    second.define(
+        RoleDefinition(
+            key="cash.viewer", tenant="bo", grants=frozenset({BillingPermission.READ})
+        )
+    )
     assert {one.key for one in store.read("bo").roles} == {"cash.lead", "cash.viewer"}
     stale = store.read("bo")
     assert not store.write("bo", DefinedRoles(version=stale.version, roles=()))
@@ -713,7 +759,11 @@ def test_a_store_that_does_not_answer_leaves_the_last_catalog_and_is_not_hammere
     defining = RoleAdministration(roles, InMemoryGrants())
     defining.define(DESK)
     assert "cash.desk@bo" in roles.catalog("bo").roles
-    defining.define(RoleDefinition(key="cash.lead", tenant="bo", grants=frozenset({P.READ})))
+    defining.define(
+        RoleDefinition(
+            key="cash.lead", tenant="bo", grants=frozenset({BillingPermission.READ})
+        )
+    )
     definitions.down = True  # right after the write, before any read
     clock.now += timedelta(minutes=5).total_seconds()
     assert "cash.desk@bo" in roles.catalog("bo").roles

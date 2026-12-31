@@ -18,27 +18,26 @@ from typing import Any, NoReturn
 
 from pydantic import ValidationError
 
-from sincpro_framework.common.failures import (
-    json_safe_validation_errors,
-    problem_of,
-    said_to_the_caller,
-)
+from sincpro_framework.common.failures import said_to_the_caller
 from sincpro_framework.context import EntrypointKind, use_context
 from sincpro_framework.entrypoints.adapters.grpc import exceptions, proto
 from sincpro_framework.entrypoints.adapters.grpc.proto import GrpcMethodSpec
 from sincpro_framework.entrypoints.domain.layers import CallFn, Scalar
+from sincpro_framework.entrypoints.infrastructure.validation_errors import (
+    json_safe_validation_errors,
+)
 from sincpro_framework.infrastructure.transport.grpc import (
     DEADLINE_KEY,
     GRPC_MISSING,
     context_from_metadata,
-    credentials_of,
     deadline_of,
     grpc,
     health_handler,
     is_past,
 )
 from sincpro_framework.observability import process
-from sincpro_framework.plugins.auth import security
+from sincpro_framework.plugins.auth import Credentials, security
+from sincpro_framework.problem import problem_of
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.use_bus import UseFramework
 
@@ -198,11 +197,11 @@ def status_for(
                        domain="billing.v1", metadata={"kind": "not_found"}))
         status_for(<DuplicateAggregate>, ...)       ->  RichStatus(ALREADY_EXISTS, ...)
 
-    1. The kind (`common.failures.problem_of`) picks the code — a duplicate is
+    1. The kind (`problem_of`) picks the code — a duplicate is
        ALREADY_EXISTS, the conflict it refines.
     2. `ErrorInfo` always: `reason` the stable UPPER_SNAKE a client switches on, `domain` the
        served package, `metadata` the kind, the next step, its guidance and the trace it failed
-       in — the `Problem` every wire tells (`common.failures.problem_of`) — and an auth
+       in — the `Problem` every wire tells (`problem_of`) — and an auth
        refusal's fields.
     3. Per kind: `BadRequest` per invalid field, `PreconditionFailure` for a rule the domain
        refused (its subject the Command), `RetryInfo` when retrying as it is will work.
@@ -297,7 +296,7 @@ def through_the_bus(
     5. Final: what `call` answered.
     """
     call_context = context_from_metadata(context.invocation_metadata())
-    credentials = credentials_of(context)
+    credentials = Credentials.from_grpc(context)
     deadline = deadline_of(context)
     if deadline is not None:
         call_context[DEADLINE_KEY] = deadline

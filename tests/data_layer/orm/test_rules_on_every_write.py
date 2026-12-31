@@ -30,8 +30,8 @@ from sincpro_framework.ddd import (
     check,
     compute,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.exceptions import ChecksFailed, InvalidValue
 
 from .engines import ENGINES, fresh
 
@@ -57,12 +57,12 @@ class Rate(Entity):
     @check(lambda rate: rate.per_usd)
     def positive_rate(self) -> None:
         if self.per_usd < 1:
-            raise ddd_exceptions.InvalidValue("A rate is at least one")
+            raise InvalidValue("A rate is at least one")
 
     @check(lambda rate: [rate.approved_by, rate.state])
     def approved_when_published(self) -> None:
         if self.state == "published" and not self.approved_by:
-            raise ddd_exceptions.InvalidValue("A published rate names who approved it")
+            raise InvalidValue("A published rate names who approved it")
 
 
 @dataclass
@@ -84,7 +84,7 @@ class Batch(Entity):
     @check(lambda batch: batch.lines)
     def at_most_ten_units(self) -> None:
         if sum(line.qty for line in self.lines) > 10:
-            raise ddd_exceptions.InvalidValue("A batch holds ten units at most")
+            raise InvalidValue("A batch holds ten units at most")
 
 
 rules = registry(metadata=MetaData())
@@ -170,7 +170,7 @@ USD = Criteria(selection=Condition(field="currency", value="USD"))
 
 
 def test_an_upsert_refuses_a_record_that_breaks_a_rule_and_writes_nothing(store):
-    with pytest.raises(ddd_exceptions.ChecksFailed) as refused:
+    with pytest.raises(ChecksFailed) as refused:
         store.upsert(Rate(currency="USD", per_usd=0), on=("currency",))
 
     assert [one.path for one in refused.value.failures] == [("per_usd",)]
@@ -186,7 +186,7 @@ def test_an_upsert_computes_the_row_as_a_save_does(store):
 def test_an_upsert_judges_the_overwrite_of_a_stored_row_too(store):
     store.upsert(Rate(currency="USD", per_usd=7), on=("currency",))
 
-    with pytest.raises(ddd_exceptions.ChecksFailed):
+    with pytest.raises(ChecksFailed):
         store.upsert(Rate(currency="USD", per_usd=7, state="published"), on=("currency",))
 
     assert usd(store).state == "draft"
@@ -215,7 +215,7 @@ def test_an_upsert_that_overwrites_every_field_a_rule_reads_is_judged(store):
         on=("currency",),
         update=("state", "approved_by"),
     )
-    with pytest.raises(ddd_exceptions.ChecksFailed):
+    with pytest.raises(ChecksFailed):
         store.upsert(
             Rate(currency="USD", state="published"),
             on=("currency",),
@@ -226,7 +226,7 @@ def test_an_upsert_that_overwrites_every_field_a_rule_reads_is_judged(store):
 
 
 def test_an_upsert_whose_conflict_writes_nothing_judges_what_an_insert_writes(store):
-    with pytest.raises(ddd_exceptions.ChecksFailed):
+    with pytest.raises(ChecksFailed):
         store.upsert(Rate(currency="USD", per_usd=0), on=("currency",), update=())
 
     store.upsert(Rate(currency="USD", per_usd=3), on=("currency",), update=())
@@ -392,7 +392,7 @@ def test_a_root_with_no_owner_is_removed_by_criteria_freely(store):
 
 
 def test_a_save_is_judged_whole_and_skipped_by_the_same_switch(store):
-    with pytest.raises(ddd_exceptions.ChecksFailed):
+    with pytest.raises(ChecksFailed):
         store.save(Batch(name="b-1", lines=[BatchLine(qty=11)]))
 
     with skipping():

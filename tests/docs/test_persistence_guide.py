@@ -27,8 +27,6 @@ FEATURES = ROOT / "docs" / "core" / "features.md"
 ARCHITECTURE = ROOT / "docs" / "core" / "application-architecture.md"
 ERROR_HANDLERS = ROOT / "docs" / "core" / "failures.md"
 CONTEXT = ROOT / "docs" / "core" / "context.md"
-OUTCOMES = ROOT / "docs" / "core" / "outcomes.md"
-INCOMES = ROOT / "docs" / "core" / "incomes.md"
 PIPELINES = ROOT / "docs" / "application_components" / "pipelines.md"
 LEASES = ROOT / "docs" / "application_components" / "reliability" / "leases.md"
 DRAFTS = ROOT / "docs" / "application_components" / "drafts.md"
@@ -43,11 +41,11 @@ ASYNC_THREADS = ROOT / "docs" / "core" / "async.md"
 CRON = ROOT / "docs" / "entrypoints" / "cron.md"
 MIGRATIONS = ROOT / "docs" / "core" / "persistence" / "migrations.md"
 EXTENSIONS = ROOT / "docs" / "core" / "persistence" / "extensions.md"
-EXTENSIONS_EXAMPLE = ROOT / "docs" / "core" / "persistence" / "extension-example.md"
 DATA_ANALYSIS = ROOT / "docs" / "application_components" / "analytics.md"
 RUNTIME_USE_CASES = ROOT / "docs" / "application_components" / "runtime-use-cases.md"
 BROKERS = ROOT / "docs" / "application_components" / "brokers.md"
-CACHING = ROOT / "docs" / "application_components" / "reliability" / "cache-idempotency.md"
+CACHE = ROOT / "docs" / "application_components" / "reliability" / "cache.md"
+IDEMPOTENCY = ROOT / "docs" / "application_components" / "reliability" / "idempotency.md"
 OBJECT_STORAGE = ROOT / "docs" / "application_components" / "object-storage.md"
 MONEY = ROOT / "docs" / "core" / "money.md"
 BY_TENANT = ROOT / "docs" / "core" / "by-tenant.md"
@@ -64,7 +62,6 @@ CHANGES = ROOT / "docs" / "entrypoints" / "changes.md"
 RESOURCES = ROOT / "docs" / "entrypoints" / "resources.md"
 READINESS = ROOT / "docs" / "entrypoints" / "readiness.md"
 METRICS = ROOT / "docs" / "application_components" / "metrics.md"
-SPAN_ATTRIBUTES = ROOT / "docs" / "application_components" / "span-attributes.md"
 TEST_ENVIRONMENT = ROOT / "docs" / "application_components" / "test-environment.md"
 README = ROOT / "README.md"
 PYTHON_BLOCK = re.compile(r"```python\n(.*?)```", re.S)
@@ -103,8 +100,6 @@ def _failing_line(error: Exception, path: Path) -> int:
         ARCHITECTURE,
         ERROR_HANDLERS,
         CONTEXT,
-        OUTCOMES,
-        INCOMES,
         PIPELINES,
         LEASES,
         DRAFTS,
@@ -117,11 +112,11 @@ def _failing_line(error: Exception, path: Path) -> int:
         CRON,
         MIGRATIONS,
         EXTENSIONS,
-        EXTENSIONS_EXAMPLE,
         DATA_ANALYSIS,
         RUNTIME_USE_CASES,
         BROKERS,
-        CACHING,
+        CACHE,
+        IDEMPOTENCY,
         OBJECT_STORAGE,
         MONEY,
         BY_TENANT,
@@ -165,8 +160,9 @@ def _failing_line(error: Exception, path: Path) -> int:
         CHANGES,
         RESOURCES,
         READINESS,
+        ROOT / "docs" / "entrypoints" / "custom-transport.md",
+        ROOT / "docs" / "entrypoints" / "python-client.md",
         METRICS,
-        SPAN_ATTRIBUTES,
     ],
     ids=lambda page: page.parent.name + "/" + page.name,
 )

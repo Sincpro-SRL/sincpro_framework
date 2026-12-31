@@ -1,13 +1,13 @@
 """The tests of the shop: its real window, around the program that was packed."""
 
 from selenium.webdriver.common.by import By
-from selenium.webdriver.support import expected_conditions as condition
+from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
 
 def text_is(driver, element, text):
     WebDriverWait(driver, 10).until(
-        condition.text_to_be_present_in_element((By.ID, element), text)
+        expected_conditions.text_to_be_present_in_element((By.ID, element), text)
     )
 
 

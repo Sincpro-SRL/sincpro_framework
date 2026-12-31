@@ -5,8 +5,8 @@ the token of `SINCPRO_TEST_TOKEN`, when the service declares one; anybody else i
 import secrets
 from typing import Any
 
-from sincpro_framework.common.failures import Problem
 from sincpro_framework.exceptions import FailureKind
+from sincpro_framework.problem import Problem
 from sincpro_framework.test_environment.infrastructure.configuration import (
     TEST_TOKEN_HEADER,
     TEST_TOKEN_VARIABLE,

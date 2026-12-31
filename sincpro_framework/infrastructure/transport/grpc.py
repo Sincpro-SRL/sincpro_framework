@@ -5,8 +5,8 @@
     serve_until_terminated(server, "billing", grace=5.0)        # drains on SIGTERM/SIGINT
 
 Context: what a server needs whatever it serves — the thread pool, the standard health service,
-the request context, trace and deadline riding with the call, the caller's credentials, a bound on
-the calls admitted at once, a graceful stop.
+the request context, trace and deadline riding with the call, a bound on the calls admitted at
+once, a graceful stop.
 Nothing here decides what is published: the entrypoint mounts its declared surface, remote
 execution its open host, each on a server built the same way.
 """
@@ -19,7 +19,6 @@ from typing import Any
 
 from sincpro_framework.context import context_propagation
 from sincpro_framework.observability.tracing.propagation import TRACE_HEADERS
-from sincpro_framework.plugins.auth import Credentials
 from sincpro_framework.sincpro_logger import logger
 
 GRPC_MISSING = "grpcio is not installed. Install with: pip install sincpro-framework[grpc]"
@@ -145,15 +144,6 @@ def metadata_from_context(
     return tuple(metadata)
 
 
-def credentials_of(context: Any) -> Credentials:
-    """The caller's credentials: its metadata as headers, and the client certificate of an
-    mTLS channel — the first of the chain the server verified."""
-    chain = context.auth_context().get("x509_pem_cert") or ()
-    return Credentials.from_headers(
-        "grpc", context.invocation_metadata(), chain[0] if chain else None
-    )
-
-
 def health_handler(services: Iterable[str], is_ready: Callable[[], bool]) -> Any | None:
     """`grpc.health.v1.Health` for `services` — the one `grpcurl`, Envoy and Kubernetes' native
     gRPC probe speak. `Check` re-evaluates `is_ready` on every call; a service not listed answers
@@ -249,8 +239,8 @@ def hook_graceful_shutdown(server: Any, name: str, grace: float | None) -> None:
         server.stop(grace)
 
     try:
-        for sig in SHUTDOWN_SIGNALS:
-            signal.signal(sig, _shutdown)
+        for stop_signal in SHUTDOWN_SIGNALS:
+            signal.signal(stop_signal, _shutdown)
     except ValueError:
         logger.warning(
             "gRPC server [%s] started off the main thread: SIGTERM/SIGINT cannot be hooked "

@@ -706,17 +706,17 @@ class Reading(RepositoryState):
                 session, model, grouping, clause, dialect, self._readable
             )
             inner = inner.where(one_of(columns[0].key, on_page))
-        sub = inner.subquery()
-        alias = aliased(model, sub, adapt_on_names=True)
+        ranked = inner.subquery()
+        alias = aliased(model, ranked, adapt_on_names=True)
         statement = (
             select(alias)
             .where(
-                sub.c[sql_translator.POSITION] <= criteria.limit,
-                *(sub.c[name].in_(groups) for name, (_, groups) in answered.items()),
+                ranked.c[sql_translator.POSITION] <= criteria.limit,
+                *(ranked.c[name].in_(groups) for name, (_, groups) in answered.items()),
             )
             .order_by(
-                *(sub.c[key.name].asc().nulls_first() for key in keys),
-                sub.c[sql_translator.POSITION],
+                *(ranked.c[key.name].asc().nulls_first() for key in keys),
+                ranked.c[sql_translator.POSITION],
             )
         )
         found = list(session.scalars(statement))

@@ -12,8 +12,7 @@ from enum import StrEnum
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
-from sincpro_framework.common.failures import problem_of
+from sincpro_framework import UseFramework, exceptions, problem_of
 from sincpro_framework.data_layer.repositories import MemoryNumbering, MemoryRepository
 from sincpro_framework.ddd import (
     ArchivableMixin,
@@ -26,14 +25,16 @@ from sincpro_framework.ddd import (
     When,
     apply_values,
     compute,
+    read_only,
+    recompute,
+    warn_form,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import read_only, recompute, warn_form
 from sincpro_framework.ddd.criteria import Operator
 from sincpro_framework.ddd.editing.editing import adapter_of
 from sincpro_framework.ddd.editing.form_record import copied
 from sincpro_framework.ddd.editing.preview import warnings_at
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.exceptions import AggregateNotFound, ClientError, InvalidValue
 from sincpro_framework.ddd.reads.reads import states_of
 
 
@@ -285,7 +286,7 @@ def test_a_wrong_cell_of_a_line_is_answered_pointing_at_that_line_and_that_cell(
         {"product": "lapiz", "qty": "dos", "price": "2"},
     ]
 
-    with pytest.raises(ddd_exceptions.InvalidValue) as refused:
+    with pytest.raises(InvalidValue) as refused:
         bus(
             QueryPreviewInvoice(values={"partner_id": "p1", "lines": lines}),
             ResponsePreviewInvoice,
@@ -299,7 +300,7 @@ def test_a_wrong_cell_of_a_line_is_answered_pointing_at_that_line_and_that_cell(
 def test_a_line_with_a_field_it_does_not_have_points_at_that_line():
     invoice = Invoice(partner_id="p1")
 
-    with pytest.raises(ddd_exceptions.InvalidValue) as refused:
+    with pytest.raises(InvalidValue) as refused:
         apply_values(
             invoice, {"lines": [{"product": "x", "qty": 1, "price": "1", "colour": "red"}]}
         )
@@ -387,7 +388,7 @@ def test_advice_travels_back_and_is_silent_outside_a_preview():
 def test_previewing_a_record_that_is_not_there_is_not_found():
     bus, _ = billing()
 
-    with pytest.raises(ddd_exceptions.AggregateNotFound):
+    with pytest.raises(AggregateNotFound):
         bus(QueryPreviewInvoice(id="gone"), ResponsePreviewInvoice)
 
 
@@ -618,9 +619,7 @@ def test_the_advice_of_a_preview_inside_another_reaches_the_outer_one():
 def test_a_line_given_as_a_bare_value_is_refused_pointing_at_it():
     invoice = Invoice(partner_id="p1")
 
-    with pytest.raises(
-        ddd_exceptions.InvalidValue, match="holds InvoiceLine records"
-    ) as refused:
+    with pytest.raises(InvalidValue, match="holds InvoiceLine records") as refused:
         apply_values(invoice, {"lines": [{"product": "x", "qty": 1, "price": "1"}, "l9"]})
 
     assert problem_of(refused.value).errors[0].pointer == "#/values/lines/1"
@@ -637,7 +636,7 @@ def test_a_line_given_as_the_record_itself_is_held_as_it_is():
 
 
 def test_a_rule_of_the_project_points_at_the_field_of_its_own_request():
-    refused = ddd_exceptions.InvalidValue("not a valid RUC", ("tax_id",), field="customer")
+    refused = InvalidValue("not a valid RUC", ("tax_id",), field="customer")
 
     assert problem_of(refused).errors[0].pointer == "#/customer/tax_id"
     assert refused.within("billing").path == ("billing", "tax_id")
@@ -756,10 +755,10 @@ def test_a_line_with_an_identity_is_named_by_it_everywhere():
 
     assert [one.path for one in warnings] == [("lines", pencil.id, "price")]
     assert list(states_of(sale)["lines"].items) == [notebook.id, pencil.id]
-    with pytest.raises(ddd_exceptions.InvalidValue) as refused:
+    with pytest.raises(InvalidValue) as refused:
         apply_values(sale, {"lines": [{"id": pencil.id, "qty": "many"}]})
     assert problem_of(refused.value).errors[0].pointer == f"#/values/lines/{pencil.id}/qty"
-    with pytest.raises(ddd_exceptions.ClientError, match="names no record of lines"):
+    with pytest.raises(ClientError, match="names no record of lines"):
         recompute(sale, ["lines.0192-gone.qty"])
 
 

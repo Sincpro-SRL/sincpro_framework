@@ -126,14 +126,14 @@ def only_tables_of(metadata: MetaData) -> IncludeNameFn:
     return include_name
 
 
-def _declares(table: Table, obj: Any, type_: str, name: str | None, mine: Table) -> bool:
+def _declares(table: Table, item: Any, type_: str, name: str | None, mine: Table) -> bool:
     """Whether another chain's `table` declares what the store has and `mine` does not: a column
     or a named constraint or index by its name, and any index or constraint over a column only
     that chain declares."""
     if type_ == "column":
         return name is not None and name in table.c
     named = {one.name for one in (*table.indexes, *table.constraints) if one.name}
-    covered = {column.name for column in getattr(obj, "columns", ())}
+    covered = {column.name for column in getattr(item, "columns", ())}
     theirs = {column.name for column in table.c} - {column.name for column in mine.c}
     return name in named or not covered.isdisjoint(theirs)
 
@@ -152,16 +152,16 @@ def declared_elsewhere(mine: MetaData, others: Sequence[MetaData]) -> IncludeObj
     """
 
     def include_object(
-        obj: Any, name: str | None, type_: str, reflected: bool, compare_to: Any
+        item: Any, name: str | None, type_: str, reflected: bool, compare_to: Any
     ) -> bool:
         """Skips only what the store has, this chain does not declare and another chain
         does; everything else is compared."""
         if type_ == "table" or not reflected or compare_to is not None:
             return True
-        table = obj.table.key
+        table = item.table.key
         return not any(
             table in other.tables
-            and _declares(other.tables[table], obj, type_, name, mine.tables[table])
+            and _declares(other.tables[table], item, type_, name, mine.tables[table])
             for other in others
         )
 
@@ -229,12 +229,12 @@ def rendering_types(render_types: RenderTypes) -> RenderItemFn:
     """
 
     def render_item(
-        type_: str, obj: Any, autogen_context: AutogenContext
+        type_: str, item: Any, autogen_context: AutogenContext
     ) -> str | Literal[False]:
         """The rendered type for a column type `_written_as` replaces; `False` hands every
         other item back to Alembic's default rendering."""
         written = (
-            _written_as(obj, render_types, autogen_context.dialect)
+            _written_as(item, render_types, autogen_context.dialect)
             if type_ == "type"
             else None
         )

@@ -11,7 +11,11 @@ import pytest
 from sincpro_framework.data_layer.store import KeyValueStore, Leases, LeaseState
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
-from sincpro_framework.data_layer.store.domain import exceptions as store_exceptions
+from sincpro_framework.data_layer.store.domain.exceptions import (
+    LeaseLost,
+    LeaseTaken,
+    ProgrammingError,
+)
 from sincpro_framework.exceptions import FailureKind
 from tests.data_layer.store.leased_store import LeasedStore
 
@@ -82,7 +86,7 @@ def test_a_holder_that_wakes_up_late_can_neither_renew_nor_free_the_new_holders_
     now = leases.take("sandbox:S-1", owner="worker-b", ttl=timedelta(seconds=30))
     assert now is not None
 
-    with pytest.raises(store_exceptions.LeaseLost) as lost:
+    with pytest.raises(LeaseLost) as lost:
         late.renew()
     late.release()
 
@@ -132,7 +136,7 @@ def test_a_second_holder_is_refused_with_who_holds_it():
     leases = Leases(InMemoryKeyValue())
 
     with leases.held("run:R-7", owner="worker-a"):
-        with pytest.raises(store_exceptions.LeaseTaken) as taken:
+        with pytest.raises(LeaseTaken) as taken:
             with leases.held("run:R-7", owner="worker-b"):
                 pass
 
@@ -153,7 +157,7 @@ def test_a_block_learns_it_lost_its_lease_at_its_next_check():
         store.delete(leases.claim_key("run:R-7"))  # its time passed, as if it paused
         assert leases.take("run:R-7", owner="worker-b") is not None
         assert lease.lost.wait(30)
-        with pytest.raises(store_exceptions.LeaseLost):
+        with pytest.raises(LeaseLost):
             lease.check()
 
     assert leases.holder("run:R-7") == "worker-b"  # its end did not free the new holder's
@@ -201,7 +205,5 @@ def test_a_store_that_cannot_compare_is_a_store_until_a_lease_renews_on_it():
     lease = Leases(store).take("sandbox:S-1", owner="worker-a")
     assert store.get("a") == b"1" and lease is not None
 
-    with pytest.raises(
-        store_exceptions.ProgrammingError, match="cannot compare before it writes"
-    ):
+    with pytest.raises(ProgrammingError, match="cannot compare before it writes"):
         lease.renew()

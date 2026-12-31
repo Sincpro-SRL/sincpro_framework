@@ -33,7 +33,7 @@ names live in the framework repository, not in the package.
 | `TableRelation.foreign_key(…, many=False)` | A relation an extension installs on a class it does not own, saying its own cardinality | function | `from sincpro_framework.data_layer.orm import TableRelation` |
 | `properties_column` / `slot_field` | The JSON slot a core reserves, and a key of it as a field | functions | `from sincpro_framework.data_layer.orm import template_table` |
 | `Repository.extend` / `reclassify` | A stored record as one of its extensions, given the rows it lacks, to be changed and saved / write the stored type of every row | methods | `delivery = unit.extend(move, MoveDelivery)` (capability `Extends`) |
-| `ExtensionContract` | What a module runs in its CI against the core it will be installed on | test base class | `from sincpro_framework.test_environment.unit.contracts.extension import ExtensionContract` |
+| `ExtensionContract` | What a module runs in its CI against the core it will be installed on | test base class | `from sincpro_framework.test_environment.unit import ExtensionContract` |
 | `FieldMeta.owner` | The extension that adds a field (`"MoveDelivery"`); `None` for the entity's own | field | `ModelIntrospection.describe(Move).fields["route"].owner` |
 
 ## Architecture
@@ -85,8 +85,9 @@ rows and the owned parts every module has of it. No module's data can be taken a
   change and save the one it answers.
 - **Giving an extension a column the core also has** — refused when it is mapped, naming both tables:
   a core release adding a field an extension already had would otherwise overwrite the core's data.
-- **Ordering the core by a field of an extension** — refused (a record may lack it). Filtering and
-  grouping work through a subquery; a report over millions of rows reads a `Consolidated` (a join).
+- **A report over millions of rows that filters, orders or groups the core by a field of an extension** —
+  it works, through a subquery per record (one without the field is ordered as NULL: first, last when
+  descending); read a `Consolidated` instead, which is a join.
 - **A consolidated class that is saved but leaves out a `NOT NULL` column** — the insert fails.
   One that is only read may omit columns.
 - **Forgetting the migration of a shared table** — an extension that stores columns in the core's
@@ -129,9 +130,8 @@ class TestDeliveryExtension(ExtensionContract):
 
 ## References
 
-- `docs/core/persistence/extensions.md` — the guide, every block run by the tests
-- `docs/core/persistence/extensions.md` — the requirements, the rule and its reasons, what a release does,
-  the measurements, what is not built and why
+- `docs/core/persistence/extensions.md` — why it is a subclass, the four places where a module may
+  store its fields, and every case with code the tests run
 
 ## Related
 

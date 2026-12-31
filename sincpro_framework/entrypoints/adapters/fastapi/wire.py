@@ -20,7 +20,6 @@ validated once. The route calls the bus through `bus_call` — the helper a hand
 uses, so the two cannot differ.
 """
 
-import asyncio
 import inspect
 import json
 import re
@@ -34,8 +33,8 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
 from starlette.convertors import CONVERTOR_TYPES
 
-from sincpro_framework.common import failures
-from sincpro_framework.common.naming import kebab
+from sincpro_framework.common.failures import HTTP_STATUS_OF
+from sincpro_framework.common.naming import kebab, qualified_name
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.query import MEDIA_TYPES, PARQUET, Streamed
 from sincpro_framework.ddd.reads.reads import Search, named_in_type, parquet_written
@@ -48,12 +47,10 @@ from sincpro_framework.entrypoints.adapters.fastapi.contracts import (
     CONTRACTS,
     DEFINITIONS,
     CarriedContracts,
-    inlined,
 )
 from sincpro_framework.entrypoints.adapters.fastapi.problems import (
     BODY_EXTENSION,
     INSTALLED,
-    PROBLEM_JSON,
     SCHEMES_EXTENSION,
     install_problem_handlers,
     problem_response,
@@ -69,7 +66,7 @@ from sincpro_framework.entrypoints.adapters.rest.routing import (
     out_of_place,
     payload_from_query,
 )
-from sincpro_framework.entrypoints.domain.bindings import RestBinding
+from sincpro_framework.entrypoints.domain.bindings import HttpMethod, RestBinding
 from sincpro_framework.entrypoints.domain.resources import resource_route
 from sincpro_framework.entrypoints.domain.surface import (
     Group,
@@ -78,8 +75,9 @@ from sincpro_framework.entrypoints.domain.surface import (
     Resolved,
     Wire,
 )
+from sincpro_framework.entrypoints.infrastructure.probes import health_route, ready_route
 from sincpro_framework.introspection.entity_tags import role_of
-from sincpro_framework.introspection.schemas import schema_of
+from sincpro_framework.introspection.schemas import inlined, schema_of
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.plugins.auth import AccessControl
 from sincpro_framework.sincpro_abstractions import DryRunnable, Preview
@@ -87,7 +85,7 @@ from sincpro_framework.use_bus import UseFramework
 
 TEMPLATE_FIELD = re.compile(r"\{([^{}]+)\}")
 PATH_PARAMETER = re.compile(r"\{[^{}:]+(?::([^{}]+))?\}")
-READ_FROM_URL = ("GET", "DELETE")
+READ_FROM_URL = (HttpMethod.GET, HttpMethod.DELETE)
 NO_CONTENT = 204
 
 
@@ -308,7 +306,7 @@ def problem_responses(
     if handler is not None and Idempotency.declared_by(handler):
         described[409] = problem_response("The same request is still running")
     for error in errors:
-        status = failures.HTTP_STATUS_OF[_kind_of_error(error)]
+        status = HTTP_STATUS_OF[_kind_of_error(error)]
         held = described.get(status) or problem_response("")
         reason = error.__name__
         held["description"] = "; ".join(one for one in (held["description"], reason) if one)
@@ -457,7 +455,7 @@ class FastApiWire(Wire[RestBinding]):
         if self.profile == Profile.RESOURCE:
             name = name.removeprefix("Command").removeprefix("Query") or name
         fields: dict[str, Any] = {
-            "method": "GET" if operation.is_read_only else "POST",
+            "method": HttpMethod.GET if operation.is_read_only else HttpMethod.POST,
             "path": f"/{kebab(name)}",
         }
         if operation.response is type(None):
@@ -497,15 +495,15 @@ class FastApiWire(Wire[RestBinding]):
     def _methods(self, resolved: Resolved[RestBinding]) -> list[str]:
         """A `ReadOnly` on its derived rpc path answers `POST` too, for a criteria too long for a
         URL — a path the use case declared answers only what it declared."""
-        method = resolved.binding.method or "POST"
+        method = resolved.binding.method or HttpMethod.POST
         derived = f"/{kebab(resolved.operation.command.__name__)}"
         if (
             self.profile == Profile.RPC
             and resolved.operation.is_read_only
-            and method == "GET"
+            and method == HttpMethod.GET
             and resolved.binding.path == derived
         ):
-            return ["GET", "POST"]
+            return [HttpMethod.GET, HttpMethod.POST]
         return [method]
 
     def full_path(self, resolved: Resolved[RestBinding]) -> str:
@@ -526,7 +524,7 @@ class FastApiWire(Wire[RestBinding]):
         """
         path = self.full_path(resolved)
         return {
-            "method": resolved.binding.method or "POST",
+            "method": resolved.binding.method or HttpMethod.POST,
             "path": path,
             "path_fields": re.findall(r"{(\w+)}", path),
         }
@@ -539,15 +537,12 @@ class FastApiWire(Wire[RestBinding]):
             validate([GET /v1/billing/invoices/{id}, GET /v1/billing/invoices/{number}])
             ->  ["rest: GET /v1/billing/invoices/{number} answers both QueryInvoice and
                  QueryInvoiceByNumber"]
-            validate([<binding with body="merge-patch">])
-            ->  ["CommandPatchInvoice (rest): body='merge-patch' is served in phase 2 ..."]
 
         Context: the Command names that appear more than once are collected first, so their
         `operationId`s are qualified by their group.
 
         1. Two operations on one method and path — `{id}` and `{number}` are one path.
-        2. Two operations with one `operationId`, once qualified by their group.
-        3. Final: what is declared but served only in phase 2 — merge patch, `If-Match`.
+        Final: two operations with one `operationId`, once qualified by their group.
         """
         names = [one.operation.command.__name__ for one in surface]
         self._repeated = {name for name in names if names.count(name) > 1}
@@ -568,19 +563,9 @@ class FastApiWire(Wire[RestBinding]):
             if operation_id in ids:
                 problems.append(
                     f"rest: operationId {operation_id} names both {ids[operation_id]} and "
-                    f"{one.operation.command.__module__}.{command}"
+                    f"{qualified_name(one.operation.command)}"
                 )
-            ids[operation_id] = f"{one.operation.command.__module__}.{command}"
-            if one.binding.body == "merge-patch":
-                problems.append(
-                    f"{command} (rest): body='merge-patch' is served in phase 2 — declare its "
-                    "fields optional and PATCH with JSON"
-                )
-            if one.binding.concurrency == "if-match":
-                problems.append(
-                    f"{command} (rest): concurrency='if-match' is served in phase 2 — an "
-                    "If-Match accepted and not checked would be a lie"
-                )
+            ids[operation_id] = qualified_name(one.operation.command)
         return problems
 
     # Building
@@ -663,7 +648,7 @@ class FastApiWire(Wire[RestBinding]):
         methods = self._methods(resolved)
         for method in methods:
             from_url = method in READ_FROM_URL
-            by_body = method == "POST" and len(methods) > 1
+            by_body = method == HttpMethod.POST and len(methods) > 1
             router.add_api_route(
                 path,
                 _endpoint(command, from_url, call, status, binding.location, prefix),
@@ -918,8 +903,7 @@ def fastapi_app(
        with its `ETag`, `304` to a client holding it (`TaggedDocument`).
     3. `router` included.
     4. The liveness check at `health_path`, out of the OpenAPI document — unless `None`.
-    5. The readiness check at `ready_path`, out of the document — `readiness()` in a worker
-       thread, its status and body; `application/problem+json` when it fails.
+    5. The readiness check at `ready_path`, out of the document.
     Final: the scrape mounted at `metrics_path`, when the process's metrics are scraped.
     """
     fastapi_kwargs.setdefault("separate_input_output_schemas", False)
@@ -929,29 +913,9 @@ def fastapi_app(
         app.add_middleware(TaggedDocument, document=app.openapi, path=app.openapi_url)
     app.include_router(router)
     if health_path is not None:
-
-        @app.get(health_path, include_in_schema=False)
-        async def health() -> Response:
-            """200 `{"status": "ok"}` while every bus is built, else 503 `unhealthy`."""
-            healthy = is_healthy()
-            return Response(
-                json.dumps({"status": "ok" if healthy else "unhealthy"}),
-                status_code=200 if healthy else 503,
-                media_type="application/json",
-            )
-
+        app.router.routes.append(health_route(is_healthy, health_path))
     if readiness is not None and ready_path is not None:
-
-        @app.get(ready_path, include_in_schema=False)
-        async def ready() -> Response:
-            """200 and every check while each passes, else 503 and the problem naming them."""
-            status, body = await asyncio.to_thread(readiness)
-            return Response(
-                json.dumps(body),
-                status_code=status,
-                media_type="application/json" if status == 200 else PROBLEM_JSON,
-            )
-
+        app.router.routes.append(ready_route(readiness, ready_path))
     scrape = _scrape_app()
     if metrics_path is not None and scrape is not None:
         app.mount(metrics_path, scrape)

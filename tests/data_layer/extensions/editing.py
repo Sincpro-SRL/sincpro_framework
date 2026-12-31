@@ -14,8 +14,8 @@ from sincpro_framework.ddd import (
     ResponseRecord,
     Search,
 )
-from sincpro_framework.ddd import exceptions as domain_exceptions
 from sincpro_framework.ddd.editing.edits import Edit, EditAction, EntityEdits, ResponseEdit
+from sincpro_framework.ddd.exceptions import InvalidValue
 
 from .world import World
 
@@ -56,9 +56,7 @@ class Forms:
             def change(self, move, dto, /) -> None:
                 super().change(move, dto)
                 if move.number == "refused":
-                    raise domain_exceptions.InvalidValue(
-                        "not a number of a move", ("number",)
-                    )
+                    raise InvalidValue("not a number of a move", ("number",))
 
         self.bus, self.Response = bus, ResponseEditMove
         self.Get, self.ResponseMove, self.Edit = QueryGetMove, ResponseMove, CommandEditMove
@@ -168,7 +166,7 @@ class ExtendedEdits(World):
     def test_an_edit_that_is_refused_gives_no_extension(self) -> None:
         k, store = self.populated()
 
-        with pytest.raises(domain_exceptions.InvalidValue, match="not a number"):
+        with pytest.raises(InvalidValue, match="not a number"):
             Forms(k, store).save("A", {"route": "R3", "number": "refused"})
 
         assert type(store.get(k.Move, "A")) is k.Move

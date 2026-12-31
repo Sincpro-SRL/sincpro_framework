@@ -33,7 +33,7 @@ from sincpro_log.logger import LoggerProxy
 
 from sincpro_framework.observability.api import process
 from sincpro_framework.observability.tracing.setup import current_otel_context
-from sincpro_framework.settings import framework_settings
+from sincpro_framework.settings import LogBackend, framework_settings
 from sincpro_framework.sincpro_logger import create_logger
 
 type Scope = MutableMapping[str, Any]
@@ -119,11 +119,12 @@ def configure_process_logging(
     root's handlers and format are the host's, and are left as they are; the libraries still
     propagate to them."""
     backend = framework_settings.sincpro_framework_log_backend
-    if backend != "stdlib":
+    if backend != LogBackend.STDLIB:
         processors = structlog.get_config()["processors"]
         handler: logging.Handler = (
             logging.FileHandler(framework_settings.sincpro_framework_log_file_path)
-            if backend == "file" and framework_settings.sincpro_framework_log_file_path
+            if backend == LogBackend.FILE
+            and framework_settings.sincpro_framework_log_file_path
             else logging.StreamHandler(sys.stdout)
         )
         handler.setFormatter(

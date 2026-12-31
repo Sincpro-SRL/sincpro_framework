@@ -10,9 +10,10 @@ The read answers the same topic (`topic` in its response): a stream opens a topi
 caller's read answers it, so it never tells what the read would not show.
 """
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 
+@runtime_checkable
 class Noticed(Protocol):
     """A read DTO whose changes are told on a topic. The read that opens a topic takes the
     topic's last part as its `id` — or, when the DTO says it (`notice_payload(key)`), the

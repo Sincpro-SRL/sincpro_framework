@@ -14,12 +14,11 @@ from pydantic import ValidationError
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.ddd import Query
-from sincpro_framework.entrypoints import Group, declare, mcp, rest
+from sincpro_framework.entrypoints import Gateway, Group, declare, mcp, rest
 from sincpro_framework.entrypoints.domain.bindings import Binding, Deprecation
 from sincpro_framework.entrypoints.domain.surface import Operation, Resolved, Wire
-from sincpro_framework.entrypoints.services.gateway import Gateway
 from sincpro_framework.plugins.auth import AccessControl, Permission
-from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import Unauthenticated
 
 
 class BillingPermission(Permission):
@@ -103,8 +102,6 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
                 "tags": ["invoices"],
                 "summary": None,
                 "responses": [],
-                "body": None,
-                "concurrency": None,
             },
         },
         {
@@ -129,8 +126,6 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
                 "tags": [],
                 "summary": None,
                 "responses": [],
-                "body": None,
-                "concurrency": None,
             },
         },
     ]
@@ -222,7 +217,7 @@ def test_a_project_wire_is_resolved_validated_and_built_by_the_gateway():
 def test_a_project_wire_still_runs_through_the_access_guard():
     gateway = Gateway([_cli_billing()], port=CliWire())
 
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         gateway.build()("manifest-billing issueinvoice", customer_id=1)
 
 

@@ -301,6 +301,74 @@ with pytest.raises(StockGone):
 assert pages == []                                         # a domain refusal pages nobody
 ```
 
+### A start is what was asked, before anybody changed it
+
+```python
+from typing import Any
+
+shop = UseFramework("shop-signals", log_after_execution=False)
+asked: list[ExecutionStarted] = []
+handled: list[str] = []
+
+
+class CommandReserve(DataTransferObject):
+    order_id: str
+
+
+@shop.feature(CommandReserve)
+class Reserve(Feature):
+    def execute(self, dto: CommandReserve) -> None:
+        handled.append(dto.order_id)
+
+
+@shop.interceptor(CommandReserve)
+def renumbered(dto: CommandReserve, call_next: Any) -> Any:
+    return call_next(dto.model_copy(update={"order_id": "O-7/2"}))
+
+
+shop.on_start(asked.append)
+shop(CommandReserve(order_id="O-7"))
+
+assert asked[0].dto == {"order_id": "O-7"}                 # as it was handed
+assert handled == ["O-7/2"]                                # as the handler received it
+```
+
+### Another bus hears them, and the whole process
+
+A signal is an event, so a bus registers it as any other. What that bus runs because of it is not
+announced again.
+
+```python
+from sincpro_framework.bus_pipeline.incomes.listeners import start_listeners
+from sincpro_framework.bus_pipeline.outcomes.listeners import completion_listeners, failure_listeners
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
+
+operations = UseFramework("operations", log_after_execution=False)
+incidents: list[ExecutionFailed] = []
+
+
+@operations.feature(ExecutionFailed)
+class OpenIncident(Feature):
+    def execute(self, dto: ExecutionFailed) -> None:
+        incidents.append(dto)
+
+
+payments.publish_failures(to=Publisher(SyncQueue(Subscriber(operations))))
+everywhere: list[ExecutionStarted | ExecutionCompleted | ExecutionFailed] = []
+for listeners in (start_listeners, completion_listeners, failure_listeners):
+    listeners.subscribe(everywhere.append)                 # every bus of the process
+
+with pytest.raises(StockGone):
+    payments(CommandPayOrder(order_id="SOLD-OUT-5", amount=10))
+assert [one.dto["order_id"] for one in incidents] == ["SOLD-OUT-5"]
+assert [type(one).__name__ for one in everywhere if one.bus == "payments"] == [
+    "ExecutionStarted", "ExecutionStarted", "ExecutionCompleted", "ExecutionFailed"
+]                                                          # the order, its payment, and how each ended
+for listeners in (start_listeners, completion_listeners, failure_listeners):
+    listeners.clear()
+```
+
 ## Reference
 
 ### Execution signal or domain event
@@ -365,8 +433,8 @@ Command classes or names (`"payments.CommandPayOrder"`); `when` takes a `Conditi
   earlier step is a business operation of the context that owns it, triggered by a domain event or
   a failure listener. The signals report; they do not coordinate a saga.
 
-[Execution lifecycle](execution.md) · [Start observations](incomes.md) ·
-[Outcome observations](outcomes.md) · [Domain events and delivery](../application_components/events.md) ·
+[Execution lifecycle](execution.md) · [Failures](failures.md) ·
+[Domain events and delivery](../application_components/events.md) ·
 [Event envelope](../../sincpro_framework/bus_pipeline/events.py) ·
 [Outcomes implementation](../../sincpro_framework/bus_pipeline/outcomes/outcomes.py) ·
 [Listeners](../../sincpro_framework/bus_pipeline/listeners.py) ·

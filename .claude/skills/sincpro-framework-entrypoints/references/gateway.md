@@ -27,7 +27,7 @@ binding types are frozen DTOs:
 
 | Decorator | Binding | Fields (`None` = derive) |
 |---|---|---|
-| `rest.get/post/put/patch/delete(path, ...)` | `RestBinding` | `method`, `path`, `status`, `location`, `tags`, `summary`, `responses`, `body` (`"json"`/`"merge-patch"`), `concurrency` (`"if-match"`) |
+| `rest.get/post/put/patch/delete(path, ...)` | `RestBinding` | `method`, `path`, `status`, `location`, `tags`, `summary`, `responses` |
 | `rpc(name=None, deprecated=None)` | `RpcBinding` | `name`, `deprecated` |
 | `grpc(service=None, method=None)` | `GrpcBinding` | `service`, `method` |
 | `mcp(name=None, title=None, read_only=None, destructive=None, open_world=False)` | `McpBinding` | `name`, `title`, `read_only`, `destructive`, `open_world` |
@@ -84,15 +84,16 @@ project to mount, add middleware to, or serve.
 ## A wire of the project's
 
 Subclass `Wire[MyBinding]` (`binding`, `derive`, `name_of`, `validate`, `build`) and pass
-`Gateway(..., port=MyWire())`. Each `Resolved` carries its `Group`, binding and `Operation` — and
-`run`, which calls the bus (guards and stages run for a project's wire too).
+`Gateway(..., port=MyWire())`; both, with `Binding` and `declare`, are imported from
+`sincpro_framework.entrypoints`. Each `Resolved` carries its `Group`, binding and `Operation`, whose
+`call` goes through the bus: guards and stages run for a project's wire too. A whole one, step by
+step: `docs/entrypoints/custom-transport.md`.
 
 ## Failures
 
 One classification, each wire's code: `sincpro_framework.common.failures.refined_failure_kind(error)`
 — the kind the error's class declares (`failure_kind = …`), else the shared kinds below. Every wire
 (FastAPI, REST, JSON-RPC, gRPC, the queue) uses it; a project's own `Wire` calls it too.
-`failure_kind(error)`, its shared core, ignores the declared kind.
 
 | Kind | Raised | REST | JSON-RPC | gRPC |
 |---|---|---|---|---|

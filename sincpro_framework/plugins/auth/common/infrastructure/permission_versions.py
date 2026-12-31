@@ -47,7 +47,9 @@ class CachingRevocations(Revocations):
         cache = _VERSIONS_READ.get()
         if cache is not None:
             cache[(id(self), subject)] = state.permission_version
-            cache.update({(id(self), one): v for one, v in state.versions.items()})
+            cache.update(
+                {(id(self), one): version for one, version in state.versions.items()}
+            )
         return state
 
     def permission_versions(self, *subjects: str) -> dict[str, int]:

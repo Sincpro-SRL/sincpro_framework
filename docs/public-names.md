@@ -84,24 +84,17 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
-| `DEFAULT_RETRY_AFTER` | How long a caller waits to send again what may succeed, when the error does not say. |
-| `FieldError` | One field the request got wrong — `pointer` addresses it in the DTO (`#/total`); `rule` names the rule that refused it (`Sale.delivery_when_confirmed`) when one did, so a client and an agent react to the rule and not to its words. |
 | `GUIDANCE_OF` | Why, in words, by language — read in the call's (`ContextKey.LANG`, else the first language the caller prefers), else the default; an error's own `guidance` replaces it. |
 | `HTTP_STATUS_OF` | The HTTP status of each kind — the one REST answers, and any route of a project's own. |
 | `NEXT_STEP_OF` | What a caller does after each kind of failure — the default an error may change. |
 | `NextStep` | What a caller — a person, a client, an agent — does after a failure. `FIX_REQUEST`, `AUTHENTICATE`, `ASK_FOR_ACCESS`, `DO_NOT_RETRY`, `REFRESH_AND_RETRY`, `RETRY_LATER`, `VERIFY_THEN_RETRY` |
 | `PERMANENT` | The kinds that fail the same way on every attempt: a queue consumer dead-letters them, the forwarding sets them aside at the first failure — trying again only blocks what comes after. |
-| `Problem` | One failure, as every wire tells it — as JSON, `retry_after` is a number of seconds, as the `Retry-After` header says it. |
 | `RETRYABLE` | The kinds a caller retries as they are, after a delay (`retry_after`). |
 | `TITLE_OF` | The title of each kind of failure, by language — read in the call's (`ContextKey.LANG`), else the default. |
 | `TRACE_ID` | Where the bus that reported a failure leaves, on its error, the trace it failed in. |
-| `backoff` | How long to wait before running again a call that failed on attempt `attempt`: what the failure declared, as it is — nothing when it declared nothing — and on top a wait of its own, a second `factor` times longer each attempt; never longer than `longest`. |
 | `declared_retry_after` | What the error itself asks a caller to wait — `None` when it asks nothing that reads as a wait. |
-| `failure_reason` | The stable, UPPER_SNAKE reason a client switches on: the error's class when the caller may read the error (`InvoiceNotFound` → `INVOICE_NOT_FOUND`), the kind otherwise — the class of an inside failure (`OperationalError`) says what runs inside, which is not the caller's. |
+| `failure_reason` | The stable, UPPER_SNAKE reason a client switches on: the error's class when the caller may read the error (`InvoiceNotFound` → `INVOICE_NOT_FOUND`), the kind otherwise — a DTO that did not validate and a `ClientError` nobody named are `INVALID`, and the class of an inside failure (`OperationalError`) says what runs inside, which is not the caller's. |
 | `is_fault` | Whether a failure is a problem of the service — a bug, a service down, an outcome nobody knows — or an answer the caller was meant to get: what something not found, refused or invalid is. |
-| `json_safe_validation_errors` | Pydantic puts the raw exception in ctx.error for value_error types (any ValueObject validate_fn that rejects input). json.dumps on that raises, so the error envelope would crash the host instead of returning an invalid-params status. |
-| `pointer` | A validation error's location as a JSON pointer into the DTO (RFC 6901) — where the value came from (`body`, `query`, …) dropped, `~` and `/` escaped. |
-| `problem_of` | The problem every wire answers `error` with. |
 | `refined_failure_kind` | The kind every wire answers a failure with: what the error declares (`failure_kind` on its class — every base of `sincpro_framework.exceptions` declares one), a request that did not validate as its DTO, and a crash for anything else. |
 | `retry_after` | How long a caller waits before retrying — `None` when retrying as it is will not help: what the error declares (`declared_retry_after`), a second when it declares nothing. |
 | `said_to_the_caller` | What of a failure a client is allowed to read. |
@@ -114,15 +107,25 @@ each component says how its names are used: [every page](README.md#every-page).
 | `new_entity_id` | A fresh UUID v7 as 32 hex characters — what an entity, an event or an execution gets when nobody passes one. |
 | `uuid7` | A time-ordered UUID (RFC 9562 version 7), by hand — what `uuid7` is before Python 3.14. |
 
+## `sincpro_framework.common.languages`
+
+| Name | What it is |
+|---|---|
+| `language_tag` | `tag` as BCP 47 writes it: the language in lower case, a region in upper case, a script in title case — `es_bo` and `ES-bo` are `es-BO`, `zh-hant-tw` is `zh-Hant-TW`; `default` stays. |
+| `text_in` | The text of `texts`, one by language, for `tag`: its own, else that of the nearest language it falls back to, else the default, else `""`. |
+
 ## `sincpro_framework.common.naming`
 
 | Name | What it is |
 |---|---|
+| `NamesNoObject` | A text that is not `module:name`: nothing was imported. |
 | `definition_names` | How pydantic names a class in a schema: by its own name, and with its module before it, for when another class of that schema shares it. |
 | `free_name` | `name`, or the first of `name-2`, `name-3`, … that `taken` does not hold. |
+| `imported_object` | The object `module:name` names, its module imported. |
 | `kebab` | A CamelCase name in kebab-case — acronyms whole; what a REST path segment is. |
 | `local_name` | `name` as the context `context` knows it alone: its identity without the context. |
 | `pascal` | A snake_case name in PascalCase — an inner capital is preserved. |
+| `qualified_name` | The module and the name in it of a class or a function; those of its class for an instance. |
 | `registered_name` | What a registered class is known by on every wire, in every registry and every signal. |
 | `snake` | A CamelCase, kebab-case or spaced name in snake_case — acronyms whole. |
 | `type_name` | A type as an annotation writes it, each class by its name alone. |
@@ -135,9 +138,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `DEFAULT_SEQUENCE` | The place of what is hung on a point with none of its own. |
 | `Ordered` | What `ordered` answers: the items in the order they run, and what an extension point reports about how it got there — the replacements in force, what was switched off, and the notes on what was asked and could not be done as said. |
 | `Placement` | One registration on an extension point: the item, and what it says about its place. |
-| `name_of` | `module.qualname` of a function or class — of its class for a callable instance. |
 | `ordered` | The order `placements` run in, with `off` switched off. |
-| `refused` | The error an order that cannot exist raises — a wiring mistake: `ProgrammingError`. |
 
 ## `sincpro_framework.common.scoping`
 
@@ -149,14 +150,14 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
+| `base64url_decode` | The bytes of an unpadded base64url `text`; `ValueError` for anything else. |
+| `base64url_encode` | `raw` as base64url, without padding. |
 | `disposition` | A `Content-Disposition` that keeps a file's name in any language (RFC 6266): in ASCII for old clients (`header_text`, its quotes and backslashes left out), whole in UTF-8 for the rest — `kind` is `inline` to see it, `attachment` to save it. |
 | `document_text` | A document as JSON, for a file or an answer. |
 | `document_version` | The fingerprint of everything a document says besides its own `version` — the order of the fields too, so whoever holds it reads it again when they are moved. |
 | `header_text` | `text` in printable ASCII: accents dropped by their decomposition, the rest left out. |
-| `pack` | `value` as JSON — see `values_of`. |
 | `read_values` | What `values_of` wrote, from JSON text or already parsed — each tagged `bytes` back as bytes. |
 | `rebuilt` | `values` rebuilt as `of` — as they are when `of` is `None`. |
-| `unpack` | What `pack` wrote, rebuilt as `of` — see `rebuilt`. |
 | `values_of` | `value` as JSON values: a DTO or dataclass as its class dumps it, `bytes` tagged, a secret as what it holds, a `Decimal`, a date, a `UUID` or an enum member as JSON writes it. |
 
 ## `sincpro_framework.common.units`
@@ -196,7 +197,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `context_executions` | The one `ContextExecutions` of the process — what the buses and every component beside them use. |
 | `context_propagation` | The one `ContextPropagation` of the process — what every wire and every broker uses. |
 | `context_scopes` | The one `ContextScopes` of the process — what the guards, the hooks and the signals use. |
-| `in_context` | `function`, run in a copy of the context it was wrapped in — whichever thread calls it. |
+| `in_context` | `function`, run in the context it was wrapped in — whichever threads call it, and however many at once. |
 | `requires_context` | The keys a Feature or an ApplicationService cannot run without — checked before its handler, refused with `ContextRequired` when one is missing. |
 | `said_by_caller` | Whether the value of `key` is the caller's own — set by the entrypoint a wire opened, not by code, a provider or a scope. |
 | `store_context_in` | Save what the context saves, for the whole process, on `store` — a `KeyValueStore` (Redis, Valkey, Memcached, DynamoDB) or a `ContextStore` built with a codec of its own. |
@@ -222,12 +223,10 @@ each component says how its names are used: [every page](README.md#every-page).
 | `AlreadyInProgress` | The same key is being run elsewhere right now — try again once it completes. |
 | `CacheDescription` | What `CacheFacade.describe()` answers. |
 | `CacheFacade` | The cache of a bounded context (`billing.cache`) or of the whole service (`cache`). |
-| `CacheObserver` | The port: told every outcome, by namespace — a span, a metric, a test list. |
 | `CacheOutcome` | What a `Cache` or a `QueryCaching` call did — exactly one per call, after `BYPASSED` when the process tier stood in. `HIT`, `MISS`, `STORED`, `STALE`, `COMPUTED`, `COALESCED`, `INVALIDATED`, `FALLBACK`, `BYPASSED` |
 | `CachePolicy` | How `Cache` judges one cached value — one strategy per question, plus two bounds. |
 | `Codec` | The port: a value to bytes and back, with a fingerprint of the shape it encodes. |
 | `ConfiguredCache` | A facade's cache configured with one policy (`billing.cache.ttl(...)`): a decorator of functions, methods and coroutines, and a tool by hand — `get_or_compute(key, compute)`, `get(key)`, `set(key, value)`, `invalidate(key)`. |
-| `Eviction` | The port: told what the process tier serves, stores and drops; answers what goes. |
 | `ExternalVersion` | An ETag: the value is cached with the source's version, and holds while it is current. |
 | `FailSafe` | RFC 5861's `stale-if-error`: the last good value stands in for `errors`, throttled. |
 | `FailurePolicy` | The port: which failures are answered with the last good value, and for how long. |
@@ -248,12 +247,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `TimeToLive` | A fixed life from the moment a value is cached — spread, stretched stale, and recomputed early on demand; the four knobs are in the module header. |
 | `Unconditional` | No validator: a value is right for as long as its lifetime says. |
 | `Validation` | The port: the mark a value is cached with, and whether that mark still holds. |
-
-## `sincpro_framework.data_layer.caching.adapters.eviction`
-
-| Name | What it is |
-|---|---|
-| `Unbounded` | Nothing is ever let go of — for a tier whose keys are known and few. |
 
 ## `sincpro_framework.data_layer.caching.adapters.json_codec`
 
@@ -278,6 +271,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `DataFrame` | Rows held by column, with one type per column, the filter they answer and whether they are all of it. |
+| `Direction` | Which end of a column comes first. `ASCENDING`, `DESCENDING` |
 | `QueryCache` | Reads cached as frames, by the repository's fingerprint of each, continued page by page and let go least recently used first past `max_rows`. |
 
 ## `sincpro_framework.data_layer.data_analysis.export`
@@ -417,7 +411,6 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
-| `aggregate_tag` | The name an aggregate is noted and invalidated by: its module and class. |
 | `note_read` | Notes that `model` was read, in every unit of reading open now — the innermost and each one around it. |
 | `noting_reads` | Opens a unit of reading and hands out the set the reads inside it fill. |
 | `reading` | Whether some unit of reading is open — so a store skips the work when nobody listens. |
@@ -520,6 +513,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Export` | Every record by criteria, as a file — Parquet, an Arrow stream, JSON Lines, or the CSV or Excel sheet an import reads back —, read a page at a time from one snapshot and streamed as it is written. |
 | `ExportFormat` | What an export is written as. `PARQUET`, `ARROW`, `JSON_LINES`, `CSV`, `EXCEL` |
 | `ExternalKey` | One record's name in one origin: unique by `(scope, origin, entity_type, key)`. |
+| `FieldKind` | What a field is, before its type: the one word a client branches on. `SCALAR`, `EMBEDDED`, `RELATION` |
 | `FieldMeta` | The definition of one field as a client needs it: its type, what it may be asked, how a form shows it and, for a relation or a value object, what is on the other side. |
 | `FieldState` | How a form shows one field for the record a preview built: its hints, evaluated. |
 | `FieldType` | The logical type of a field — what a client renders and which operators it offers — as opposed to the Python type it was declared with. `TEXT`, `INTEGER`, `NUMBER`, `BOOLEAN`, `DATE`, `DATETIME`, `TEXT_LIST`, `TRANSLATED`, `EMBEDDED`, `MANY2ONE`, `ONE2MANY`, `MANY2MANY`, `UUID`, `UNKNOWN` |
@@ -587,7 +581,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Through` | Some record the relation holds answers the selection — `{"through": "lines", "selection": {...}}` on the wire, a correlated EXISTS in SQL. |
 | `TimedOut` | The engine stopped at a bound the unit of work set: a row lock it was told not to wait for (`nowait`), or a statement past `timeout`. |
 | `Today` | The current date, in the context's timezone. |
-| `TransactionConflict` | The transaction lost to another one running at the same time: a serialization failure, a deadlock, a row lock it would not wait for. |
+| `TransactionConflict` | The transaction lost to another one running at the same time: a serialization failure, a deadlock, a lock the engine gave up waiting for. |
 | `Transacts` | Several reads and writes as one transaction, and what waits for its end. |
 | `Upserted` | What an upsert wrote, per distinct key: inserted or overwritten, and left as it was — a conflict with nothing to overwrite, or a stored row outside the repository's scope. |
 | `ValueObject` | A value object type over a primitive: a subclass of `base` whose every construction goes through `validate_fn` and holds `holds`. |
@@ -607,6 +601,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `matching` | The select for a literal: the entity's `DEFAULT_LITERAL_SEARCH` filled with it, a short page of references (`literal_criteria`). |
 | `read_only` | A block where every write is refused and the warnings for the form are collected. |
 | `recompute` | Run, in order, every computation the change reaches — the records inside it first — and answer the fields of `record` it changed; inside `read_only()`, warn the form of every check the change reaches. |
+| `refuse_stale` | Refuse to activate a draft over a record that changed since the draft started. |
 | `utc_now` | Aware, in UTC. |
 | `violations_of` | Every record of `entity` the criteria reads — every one, when none is given — that breaks `check`, an `@check` method of the entity. |
 | `warn_form` | Warn the form about its values, refusing nothing. |
@@ -671,13 +666,8 @@ each component says how its names are used: [every page](README.md#every-page).
 | `apply_values` | Put a form's values on `record`, each read as its field's type, and answer which fields now hold another value. |
 | `read_only` | A block where every write is refused and the warnings for the form are collected. |
 | `recompute` | Run, in order, every computation the change reaches — the records inside it first — and answer the fields of `record` it changed; inside `read_only()`, warn the form of every check the change reaches. |
-| `warn_form` | Warn the form about its values, refusing nothing. |
-
-## `sincpro_framework.ddd.editing.drafts`
-
-| Name | What it is |
-|---|---|
 | `refuse_stale` | Refuse to activate a draft over a record that changed since the draft started. |
+| `warn_form` | Warn the form about its values, refusing nothing. |
 
 ## `sincpro_framework.ddd.entity`
 
@@ -824,9 +814,11 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Entrypoint` | MCP facade over one UseFramework instance: every JSON-safe use case a tool named by its DTO class, with no declaration needed. |
 | `Exposure` | `DECLARED` publishes only the use cases with a binding for the gateway's wire — nothing is public by forgetting; `CATALOG` publishes every use case of every bus, and logs each one it publishes, so an automatic surface is never a surprise. `DECLARED`, `CATALOG` |
 | `FastApiGateway` | The REST wire on FastAPI — the buses' surface as `APIRouter`s, or as a whole app. |
+| `Gateway` | What every entrypoint shares: the buses it serves, each as a filtered `Catalog`, and the resolution of which use cases its wire publishes. |
 | `Group` | The conventions of one bounded context on a wire — `None` leaves the wire's default: REST a prefix, tags and a version segment; JSON-RPC a namespace; gRPC a package. |
 | `GrpcBinding` | A method of a gRPC service — `service` splits a context's one service. |
 | `GrpcGateway` | gRPC facade over one or more UseFramework instances. |
+| `HttpMethod` | The method of a route. `GET`, `POST`, `PUT`, `PATCH`, `DELETE` |
 | `Loop` | A loop this process can run: `run` blocks, `stop` makes it return. |
 | `ManifestEntry` | One operation of a surface, as an inventory reads it — JSON-safe, so a project snapshots `gateway.manifest()` in a test and every change to its public surface shows in the diff. |
 | `McpBinding` | An MCP tool. |
@@ -839,6 +831,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Profile` | How `FastApiGateway` derives its routes: `RESOURCE`, the default, publishes only what a use case declares (`@rest...`, `Exposure.DECLARED`); `RPC` publishes every use case (`Exposure.CATALOG`) at `POST /{group}/{kebab(Dto)}` — RPC over HTTP, never REST. `RESOURCE`, `RPC` |
 | `QueueBinding` | A use case run from a broker: a Command it `consumes` from one channel, point to point, from the `producers` allowed; or a DomainEvent it `hears` in a consumer `group`. |
 | `QueueGateway` | The queue entrypoint: the buses' declared Commands consumed and their events heard from one broker, every delivery settled from its verdict. |
+| `QueueKind` | What a use case does with a message: a Command is consumed, point to point; a DomainEvent is heard, by every group that wants it. `CONSUMES`, `HEARS` |
 | `ReadinessReport` | Every readiness check of a gateway, as they answered: ready when each one is. |
 | `Resolved` | One operation with its binding resolved by precedence — what a wire builds from. |
 | `RestBinding` | An HTTP operation: `method` + `path`, a template whose `{field}` names a Command field; `location` a template whose `{field}` names a response field (the `Location` of a 201). |
@@ -880,7 +873,7 @@ each component says how its names are used: [every page](README.md#every-page).
 |---|---|
 | `Cron` | A cron: its registry injects every dependency it has, as a bus does for its Features; `run` is what happens at each tick. |
 | `CronGateway` | The orchestrator of one or more `Crons`: a clock looks, it claims and runs what is due. |
-| `CronProcess` | Context: never forked — a forked child inherits the parent's database connections — so `context` is `spawn` or `forkserver`. |
+| `CronProcess` | The crons of a service in a process of their own, that begins and ends with it. |
 | `CronRuns` | The once-per-tick guard, and the record the next tick is decided from. |
 | `CronStatus` | What `CronGateway.status()` answers per cron — a health page, an admin screen. |
 | `Crons` | Parameterize with the bounded context's `CronDependencyContextType` so `deps` is typed, the way a bus is `UseFramework[DependencyContextType]`. |
@@ -912,15 +905,13 @@ each component says how its names are used: [every page](README.md#every-page).
 | `IDEMPOTENCY_KEY` | The bus context's key for a request key a transport received (REST's `Idempotency-Key`). |
 | `IdempotencyKeyMissing` | A use case that runs once, whose Command says nothing of what identifies it, called without an `Idempotency-Key` header — answered 400: the retry could not be told from a new request. |
 | `PROBLEM_JSON` | The media type of a problem (RFC 9457). |
-| `Problem` | RFC 9457 problem details, with the extensions every wire carries. |
-| `ProblemError` | One field the request got wrong — `pointer` addresses it in the DTO (`#/total`). |
 | `ProblemMiddleware` | Answers, as a problem, what no exception handler did — a failure a bus raised, whatever its class — without letting it reach Starlette's server-error middleware, which logs it a second time and answers plain text. |
 | `RequestContext` | What of a request reaches the bus besides the DTO and the credentials. |
 | `acting_credentials` | Who the request says is calling — read, never checked: the bus's `AccessControl` authenticates them, in the thread that runs the use case. |
 | `bus_call` | A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bus` the way every generated route does — on the bus's async threads: its own (`async_threads=`), or the process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`). |
+| `failure_answer` | The answer to `error` (`_answered`), told inside the context the request carried — in its language: the `lang` it carried, else the first of its `Accept-Language`. |
 | `install_problem_handlers` | Every failure of `app` answered as a problem, and its document saying so. |
 | `operation_extra` | `openapi_extra` of the operation answering `command` on `bus` — its `security`, what it requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the schemes it names, whether it runs once. |
-| `problem_of` | The answer to `error` (`_answered`), told inside the context the request carried — in its language: the `lang` it carried, else the first of its `Accept-Language`. |
 | `problem_responses` | `responses=` of the operation answering `command` on `bus`: every problem it can answer, as `application/problem+json` — `errors` adds the domain errors it declares. |
 | `request_context` | The `Idempotency-Key`, the W3C trace headers, the identity of the request and the context the caller carried (`baggage`, `sincpro-context`). |
 
@@ -1003,12 +994,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `desktop_backups` | The backups of this installation: everything the customer saved, on another disk. |
 | `desktop_folders` | The folders of this installation. |
 | `desktop_program` | The program the manifest calls `name`. |
-
-## `sincpro_framework.entrypoints.domain.resources`
-
-| Name | What it is |
-|---|---|
-| `resource_route` | Where `dto` is served under `base`: what its handler says for it, else the table by its role, else an action of the resource — each fixed segment renamed by `segments`. |
 
 ## `sincpro_framework.entrypoints.entrypoint.route_table`
 
@@ -1139,7 +1124,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Sweep` | Whose expired interactions a sweep gives back. `EVERY_OWNER`, `OWNER_IN_PLAY` |
 | `TransitionNotAllowed` | The class's `transitions` do not list this method for the status the state is in. |
 | `Turns` | Whether two writes of one interaction may run at the same time. `ONE_AT_A_TIME`, `CONCURRENT` |
-| `find_problems` | What the interactions `bus` registered declare that will hurt, one sentence each. |
+| `find_interaction_problems` | What the interactions `bus` registered declare that will hurt, one sentence each. |
 
 ## `sincpro_framework.introspection`
 
@@ -1206,12 +1191,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `PrometheusRecorder` | Records into `prometheus_client` metrics on one registry, and answers the scrape (`exposition`, `asgi_app`, `serve`). |
-
-## `sincpro_framework.observability.metrics.testing`
-
-| Name | What it is |
-|---|---|
-| `RecorderContract` | The rules a `Recorder` follows — methods `check` runs in order; see the module. |
 
 ## `sincpro_framework.plugins.auth`
 
@@ -1546,7 +1525,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `SubscriptionReason` | Why a person follows a conversation — what a notification says it was sent for, as GitHub's `reason` does. `AUTHOR`, `MENTIONED`, `ASSIGNED`, `MANUAL`, `MEMBER`, `LEFT` |
 | `Timeline` | A record's messages — and its own events when the response names their class — in one page, newest first; the next page is older. |
 | `TimelineEntry` | One entry of a timeline: a message — with what the reader may do with it — or one of the record's events. |
-| `find_problems` | What the conversations `bus` registered leave that will hurt, one sentence each. |
+| `find_conversation_problems` | What the conversations `bus` registered leave that will hurt, one sentence each. |
 
 ## `sincpro_framework.plugins.conversations.adapters.in_memory_channel`
 
@@ -1706,7 +1685,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `DTODoesNotFit` | A DTO or an answer does not fit the class that rebuilds it — a required field missing, a value of another type. |
 | `HostTls` | The certificate a gRPC host serves with: PEM files by path, so a host started in a subprocess reads them too. |
 | `HostedAt` | Where a bounded context is hosted: the scheme, `host:port`, each call's deadline, and — when asked for — the circuit breaker that stops calling it while it does not answer. |
-| `HostedContext` | One entry of the context map: a bounded context, by its bus's name, and where it is hosted. |
 | `InvalidAddress` | An address no wire can reach — it names what was written and what to write instead. |
 | `OpenHost` | A host serving contexts for calling services. |
 | `Scheme` | How a context is reached — the scheme of its address: grpc, grpcs, http or https. `GRPC`, `GRPCS`, `HTTP`, `HTTPS` |
@@ -1718,7 +1696,12 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
+| `ContextAddress` | One entry of `context_map`, as it is written: a bounded context and where it is hosted. |
 | `FrameworkSettings` | The framework's own settings — the shape of `settings.framework_settings`, built at import from the framework's file and the environment. |
+| `LogBackend` | Where the log of the framework goes. `PRINT`, `STDLIB`, `FILE` |
+| `LogLevel` | What the framework logs. `INFO`, `DEBUG` |
+| `MetricsBackend` | Where the metrics go. `AUTO`, `PROMETHEUS`, `OTEL`, `OFF` |
+| `OtlpProtocol` | How the signals reach the OpenTelemetry collector. `GRPC`, `HTTP` |
 | `Secret` | `pydantic.Secret`, as it is. |
 | `SettingDescription` | One leaf of a settings object: its dotted path, its annotation as written, its value (masked when it is a secret) and where that value came from. |
 | `SettingSource` | A name to its value — `None` when the source holds none: a parameter store, a vault. |
@@ -1793,8 +1776,9 @@ each component says how its names are used: [every page](README.md#every-page).
 | `ApiKeyStoreContract` | Inherit, answer `make_store` with a new, empty store, and run with pytest. |
 | `AuthProviderContract` | Inherit, answer the four methods, and run with pytest. |
 | `CodecContract` | Inherit, answer `make_codec` and `samples`, and run with pytest. |
-| `EvictionContract` | Inherit, set `bound` (`None` for an unbounded one), answer `make_eviction`, and run. |
+| `ComputedFieldsContract` | Inherit, name the `entity`, answer `make_store` with a store that holds some of its records, and run with pytest. |
 | `ExchangeRatesContract` | Inherit, answer `make_rates` with an adapter holding the rates given, and run with pytest. |
+| `ExtensionContract` | Inherit, name the `entity` and the `extension`, answer `make_store`, and run with pytest. |
 | `FakeResource` | A protected API: 200 for a token the server issued and did not revoke, else 401. |
 | `FakeTokenEndpoint` | An `HttpClient` that is an authorization server. |
 | `FreshnessContract` | Inherit, answer `make_freshness`, and run with pytest. |
@@ -1809,6 +1793,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `NoticeChannelContract` | Inherit, answer `make_channels`, and run with pytest. |
 | `ObjectStoreContract` | Inherit, answer `make_store` with a new, empty store, and run with pytest. |
 | `QueueContract` | Inherit, answer `delivered`, and run with pytest. |
+| `RecorderContract` | Inherit, answer `make_recorder` with a new recorder, read it back in `total` and `count`, and run with pytest. |
 | `RecordingProvider` | A provider that records what it was asked — and answers what `inner` answers, or, with no `inner`, what the identity's permissions say. |
 | `RecordingQueue` | A `Queue` that records every event put on it, in order, and hands it on to `then`. |
 | `RefreshTokensContract` | Inherit, answer `make_store` with a new, empty store, and run with pytest. |
@@ -1827,9 +1812,3 @@ each component says how its names are used: [every page](README.md#every-page).
 | `settings_scope_violations` | Readings, in ``package``, of a section of ``shape`` from a module of another context. |
 | `signed_token` | A compact JWS of `claims` as an issuer would sign it — by its `key` (its algorithm and key id), or HS256 by a `secret` shared under `kid` (`SharedSecrets({kid: secret})`). |
 | `unregistered_dependencies` | Each handler that declares a dependency nobody registered on ``framework`` → those names, sorted — empty when the wiring is whole. |
-
-## `sincpro_framework.test_environment.unit.contracts.extension`
-
-| Name | What it is |
-|---|---|
-| `ExtensionContract` | Inherit, name the `entity` and the `extension`, answer `make_store`, and run with pytest. |

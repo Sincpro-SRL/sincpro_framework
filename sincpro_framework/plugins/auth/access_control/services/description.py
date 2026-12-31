@@ -9,6 +9,7 @@ these early changes nothing; it only sees less.
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.plugins.auth.access_control.domain.access import DeclarationRegistry
@@ -21,7 +22,6 @@ from sincpro_framework.plugins.auth.common.domain.permissions import (
     AccessDeclaration,
     AccessDescription,
     Rule,
-    command_name,
 )
 from sincpro_framework.plugins.auth.common.domain.provider import AuthProvider
 
@@ -38,7 +38,7 @@ def find_declared_use_cases(
     declared: dict[str, AccessDeclaration | None] = {}
     for bus in buses:
         for command, handler in bus.handlers().items():
-            declared[command_name(command)] = declarations.find(
+            declared[qualified_name(command)] = declarations.find(
                 handler, bus.replaced_for(command)
             )
     return declared
@@ -167,7 +167,7 @@ def find_problems(
         running.update(collection.registered())
     orphans = []
     for cls in declarations.classes():
-        name = command_name(cls)
+        name = qualified_name(cls)
         if cls not in running and name not in replaced:
             orphans.append(
                 f"{name} declares access but runs on no bus or hooks this AccessControl guards"
@@ -189,7 +189,7 @@ def find_problems(
     ]
     outside = [
         f"the record rule {rule.name or 'of ' + aggregate.__name__} is within "
-        f"{command_name(one)}, which runs on no bus this AccessControl guards: it never applies"
+        f"{qualified_name(one)}, which runs on no bus this AccessControl guards: it never applies"
         for aggregate, rules in record_rules.items()
         for rule in rules
         for one in rule.within
@@ -230,7 +230,7 @@ def describe(
             for name, declaration in find_declared_use_cases(declarations, buses).items()
         },
         hooks={
-            command_name(hook): str(declaration)
+            qualified_name(hook): str(declaration)
             for collection in hooks
             for hook in collection.registered()
             if (declaration := declarations.find(hook)) is not None
@@ -244,7 +244,7 @@ def describe(
                     else f"granted by {rule.granted_by}"
                 )
                 + (
-                    " — within " + ", ".join(command_name(one) for one in rule.within)
+                    " — within " + ", ".join(qualified_name(one) for one in rule.within)
                     if rule.within
                     else ""
                 )

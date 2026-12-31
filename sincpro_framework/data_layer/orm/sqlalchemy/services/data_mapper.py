@@ -566,7 +566,11 @@ def inferred_foreign_keys(
         }
         if len(candidates) > 1:
             preferred = f"{name}_id" if not many else f"{getattr(own, 'name', '')}_id"
-            candidates = {c: r for c, r in candidates.items() if c == preferred}
+            candidates = {
+                column: relation
+                for column, relation in candidates.items()
+                if column == preferred
+            }
         if len(candidates) != 1:
             continue
         [(holding, referenced)] = candidates.items()

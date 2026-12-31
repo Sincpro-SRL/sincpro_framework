@@ -10,7 +10,7 @@ from sincpro_framework.plugins.auth.common.infrastructure.security_context impor
 )
 
 
-class P(Permission):
+class ShopPermission(Permission):
     READ = "shop.read"
     PAY = "shop.pay"
     AUDIT = "shop.audit"
@@ -30,17 +30,19 @@ class HeldIn:
         return identity.model_copy(update={"permissions": frozenset(held)})
 
 
-ANA = Identity.user("user:ana", tenant="acme", roles={"admin"}, permissions={P.AUDIT})
+ANA = Identity.user(
+    "user:ana", tenant="acme", roles={"admin"}, permissions={ShopPermission.AUDIT}
+)
 
 
 def test_what_it_holds_is_asked_again_in_the_tenant() -> None:
-    held = HeldIn({"acme": {P.READ}, "globex": {P.PAY}})
+    held = HeldIn({"acme": {ShopPermission.READ}, "globex": {ShopPermission.PAY}})
     of_acme = resolved(ANA, [held])
-    assert of_acme.permissions == {P.AUDIT, P.READ}
+    assert of_acme.permissions == {ShopPermission.AUDIT, ShopPermission.READ}
     of_globex = resolved_in(of_acme, "globex")
     assert (of_globex.tenant, of_globex.roles) == ("globex", frozenset())
-    assert of_globex.permissions == {P.PAY}
-    assert resolved_in(of_globex, "acme").permissions == {P.READ}
+    assert of_globex.permissions == {ShopPermission.PAY}
+    assert resolved_in(of_globex, "acme").permissions == {ShopPermission.READ}
 
 
 def test_asked_for_the_same_tenant_the_resolvers_are_not_run_again() -> None:
@@ -52,14 +54,19 @@ def test_asked_for_the_same_tenant_the_resolvers_are_not_run_again() -> None:
 
 def test_each_provider_that_resolved_it_is_asked_again() -> None:
     """A provider wrapped to resolve further: what the inner one knows of globex counts too."""
-    inner, outer = HeldIn({"globex": {P.PAY}}), HeldIn({"globex": {P.READ}})
+    inner, outer = HeldIn({"globex": {ShopPermission.PAY}}), HeldIn(
+        {"globex": {ShopPermission.READ}}
+    )
     identity = resolved(resolved(ANA, [inner]), [outer])
-    assert resolved_in(identity, "globex").permissions == {P.PAY, P.READ}
+    assert resolved_in(identity, "globex").permissions == {
+        ShopPermission.PAY,
+        ShopPermission.READ,
+    }
 
 
 def test_one_narrowed_after_its_resolvers_gets_nothing_back() -> None:
     """Narrowed by a provider of the project's: another tenant is no way around it."""
-    held = HeldIn({"acme": {P.READ}, "globex": {P.PAY}})
+    held = HeldIn({"acme": {ShopPermission.READ}, "globex": {ShopPermission.PAY}})
     narrowed = resolved(ANA, [held]).model_copy(update={"permissions": frozenset()})
     assert resolved_in(narrowed, "globex").permissions == frozenset()
 

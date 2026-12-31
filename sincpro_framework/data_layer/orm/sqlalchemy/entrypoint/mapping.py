@@ -196,9 +196,9 @@ def map_aggregates(
             # an attribute a later module maps on an entity that is already mapped: a key of the
             # JSON slot as a field, say
             mapper = sqlalchemy.inspect(entity)
-            for name, prop in added.items():
+            for name, attribute in added.items():
                 if name not in mapper.attrs:
-                    mapper.add_property(name, prop)
+                    mapper.add_property(name, attribute)
     for entity, per_field in (overlay or {}).items():
         for field, changes in per_field.items():
             extensions.overlay(entity, field, dict(changes))

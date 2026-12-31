@@ -30,7 +30,7 @@ from sincpro_framework.ddd import (
     Streamed,
     compute,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.ddd.importing import excel
 from sincpro_framework.ddd.importing.excel import SheetWriter, sheet_rows
 from sincpro_framework.ddd.money import Money
@@ -387,6 +387,6 @@ def test_a_day_excel_cannot_show_as_a_date_travels_as_its_text():
 def test_an_excel_sheet_refuses_more_rows_than_it_holds(monkeypatch):
     monkeypatch.setattr(excel, "SHEET_ROWS", 2)
 
-    with pytest.raises(ddd_exceptions.InvalidValue, match="export these as CSV"):
+    with pytest.raises(InvalidValue, match="export these as CSV"):
         with SheetWriter(io.BytesIO(), "Partner") as sheet:
             sheet.write([["name"], ["ACME SRL"], ["Andes Ltda"]])

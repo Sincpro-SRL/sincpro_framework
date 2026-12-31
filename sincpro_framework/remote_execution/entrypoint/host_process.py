@@ -10,10 +10,10 @@ import json
 import sys
 from collections.abc import Sequence
 
+from sincpro_framework.common.naming import imported_object
 from sincpro_framework.remote_execution.domain.address import HostTls
 from sincpro_framework.remote_execution.entrypoint.hosts import (
     READY,
-    _imported,
     _internal_server,
     _listening,
 )
@@ -40,7 +40,7 @@ def main(argv: Sequence[str]) -> int:
     tls = HostTls(argv[1], argv[2]) if argv[:1] == ["--tls"] else None
     address, paths = (argv[3], argv[4:]) if tls else (argv[0], argv[1:])
     try:
-        server = _internal_server([_imported(one) for one in paths])
+        server = _internal_server([imported_object(one) for one in paths])
         bound = _listening(server, address, tls)
         server.start()
     except Exception as error:

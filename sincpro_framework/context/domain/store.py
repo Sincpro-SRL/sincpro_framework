@@ -68,7 +68,7 @@ class ContextStore(ABC):
 
     entry_ttl: timedelta | None = None
     """How long an entry lasts after its last save — none when the store does not say. What
-    `find_problems` compares an interaction's deadline with."""
+    `find_interaction_problems` compares an interaction's deadline with."""
 
     @abstractmethod
     def save(self, key: str, values: Mapping[str, Any], ttl: timedelta | None = None) -> None:

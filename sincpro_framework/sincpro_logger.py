@@ -6,21 +6,21 @@ import structlog
 from sincpro_log import configure_global_logging, create_logger, ignore_callsite_of
 from sincpro_log.logger import LoggerProxy
 
-from sincpro_framework.settings import framework_settings
+from sincpro_framework.settings import LogBackend, LogLevel, framework_settings
 
 # The bus logs on behalf of whoever executed the DTO: its lines name that caller, not bus.py.
 ignore_callsite_of("sincpro_framework")
 
 configure_global_logging(
-    framework_settings.sincpro_framework_log_level,
-    backend=framework_settings.sincpro_framework_log_backend,
+    LogLevel(framework_settings.sincpro_framework_log_level).value,
+    backend=LogBackend(framework_settings.sincpro_framework_log_backend).value,
     file_path=framework_settings.sincpro_framework_log_file_path,
 )
 
 
 def is_logger_in_debug() -> bool:
     """Check if the logger is in debug mode."""
-    return framework_settings.sincpro_framework_log_level == "DEBUG"
+    return framework_settings.sincpro_framework_log_level == LogLevel.DEBUG
 
 
 def writes_debug(log: object) -> bool:

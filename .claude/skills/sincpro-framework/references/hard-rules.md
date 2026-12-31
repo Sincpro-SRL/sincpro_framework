@@ -158,15 +158,15 @@ All of them are `FrameworkError`s; anything else is a crash — `internal`, repo
 traceback, nothing of it told to the caller.
 
 ```python
-from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework import exceptions
+from sincpro_framework.ddd import DomainError
+from sincpro_framework.exceptions import ClientError, FailureKind
 
 
-class InvoiceNotFound(exceptions.ClientError):
-    failure_kind = exceptions.FailureKind.NOT_FOUND
+class InvoiceNotFound(ClientError):
+    failure_kind = FailureKind.NOT_FOUND
 
 
-class InvoiceDoesNotBalance(ddd_exceptions.DomainError):
+class InvoiceDoesNotBalance(DomainError):
     pass
 ```
 

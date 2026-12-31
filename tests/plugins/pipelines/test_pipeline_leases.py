@@ -12,7 +12,7 @@ from sincpro_framework import ApplicationService, DataTransferObject, Feature, U
 from sincpro_framework.context import use_context
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.store import LeaseState
-from sincpro_framework.data_layer.store.domain import exceptions as store_exceptions
+from sincpro_framework.data_layer.store.domain.exceptions import LeaseLost, LeaseTaken
 from sincpro_framework.plugins.pipelines import (
     Pipeline,
     PipelineRun,
@@ -102,7 +102,7 @@ def test_a_second_execution_of_the_same_run_is_refused_before_it_runs_a_step():
     first.start()
     collecting.wait(5)
     try:
-        with pytest.raises(store_exceptions.LeaseTaken):
+        with pytest.raises(LeaseTaken):
             bus(CommandRunNightly(run_id="R-1"))
     finally:
         release.set()
@@ -141,7 +141,7 @@ def test_a_worker_that_lost_its_lease_stops_before_its_next_step_and_writes_noth
 
     bus, did = nightly(contexts, during_collect=stolen)
 
-    with pytest.raises(store_exceptions.LeaseLost):
+    with pytest.raises(LeaseLost):
         bus(CommandRunNightly(run_id="R-3"))
 
     assert did == ["collect"]  # no bill, and no close: the run is another worker's now

@@ -10,8 +10,8 @@
     CronProcess(build_crons).start()             # its own process, beside the service
 
 `domain/` holds the vocabulary and the contracts, `adapters/` what the framework ships behind
-them, `registry` the `Crons` of a bounded context, `gateway/` how they run. This package answers
-what a project uses; `ManualClock`, for tests, is in `sincpro_framework.test_environment.unit`.
+them, `entrypoint/` the `Crons` of a bounded context and how they run. This package answers what a
+project uses; `ManualClock`, for tests, is in `sincpro_framework.test_environment.unit`.
 """
 
 from sincpro_framework.entrypoints.adapters.cron.domain.cron import (
@@ -21,13 +21,15 @@ from sincpro_framework.entrypoints.adapters.cron.domain.cron import (
     Tick,
 )
 from sincpro_framework.entrypoints.adapters.cron.domain.runs import CronRuns, Run, RunOutcome
-from sincpro_framework.entrypoints.adapters.cron.gateway.gateway import (
+from sincpro_framework.entrypoints.adapters.cron.entrypoint.gateway import (
     CronGateway,
     CronStatus,
 )
-from sincpro_framework.entrypoints.adapters.cron.gateway.process import CronProcess
-from sincpro_framework.entrypoints.adapters.cron.interaction_sweeps import interaction_sweeps
-from sincpro_framework.entrypoints.adapters.cron.registry import Crons
+from sincpro_framework.entrypoints.adapters.cron.entrypoint.interaction_sweeps import (
+    interaction_sweeps,
+)
+from sincpro_framework.entrypoints.adapters.cron.entrypoint.process import CronProcess
+from sincpro_framework.entrypoints.adapters.cron.entrypoint.registry import Crons
 
 __all__ = [
     "Cron",

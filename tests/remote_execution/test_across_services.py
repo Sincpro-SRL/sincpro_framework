@@ -17,14 +17,17 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.remote_execution import HostedAt, Scheme
-from sincpro_framework.remote_execution.domain import exceptions as remote_exceptions
+from sincpro_framework.remote_execution.domain.exceptions import (
+    ContextTimeout,
+    ContextUnavailable,
+)
 from sincpro_framework.remote_execution.services.transports import transport_for
 from tests.remote_execution.hosting import TRANSPORTS, host_over
 
 
-class InvoiceRefused(ddd_exceptions.DomainError):
+class InvoiceRefused(DomainError):
     """A refusal of the project's own, raised on B and caught on A by its class."""
 
 
@@ -234,7 +237,7 @@ def test_a_call_past_its_deadline_is_context_timeout(service_b):
     address, _served = service_b
     billing, _ = _service_a(address, timeout=0.2)
 
-    with pytest.raises(remote_exceptions.ContextTimeout, match="within 0.2s"):
+    with pytest.raises(ContextTimeout, match="within 0.2s"):
         billing(CommandSlow(seconds=1))
 
 
@@ -242,7 +245,7 @@ def test_a_call_past_its_deadline_is_context_timeout(service_b):
 def test_nobody_answering_is_context_unavailable(scheme):
     billing, _ = _service_a(f"{scheme}://127.0.0.1:9", timeout=1)
 
-    with pytest.raises(remote_exceptions.ContextUnavailable):
+    with pytest.raises(ContextUnavailable):
         billing(CommandIssueInvoice(total=Decimal("1"), pdf=b""))
 
 
@@ -256,9 +259,7 @@ def test_a_service_that_does_not_host_the_context_is_context_unavailable(service
 
     catalog.hosted_by(address)
 
-    with pytest.raises(
-        remote_exceptions.ContextUnavailable, match="does not host 'across-catalog'"
-    ):
+    with pytest.raises(ContextUnavailable, match="does not host 'across-catalog'"):
         catalog(CommandSlow(seconds=0))
 
 
@@ -318,7 +319,7 @@ def test_a_grpcs_address_speaks_tls_and_a_plaintext_host_does_not_answer_it():
     served = ServedHere([])
     for address in host_over("grpc", [_billing("B", served)]):
         billing, _ = _service_a(address.replace("grpc://", "grpcs://"), timeout=2)
-        with pytest.raises(remote_exceptions.ContextUnavailable):
+        with pytest.raises(ContextUnavailable):
             billing(CommandIssueInvoice(total=Decimal("1"), pdf=b""), ResponseIssueInvoice)
     assert served.places == []
 

@@ -30,7 +30,7 @@ from sincpro_framework.ddd import (
     ResponseImport,
     Streamed,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import ImportRefused
 
 
 @dataclass
@@ -164,7 +164,7 @@ def test_a_key_that_needs_a_lookup_in_another_context_is_refused_at_its_cell(nam
 def test_an_identity_that_is_not_one_is_refused_by_its_field():
     _, payments = contexts(MemoryRepository())
 
-    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+    with pytest.raises(ImportRefused) as refused:
         payments(
             CommandImportPayments(
                 content=b"member_id,amount\n100,50\n", format=ImportFormat.CSV

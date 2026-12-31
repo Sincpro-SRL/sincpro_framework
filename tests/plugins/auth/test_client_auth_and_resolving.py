@@ -74,7 +74,7 @@ def test_no_client_shows_its_secret() -> None:
     assert PublicClient("cli").apply([], ENDPOINT) == ([("client_id", "cli")], {})
 
 
-class Perm(Permission):
+class BooksPermission(Permission):
     READ = "books.read"
     WRITE = "books.write"
 
@@ -92,15 +92,20 @@ def test_a_project_provider_is_resolved_in_order_and_keeps_its_name() -> None:
     provider = ResolvingProvider(
         base,
         Tagging("editor"),
-        RolePermissions({"reader": {Perm.READ}, "editor": {Perm.WRITE}}),
+        RolePermissions(
+            {"reader": {BooksPermission.READ}, "editor": {BooksPermission.WRITE}}
+        ),
     )
     assert provider.name == "sessions"
     identity = provider.authenticate(
         Credentials(transport="http", headers={"authorization": "Bearer t-1"})
     )
-    assert identity is not None and identity.permissions == {Perm.READ, Perm.WRITE}
+    assert identity is not None and identity.permissions == {
+        BooksPermission.READ,
+        BooksPermission.WRITE,
+    }
     assert provider.authenticate(Credentials(transport="http")) is None
-    auth = AccessControl[Perm](providers=[provider])
+    auth = AccessControl[BooksPermission](providers=[provider])
     vouched = auth.authenticate(
         Credentials(transport="http", headers={"authorization": "Bearer t-1"})
     )

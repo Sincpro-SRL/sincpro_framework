@@ -25,11 +25,11 @@ from sqlalchemy.sql.util import ClauseAdapter
 from sqlalchemy.sql.visitors import InternalTraversal
 from sqlalchemy.types import TypeEngine
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import ENGINES
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_collection import identity_name
-from sincpro_framework.ddd.entity.extensions import identity_of
 
 STRICT: set[type] = set()
 """Roots that answer only themselves: a read of the root never returns an extension."""
@@ -176,7 +176,7 @@ def fallback_type(within: Entities) -> ColumnElement[Any]:
     rows are what the statement reads — or `NULL` for one whose columns are in the table of what
     it extends, where a row that holds none of them is not one of its own."""
     _, key = STORED_IN.get(within, (None, within))
-    return null() if key is None else literal(identity_of(within), String())
+    return null() if key is None else literal(qualified_name(within), String())
 
 
 def derived(root: Entities, within: Entities | None = None) -> ColumnElement[Any]:
@@ -198,12 +198,12 @@ def derived(root: Entities, within: Entities | None = None) -> ColumnElement[Any
         for one in extensions.chain(root, within)
     ]
     if not branches:
-        return literal(identity_of(within), String())
+        return literal(qualified_name(within), String())
     return case(*branches, else_=fallback_type(within))
 
 
 @compiles(ExtensionType)
-def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> str:
+def compile_extension_type(element: ExtensionType, compiler: Any, **options: Any) -> str:
     """The SQL an `ExtensionType` compiles to, from what is registered at compile time.
 
     1. A strict root: the identity of the class read, a literal — never an extension.
@@ -220,10 +220,10 @@ def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> 
     # with a row of its own is another kind of the same record, not a level below this one.
     root, within = element.root, element.within
     if root in STRICT:
-        return compiler.process(literal(identity_of(within), String()), **kw)
+        return compiler.process(literal(qualified_name(within), String()), **options)
     stored = STORED_TYPE.get(root)
     if stored is None:
-        return compiler.process(element.of_its_row(derived(root, within)), **kw)
+        return compiler.process(element.of_its_row(derived(root, within)), **options)
     # The table stores the type: only an extension with no row of its own is worked out. A value
     # of a class no longer installed, or outside what is read from, falls back to the level.
     below = extensions.chain(root, within)
@@ -234,7 +234,7 @@ def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> 
     ]
     resolved = case(
         *shared,
-        (stored.in_([identity_of(within), *(one.identity for one in below)]), stored),
+        (stored.in_([qualified_name(within), *(one.identity for one in below)]), stored),
         else_=fallback_type(within),
     )
-    return compiler.process(element.of_its_row(resolved), **kw)
+    return compiler.process(element.of_its_row(resolved), **options)

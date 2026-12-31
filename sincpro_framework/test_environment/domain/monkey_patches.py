@@ -37,12 +37,26 @@ class LogLevel(StrEnum):
     ERROR = "error"
 
 
+class BehaviorKind(StrEnum):
+    """What a patched method does: the word that tells one behavior from another as JSON."""
+
+    RETURN_RESPONSE = "return_response"
+    RAISE_ERROR = "raise_error"
+    DELAY_RESPONSE = "delay_response"
+    CALL_ORIGINAL = "call_original"
+    LOG_CALL = "log_call"
+    PAUSE_CALL = "pause_call"
+    PYTHON_EXPRESSION = "python_expression"
+    PYTHON_FUNCTION = "python_function"
+    SEQUENTIAL_BEHAVIORS = "sequential_behaviors"
+
+
 @dataclass(frozen=True)
 class ReturnResponse[Response]:
     """Answers `response`, read as what the method says it answers."""
 
     response: Response
-    kind: Literal["return_response"] = "return_response"
+    kind: Literal[BehaviorKind.RETURN_RESPONSE] = BehaviorKind.RETURN_RESPONSE
 
 
 @dataclass(frozen=True)
@@ -51,7 +65,7 @@ class RaiseError:
 
     error: ErrorKind | str
     message: str = ""
-    kind: Literal["raise_error"] = "raise_error"
+    kind: Literal[BehaviorKind.RAISE_ERROR] = BehaviorKind.RAISE_ERROR
 
 
 @dataclass(frozen=True)
@@ -59,14 +73,14 @@ class DelayResponse:
     """Waits, then runs the method."""
 
     seconds: float
-    kind: Literal["delay_response"] = "delay_response"
+    kind: Literal[BehaviorKind.DELAY_RESPONSE] = BehaviorKind.DELAY_RESPONSE
 
 
 @dataclass(frozen=True)
 class CallOriginal:
     """Runs the method: a step of `SequentialBehaviors`."""
 
-    kind: Literal["call_original"] = "call_original"
+    kind: Literal[BehaviorKind.CALL_ORIGINAL] = BehaviorKind.CALL_ORIGINAL
 
 
 @dataclass(frozen=True)
@@ -74,7 +88,7 @@ class LogCall:
     """Runs the method and logs its arguments, its response and how long it took."""
 
     level: LogLevel = LogLevel.INFO
-    kind: Literal["log_call"] = "log_call"
+    kind: Literal[BehaviorKind.LOG_CALL] = BehaviorKind.LOG_CALL
 
 
 @dataclass(frozen=True)
@@ -84,7 +98,7 @@ class PauseCall:
 
     pause_name: str
     maximum_seconds: float = 10.0
-    kind: Literal["pause_call"] = "pause_call"
+    kind: Literal[BehaviorKind.PAUSE_CALL] = BehaviorKind.PAUSE_CALL
 
 
 @dataclass(frozen=True)
@@ -96,7 +110,7 @@ class PythonExpression:
     """
 
     source: str
-    kind: Literal["python_expression"] = "python_expression"
+    kind: Literal[BehaviorKind.PYTHON_EXPRESSION] = BehaviorKind.PYTHON_EXPRESSION
 
 
 @dataclass(frozen=True)
@@ -106,7 +120,7 @@ class PythonFunction:
     it, never on qa or staging."""
 
     source: str
-    kind: Literal["python_function"] = "python_function"
+    kind: Literal[BehaviorKind.PYTHON_FUNCTION] = BehaviorKind.PYTHON_FUNCTION
 
 
 type SingleBehavior = Annotated[
@@ -127,7 +141,7 @@ class SequentialBehaviors:
     """One behavior for each call, in order; the last one for every call after."""
 
     behaviors: list[SingleBehavior]
-    kind: Literal["sequential_behaviors"] = "sequential_behaviors"
+    kind: Literal[BehaviorKind.SEQUENTIAL_BEHAVIORS] = BehaviorKind.SEQUENTIAL_BEHAVIORS
 
 
 type Behavior = Annotated[

@@ -1,11 +1,13 @@
 """What object storage refuses: an object that is not there, one that already is, a publication that
-does not open, a file that is not taken (`FileRefused`), a file that is not taken as a picture, a URL that cannot be fetched, and a storage
-that failed."""
+does not open, a file that is not taken (`FileRefused`), or not as a picture, a URL that cannot be
+fetched, and a storage that failed."""
 
 from collections.abc import Collection
 
-from sincpro_framework.common.failures.problem import NextStep, Problem
-from sincpro_framework.context import EntryConflict
+from sincpro_framework.common.failures import NextStep
+from sincpro_framework.common.languages import text_in
+from sincpro_framework.context import EntryConflict, use_context
+from sincpro_framework.context.domain.keys import language_of
 from sincpro_framework.data_layer.object_storage.domain.fetch import FetchRefusal
 from sincpro_framework.data_layer.object_storage.domain.file_types import (
     FileRefusal,
@@ -23,12 +25,13 @@ from sincpro_framework.exceptions import (
     ProgrammingError,
     ServiceUnavailableError,
 )
+from sincpro_framework.problem import Problem
 
 GONE = {
     "default": "The link ended or was used: ask for a new one — read the record again, or "
     "request another upload — and use it.",
-    "es": "El enlace venció o ya se usó: pida uno nuevo — vuelva a leer el registro o solicite "
-    "otra subida — y úselo.",
+    "es": "El enlace venció o ya se usó: pide uno nuevo — vuelve a leer el registro o solicita "
+    "otra subida — y úsalo.",
 }
 """The guidance of a publication that ended or was used up."""
 
@@ -76,15 +79,13 @@ class PublicationRefused(ClientError):
     def refine_problem(self, problem: Problem) -> Problem:
         """Its refusal as the reason; one that ended or was used up is gone (`410`) — ask
         whoever gave it for a new one."""
-        from sincpro_framework.ddd.multi_language import MultiLanguage
-
         update: dict[str, object] = {"reason": f"PUBLICATION_{self.reason.value.upper()}"}
         if self.reason in (Refusal.EXPIRED, Refusal.USED_UP):
             update.update(
                 status=410,
                 next_step=NextStep.REFRESH_AND_RETRY,
                 retryable=True,
-                guidance=str(MultiLanguage(GONE)),
+                guidance=text_in(GONE, language_of(use_context())),
             )
         return problem.model_copy(update=update)
 

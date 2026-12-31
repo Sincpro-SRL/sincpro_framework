@@ -286,7 +286,7 @@ assert identity.release == "registry.example.com/sales/sincpro-billing:2.4.0"
 | `bus.observability.status` | `ObservabilityStatus(sentry=..., otel=...)`, each a `ComponentStatus` with `state` (`on`, `off`, `failed`) and `reason` |
 | `bus.with_trace(trace_id=None, span_id=None, carrier=None)` | Opens a trace around a block; the parent is the carrier's `traceparent`, else the ids, else a new root |
 | `bus.with_parent_trace()` | Adopts the active OpenTelemetry span for log correlation |
-| `traces.attributes(...)`, `traces.annotate({...})` | What a use case adds to its own span ([span attributes](span-attributes.md)) |
+| `traces.attributes(...)`, `traces.annotate({...})` | What a use case adds to its own span ([metrics and attributes](metrics.md#describe-each-run-on-its-trace)) |
 
 ### The process door
 
@@ -333,7 +333,7 @@ assert identity.release == "registry.example.com/sales/sincpro-billing:2.4.0"
 - **No dashboards or alerts.** The keys are designed for them; the dashboards and alert rules
   belong to the platform.
 
-[Metrics](metrics.md) · [Span attributes](span-attributes.md) · [Execution signals](../core/signals.md) ·
+[Measure a use case](metrics.md) · [Execution signals](../core/signals.md) ·
 [Implementation](../../sincpro_framework/observability/) ·
 [Correlation rule](../../sincpro_framework/observability/correlation.py) ·
 [Fault judgement](../../sincpro_framework/common/failures/classification.py) ·

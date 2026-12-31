@@ -19,7 +19,7 @@ Nothing under `shop/` changed to run this way. Only which engine a repository po
 """
 
 import pytest
-import sqlalchemy as sa
+import sqlalchemy
 from sqlalchemy.exc import OperationalError
 
 from sincpro_framework.ddd.criteria import Condition, Criteria, Sort
@@ -59,7 +59,7 @@ def test_two_contexts_in_one_pair_can_be_read_together(two_databases: Shop):
 
     with two_databases.store("orders").database.session() as session:
         [row] = session.execute(
-            sa.text(
+            sqlalchemy.text(
                 "SELECT o.customer, s.on_hand FROM shop_order o"
                 " JOIN shop_order_line l ON l.order_id = o.id"
                 " JOIN shop_stock s ON s.sku = l.sku"
@@ -74,7 +74,7 @@ def test_across_the_pairs_the_tables_are_not_even_there(two_databases: Shop):
     above cannot be written at all — not "should not", cannot."""
     with two_databases.store("billing").database.session() as session:
         with pytest.raises(OperationalError, match="no such table"):
-            session.execute(sa.text("SELECT * FROM shop_order")).all()
+            session.execute(sqlalchemy.text("SELECT * FROM shop_order")).all()
 
 
 def test_across_the_pairs_a_reference_is_a_question_somebody_answers(

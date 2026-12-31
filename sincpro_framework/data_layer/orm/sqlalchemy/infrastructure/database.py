@@ -45,7 +45,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_tracking im
     note_statement_reads,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_hooks import (
-    install as hooks_per_transaction,
+    run_after_each_transaction,
 )
 from sincpro_framework.ddd.criteria.domain.accents import FOLDING_FUNCTION, fold
 from sincpro_framework.ddd.criteria.domain.local_time import (
@@ -276,7 +276,7 @@ class Database:
         event.listen(self.open_session, "do_orm_execute", note_statement_reads)
         # A record answers what a flush expired — a computed field — after its session closed.
         read_before_commit(self.open_session)
-        hooks_per_transaction(self.open_session)
+        run_after_each_transaction(self.open_session)
 
     def before_flush(self, run: "Callable[[Session], None]") -> "Database":
         """Runs before this database writes anything, for every session it ever opens.

@@ -11,13 +11,14 @@ from pathlib import Path
 from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.data_layer.orm import (
     Database,
     Repository,
     map_aggregates,
     template_table,
 )
-from sincpro_framework.data_layer.reads import aggregate_tag, noting_reads
+from sincpro_framework.data_layer.reads import noting_reads
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Criteria, Entity
 
@@ -71,9 +72,9 @@ def test_every_read_of_the_memory_store_notes_its_aggregate():
         repository.exists(Customer)
         repository.pluck(Invoice, "total")
 
-    assert searched == {aggregate_tag(Invoice)}
-    assert got == {aggregate_tag(Customer)}
-    assert counted == {aggregate_tag(Invoice), aggregate_tag(Customer)}
+    assert searched == {qualified_name(Invoice)}
+    assert got == {qualified_name(Customer)}
+    assert counted == {qualified_name(Invoice), qualified_name(Customer)}
 
 
 def test_every_statement_of_the_sql_store_notes_the_aggregates_of_its_tables(tmp_path: Path):
@@ -90,9 +91,9 @@ def test_every_statement_of_the_sql_store_notes_the_aggregates_of_its_tables(tmp
     with noting_reads() as got:
         repository.get(Invoice, "i1")
 
-    assert searched == {aggregate_tag(Invoice)}
-    assert counted == {aggregate_tag(Customer)}
-    assert got == {aggregate_tag(Invoice)}
+    assert searched == {qualified_name(Invoice)}
+    assert counted == {qualified_name(Customer)}
+    assert got == {qualified_name(Invoice)}
 
 
 def test_units_of_reading_nest_and_the_outer_one_sees_everything():
@@ -105,5 +106,5 @@ def test_units_of_reading_nest_and_the_outer_one_sees_everything():
         with noting_reads() as inner:
             repository.get(Customer, "c1")
 
-    assert inner == {aggregate_tag(Customer)}
-    assert outer == {aggregate_tag(Invoice), aggregate_tag(Customer)}
+    assert inner == {qualified_name(Customer)}
+    assert outer == {qualified_name(Invoice), qualified_name(Customer)}

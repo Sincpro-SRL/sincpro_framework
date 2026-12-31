@@ -19,11 +19,11 @@ from urllib.parse import quote
 
 from pydantic import TypeAdapter
 
-from sincpro_framework.common.failures import Problem
 from sincpro_framework.context import context_propagation, use_context
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.entrypoints.service_client import exceptions
 from sincpro_framework.observability.tracing.propagation import trace_carrier
+from sincpro_framework.problem import Problem
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 READ_FROM_URL = frozenset({"GET", "DELETE"})

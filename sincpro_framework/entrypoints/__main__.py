@@ -23,11 +23,11 @@ Makefile:
 
 import argparse
 import contextlib
-import importlib
 import json
 import sys
 from typing import Any
 
+from sincpro_framework.common.naming import NamesNoObject, imported_object
 from sincpro_framework.entrypoints.entrypoint import route_table
 from sincpro_framework.entrypoints.entrypoint.architecture import (
     architecture_of,
@@ -42,12 +42,12 @@ from sincpro_framework.entrypoints.entrypoint.service_map import service_map
 
 
 def _loaded(target: str) -> Any:
-    """What `module:name` names, its module imported: `app.http:gateways` is `gateways` of
-    `app.http`."""
-    module, _, name = target.partition(":")
-    if not module or not name:
-        raise SystemExit(f"{target!r} names no gateway: write it `module:name`")
-    return getattr(importlib.import_module(module), name)
+    """What `module:name` names — `app.http:gateways` is `gateways` of `app.http` —, and the end of
+    the command, saying how to write it, when it names nothing."""
+    try:
+        return imported_object(target)
+    except NamesNoObject as error:
+        raise SystemExit(str(error)) from None
 
 
 def _architecture(arguments: argparse.Namespace) -> str:

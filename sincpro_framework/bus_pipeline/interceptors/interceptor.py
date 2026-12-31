@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from sincpro_framework import exceptions
-from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, Placement, name_of
+from sincpro_framework.common.naming import qualified_name
+from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, Placement
 from sincpro_framework.sincpro_abstractions import ContextConsumer
 
 type CallNext[TResponse] = Callable[[Any], TResponse]
@@ -40,7 +41,7 @@ class Interceptor(ContextConsumer):
 
     Context: the bus makes one per generation, with that generation's dependencies and
     context, so a dependency replaced in a `fresh()` bus reaches it. `replaces=` and
-    `without_interceptor` name the class. A function `(dto, call_next)` stays as it was.
+    `without_interceptor` name the class. A function `(dto, call_next)` is an interceptor too.
     """
 
     def __init__(self) -> None:
@@ -84,7 +85,7 @@ class InterceptorRegistration:
     @property
     def name(self) -> str:
         """The interceptor's name, for a log line or refusal: `billing.hooks.credit_check`."""
-        return name_of(self.interceptor)
+        return qualified_name(self.interceptor)
 
     def wraps(self, command: type) -> bool:
         """Whether it runs around `command` — every Command when it named none.
@@ -161,7 +162,7 @@ def run_around(
             """The next position, on the Command as this interceptor passes it — same type."""
             if type(next_dto) is not command:
                 raise exceptions.ProgrammingError(
-                    f"{name_of(interceptor)} passed {type(next_dto).__name__} on, but it "
+                    f"{qualified_name(interceptor)} passed {type(next_dto).__name__} on, but it "
                     f"intercepts {command.__name__}: adjust it with model_copy, preserving its class"
                 )
             response = call_at(position + 1, next_dto)
@@ -171,7 +172,7 @@ def run_around(
         result = interceptor(current, call_next)
         if answered and answered[0] is not None and not isinstance(result, type(answered[0])):
             raise exceptions.ProgrammingError(
-                f"{name_of(interceptor)} answered {type(result).__name__}, but "
+                f"{qualified_name(interceptor)} answered {type(result).__name__}, but "
                 f"{command.__name__} answers {type(answered[0]).__name__}"
             )
         return result

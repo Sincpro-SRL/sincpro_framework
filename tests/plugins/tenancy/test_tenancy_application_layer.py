@@ -12,8 +12,14 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.common.failures.problem import NextStep, problem_of
+from sincpro_framework import (
+    ApplicationService,
+    DataTransferObject,
+    Feature,
+    NextStep,
+    UseFramework,
+    problem_of,
+)
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityID
 from sincpro_framework.ddd.criteria import Criteria

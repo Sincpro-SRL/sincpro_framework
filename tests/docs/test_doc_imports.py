@@ -17,7 +17,7 @@ SOURCES = [
 ]
 
 
-def _imports() -> list[tuple[str, str, str]]:
+def documented_imports() -> list[tuple[str, str, str]]:
     """(page, module, name) for every name a page imports from the framework."""
     found = []
     for page in SOURCES:
@@ -49,7 +49,7 @@ def _resolves(module: str, name: str) -> bool:
 
 
 def test_every_documented_import_resolves() -> None:
-    imports = _imports()
+    imports = documented_imports()
     assert imports, "the scan found no import: the pattern or the pages moved"
     broken = sorted(
         {

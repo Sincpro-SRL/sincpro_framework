@@ -13,8 +13,8 @@ from sincpro_framework.ddd import ValueObject, exceptions
 from sincpro_framework.entrypoints import Exposure, RpcGateway
 from sincpro_framework.entrypoints.adapters.rpc.errors import INVALID_PARAMS, METHOD_NOT_FOUND
 from sincpro_framework.entrypoints.adapters.rpc.jrpc import DISCOVER_METHOD
+from sincpro_framework.entrypoints.entrypoint.gateway import Buses
 from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
-from sincpro_framework.entrypoints.services.gateway import Buses
 from sincpro_framework.exceptions import FailureKind
 
 

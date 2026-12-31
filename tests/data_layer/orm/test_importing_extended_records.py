@@ -43,7 +43,7 @@ from sincpro_framework.ddd import (
     Specification,
     check,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import ImportRefused, InvalidValue
 from sincpro_framework.plugins.auth import AccessControl
 
 from .engines import ENGINES, fresh
@@ -87,7 +87,7 @@ class MoveDelivery(Move):
     @check(lambda delivery: delivery.boxes)
     def carries_something(self) -> None:
         if self.boxes < 1:
-            raise ddd_exceptions.InvalidValue("a delivery carries at least one box")
+            raise InvalidValue("a delivery carries at least one box")
 
 
 @dataclass
@@ -338,7 +338,7 @@ def test_mode_counts_a_move_of_the_core_as_one_that_exists(stock, store):
     stock(CommandImportMoves(content=b"number\nF-1\n"), ResponseImport)
     deliveries = b"number,route\nF-1,R7\n"
 
-    with pytest.raises(ddd_exceptions.ImportRefused, match="F-1' exists already"):
+    with pytest.raises(ImportRefused, match="F-1' exists already"):
         stock(
             CommandImportDeliveries(content=deliveries, mode=ImportMode.CREATE),
             ResponseImport,

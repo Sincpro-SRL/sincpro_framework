@@ -20,7 +20,7 @@ from sincpro_framework import (
     exceptions,
 )
 from sincpro_framework.plugins.auth import AccessControl, Permission
-from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import Unauthenticated
 from sincpro_framework.plugins.pipelines import Pipeline
 from sincpro_framework.plugins.pipelines.services.recorder import PipelineRecorder
 from sincpro_framework.test_environment.unit import granting
@@ -247,7 +247,7 @@ def test_a_late_replacement_is_guarded_by_what_it_declares():
         def execute(self, dto: CommandPing) -> str:
             return "guarded"
 
-    with pytest.raises(auth_exceptions.Unauthenticated):
+    with pytest.raises(Unauthenticated):
         bus(CommandPing())
     with granting(ShopPermission.PRICE):
         assert bus(CommandPing()) == "guarded"

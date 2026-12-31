@@ -15,7 +15,7 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.bus_pipeline.outcomes.events import ExecutionFailed
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 from sincpro_framework.observability.metrics.services.measuring import USE_CASE_DURATION
@@ -35,7 +35,7 @@ class InvoiceLocked(exceptions.ClientError):
     failure_kind = exceptions.FailureKind.CONFLICT
 
 
-class NotEnoughCredit(ddd_exceptions.DomainError):
+class NotEnoughCredit(DomainError):
     pass
 
 

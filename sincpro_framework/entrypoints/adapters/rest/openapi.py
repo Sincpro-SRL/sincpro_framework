@@ -18,6 +18,7 @@ from sincpro_framework.ddd.metamodel.services.contract import classes_in
 from sincpro_framework.entrypoints.adapters.rest.routing import RestRoute, is_plain
 from sincpro_framework.entrypoints.infrastructure import changes
 from sincpro_framework.entrypoints.infrastructure.components import Components
+from sincpro_framework.entrypoints.infrastructure.problem_schema import problem_schema
 from sincpro_framework.introspection.entity_tags import only_reads, role_of
 from sincpro_framework.introspection.schemas import COMPONENTS
 from sincpro_framework.plugins.auth import OPEN, AccessControl, DeclarationKind
@@ -25,19 +26,6 @@ from sincpro_framework.plugins.tenancy import Tenancy
 from sincpro_framework.sincpro_abstractions import DryRunnable
 
 OPENAPI_VERSION = "3.1.0"
-
-REFUSAL: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "kind": {"type": "string"},
-        "reason": {"type": "string"},
-        "message": {"type": "string"},
-        "requirement": {"type": "string"},
-        "step_up": {"type": "string"},
-        "detail": {},
-    },
-    "required": ["kind"],
-}
 
 FAILURES = {
     "400": "The request could not be read",
@@ -321,7 +309,11 @@ def openapi_document(
     3. Final: the document, its models under `components/schemas`.
     """
     components = Components("Error")
-    components.schemas["Error"] = {"type": "object", "properties": {"error": REFUSAL}}
+    components.schemas["Error"] = {
+        "type": "object",
+        "properties": {"error": problem_schema()},
+        "required": ["error"],
+    }
     paths: dict[str, dict[str, Any]] = {}
     schemes: dict[str, Any] = {}
     listed = list(routes)

@@ -29,7 +29,7 @@ write from anywhere that knows its id (`signal`).
                    sweeping.py     release what expired and fire the timers due — of one owner,
                                    or of every owner
     entrypoint/    interaction.py        `Interaction`, the class a project writes
-                   problems.py           `find_problems`: what a declaration leaves that will hurt
+                   problems.py           `find_interaction_problems`: what a declaration leaves that will hurt
                                          (the sweep cron: `entrypoints.adapters.cron.interaction_sweeps`)
     mixins/        bus_interactions.py   `@bus.interaction`
 """
@@ -62,7 +62,7 @@ from sincpro_framework.interactions.domain.exceptions import (
 )
 from sincpro_framework.interactions.domain.method import InteractionMethod, MethodKind
 from sincpro_framework.interactions.entrypoint.interaction import Interaction
-from sincpro_framework.interactions.entrypoint.problems import find_problems
+from sincpro_framework.interactions.entrypoint.problems import find_interaction_problems
 
 if TYPE_CHECKING:
     from sincpro_framework.interactions.domain.events import (
@@ -85,7 +85,7 @@ def __getattr__(name: str) -> Any:
 __all__ = [
     "ClientPresent",
     "Concurrency",
-    "find_problems",
+    "find_interaction_problems",
     "HeartbeatCall",
     "Interaction",
     "InteractionAnswer",

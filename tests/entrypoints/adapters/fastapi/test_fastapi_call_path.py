@@ -19,10 +19,13 @@ from fastapi.testclient import TestClient
 from pydantic import model_validator
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
+from sincpro_framework.data_layer.caching.domain.exceptions import (
+    AlreadyInProgress,
+    KeyReused,
+)
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError, StaleAggregate
 from sincpro_framework.ddd.query import Query
 from sincpro_framework.entrypoints import FastApiGateway, rest
 from sincpro_framework.entrypoints.adapters.fastapi import (
@@ -35,7 +38,7 @@ from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, 
 from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
 
 
@@ -77,11 +80,11 @@ class CommandFail(DataTransferObject):
     how: str
 
 
-class InvoiceNotFound(ddd_exceptions.DomainError):
+class InvoiceNotFound(DomainError):
     failure_kind = exceptions.FailureKind.NOT_FOUND
 
 
-class QuotaSpent(ddd_exceptions.DomainError):
+class QuotaSpent(DomainError):
     failure_kind = exceptions.FailureKind.EXHAUSTED
     retry_after = 30
 
@@ -92,22 +95,22 @@ class LedgerDown(Exception):
 
 FAILURES: dict[str, Exception] = {
     "not_found": InvoiceNotFound("invoice F-9 does not exist"),
-    "conflict": ddd_exceptions.StaleAggregate("invoice F-1 was written by someone else"),
-    "in_progress": caching_exceptions.AlreadyInProgress("still running"),
-    "key_reused": caching_exceptions.KeyReused("another payload"),
-    "domain": ddd_exceptions.DomainError("an invoice has to balance"),
+    "conflict": StaleAggregate("invoice F-1 was written by someone else"),
+    "in_progress": AlreadyInProgress("still running"),
+    "key_reused": KeyReused("another payload"),
+    "domain": DomainError("an invoice has to balance"),
     "exhausted": QuotaSpent("the monthly quota is spent"),
     "unavailable": LedgerDown("ledger at 10.0.0.3 refused"),
     "internal": RuntimeError("postgres://admin:hunter2@db — never to the caller"),
 }
 
 
-def _guarded() -> tuple[UseFramework, AccessControl[Perm]]:
-    auth = AccessControl[Perm](
+def _guarded() -> tuple[UseFramework, AccessControl[BillingPermission]]:
+    auth = AccessControl[BillingPermission](
         providers=[
             StaticProvider(
                 {
-                    "t-1": Identity.user("user:1", permissions={Perm.ISSUE}),
+                    "t-1": Identity.user("user:1", permissions={BillingPermission.ISSUE}),
                     "t-2": Identity.user("user:2"),
                 }
             )
@@ -116,14 +119,14 @@ def _guarded() -> tuple[UseFramework, AccessControl[Perm]]:
     bus = UseFramework("billing", log_after_execution=False)
 
     @bus.feature(CommandIssueInvoice)
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     @rest.post("/invoices", status=201)
     class IssueInvoice(Feature):
         def execute(self, dto: CommandIssueInvoice) -> Issued:
             return Issued(number=f"F-{dto.total}", by=security.identity.subject)
 
     @bus.feature(CommandCancelInvoice)
-    @auth.requires(Perm.ISSUE)
+    @auth.requires(BillingPermission.ISSUE)
     @rest.post("/invoices/{invoice_id}/cancel")
     class CancelInvoice(Feature):
         def execute(self, dto: CommandCancelInvoice) -> Invoice:

@@ -24,12 +24,12 @@ import logging
 import os
 import re
 from collections.abc import Callable
+from enum import StrEnum
 from types import UnionType
 from typing import (
     Annotated,
     Any,
     ClassVar,
-    Literal,
     TypeVar,
     Union,
     cast,
@@ -46,8 +46,6 @@ from pydantic import (
     ValidationInfo,
     model_validator,
 )
-
-from sincpro_framework.remote_execution import HostedContext
 
 logger: logging.Logger = logging.getLogger("sincpro_framework")
 
@@ -166,8 +164,8 @@ class SincproConfig(BaseModel, arbitrary_types_allowed=True, use_enum_values=Tru
             type(self) is type(other)
             and self.__dict__ == other.__dict__
             and self.__pydantic_extra__ == other.__pydantic_extra__
-            and {k: v for k, v in mine.items() if k != "_sources"}
-            == {k: v for k, v in theirs.items() if k != "_sources"}
+            and {name: value for name, value in mine.items() if name != "_sources"}
+            == {name: value for name, value in theirs.items() if name != "_sources"}
         )
 
     @model_validator(mode="before")
@@ -261,6 +259,53 @@ class SincproConfig(BaseModel, arbitrary_types_allowed=True, use_enum_values=Tru
 TypeSincproConfigModel = TypeVar("TypeSincproConfigModel", bound=SincproConfig)
 
 
+class LogLevel(StrEnum):
+    """What the framework logs."""
+
+    INFO = "INFO"
+    """Each execution that matters, as JSON lines."""
+    DEBUG = "DEBUG"
+    """Every execution and every SQL statement, written for a console."""
+
+
+class LogBackend(StrEnum):
+    """Where the log of the framework goes."""
+
+    PRINT = "print"
+    """The standard output."""
+    STDLIB = "stdlib"
+    """The `logging` of the program that hosts it."""
+    FILE = "file"
+    """The file `sincpro_framework_log_file_path` names."""
+
+
+class MetricsBackend(StrEnum):
+    """Where the metrics go."""
+
+    AUTO = "auto"
+    """OpenTelemetry when the program has a meter provider or an endpoint; else nowhere."""
+    PROMETHEUS = "prometheus"
+    OTEL = "otel"
+    OFF = "off"
+
+
+class OtlpProtocol(StrEnum):
+    """How the signals reach the OpenTelemetry collector."""
+
+    GRPC = "grpc"
+    HTTP = "http/protobuf"
+
+
+class ContextAddress(BaseModel, frozen=True, extra="forbid"):
+    """One entry of `context_map`, as it is written: a bounded context and where it is hosted."""
+
+    context: Annotated[str, Field(min_length=1)]
+    """The name of its bus — the one given to `UseFramework("billing")`."""
+    at: str
+    """Its address, `grpc://billing-service:50051?timeout=5`: `remote_execution` reads it, and
+    refuses one it cannot reach when the first bus is created."""
+
+
 class FrameworkSettings(SincproConfig):
     """The framework's own settings — the shape of `settings.framework_settings`,
     built at import from the framework's file and the environment.
@@ -277,17 +322,16 @@ class FrameworkSettings(SincproConfig):
     """`$ENV:APP_RELEASE` — The release version of the application."""
     tenant: str | None = None
     """`$ENV:TENANT` — The tenant identifier for the application."""
-    sincpro_framework_log_level: Literal["INFO", "DEBUG"] = "INFO"
-    """`$ENV:SINCPRO_FRAMEWORK_LOG_LEVEL` — The log level for the framework: `INFO` written as
-    JSON lines; `DEBUG` written for a console, every SQL statement and every execution — a third
-    of the throughput of a busy write path."""
+    sincpro_framework_log_level: LogLevel = LogLevel.INFO
+    """`$ENV:SINCPRO_FRAMEWORK_LOG_LEVEL` — What the framework logs. `DEBUG` leaves a busy write path
+    with a third of its throughput."""
 
-    sincpro_framework_log_backend: Literal["print", "stdlib", "file"] = "print"
+    sincpro_framework_log_backend: LogBackend = LogBackend.PRINT
     """`$ENV:SINCPRO_FRAMEWORK_LOG_BACKEND` — The log backend for the framework."""
     sincpro_framework_log_file_path: str | None = None
     """`$ENV:SINCPRO_FRAMEWORK_LOG_FILE_PATH` — The file path for the framework's log file."""
 
-    metrics_backend: Literal["auto", "prometheus", "otel", "off"] = "auto"
+    metrics_backend: MetricsBackend = MetricsBackend.AUTO
     """`$ENV:SINCPRO_METRICS_BACKEND` — where the metrics go (`docs/application_components/metrics.md`).
     The framework's own name for `OTEL_METRICS_EXPORTER`: set to anything but `auto`, it wins."""
     sentry_dsn: str | None = None
@@ -297,7 +341,7 @@ class FrameworkSettings(SincproConfig):
     otlp_headers: Secret[str] | None = None
     """`$ENV:OTEL_EXPORTER_OTLP_HEADERS` — headers the OTLP exporters send, `key=value,key2=value2`
     (a token among them, so masked). Unset: the exporter reads the same variable by itself."""
-    otlp_protocol: Literal["grpc", "http/protobuf"] | None = None
+    otlp_protocol: OtlpProtocol | None = None
     """`$ENV:OTEL_EXPORTER_OTLP_PROTOCOL` — `grpc` or `http/protobuf`. Unset: gRPC, and HTTP when
     the gRPC exporter is not installed."""
     otlp_traces_sample_rate: Annotated[float, Field(ge=0.0, le=1.0)] = 1.0
@@ -320,8 +364,7 @@ class FrameworkSettings(SincproConfig):
     REST, JSON-RPC, MCP, a queue, a hosted context and `get_async_bus()` share them, as many calls
     at once as there are threads; the next ones wait their turn (`docs/core/async.md`)."""
 
-    context_map: list[HostedContext] = []
-    """Where bounded contexts are hosted by another service — `[{context: billing, at: grpc://…}]`,
-    each address validated when the file is loaded."""
+    context_map: list[ContextAddress] = []
+    """Where bounded contexts are hosted by another service — `[{context: billing, at: grpc://…}]`."""
     context_map_override: str | None = None
     """`$ENV:SINCPRO_CONTEXT_MAP` — `billing=grpc://host:port?timeout=5,…`, winning per context."""

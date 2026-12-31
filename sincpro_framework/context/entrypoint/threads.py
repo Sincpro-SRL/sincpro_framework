@@ -13,8 +13,9 @@ copy on the free-threaded one (`sys.flags.thread_inherit_context`, Python 3.14).
 context on the other; these do the same everywhere.
 
 **One copy per task.** A copied `contextvars.Context` can be entered by one thread at a time, so
-every submission takes its own. The node in play is the same in each copy, and nodes are
-copy-on-write: what a task sees is never half written, and what it sets stays in its own node.
+every task has its own: one function wrapped once by `in_context` serves as many as it is given. The
+node in play is the same in each copy, and nodes are copy-on-write: what a task sees is never half
+written, and what it sets stays in its own node.
 """
 
 import threading
@@ -36,19 +37,22 @@ a call no event loop awaits: it can never be cancelled."""
 
 
 def in_context[R](function: Callable[..., R]) -> Callable[..., R]:
-    """`function`, run in a copy of the context it was wrapped in — whichever thread calls it.
+    """`function`, run in the context it was wrapped in — whichever threads call it, and however many
+    at once.
 
         with billing.context({"tenant_id": "acme"}):
-            task = in_context(work)
-        executor.submit(task, invoice)   ->  `work(invoice)` reads tenant_id "acme"
+            work = in_context(self.feature_bus.execute)
+        executor.submit(work, CommandBill(number=1))   ->  runs with tenant_id "acme"
+        executor.submit(work, CommandBill(number=2))   ->  the same, at the same time
 
-    The copy is taken when wrapped, not when called, and carries `function`'s name and doc.
+    The context is taken when it is wrapped, not when it is called; the function answered has the
+    name and the documentation of `function`.
     """
     captured = copy_context()
 
     def run(*args: Any, **kwargs: Any) -> R:
-        """`function` with the arguments given, inside the captured copy."""
-        return captured.run(function, *args, **kwargs)
+        """`function` with the arguments given, in a copy that is this call's own."""
+        return captured.copy().run(function, *args, **kwargs)
 
     run.__name__ = getattr(function, "__name__", "in_context")
     run.__doc__ = getattr(function, "__doc__", None)
@@ -72,7 +76,9 @@ class ContextThread(threading.Thread):
 class ContextExecutor(ThreadPoolExecutor):
     """A `ThreadPoolExecutor` whose every task runs in a copy of its submitter's context."""
 
-    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+    def submit(
+        self, function: Callable[..., Any], /, *args: Any, **kwargs: Any
+    ) -> Future[Any]:
         """`fn` submitted to run in a fresh copy of the submitter's context — one per task, so
         concurrent workers never share a copy."""
-        return super().submit(copy_context().run, fn, *args, **kwargs)
+        return super().submit(copy_context().run, function, *args, **kwargs)

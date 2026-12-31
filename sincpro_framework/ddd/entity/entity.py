@@ -49,6 +49,7 @@ from sincpro_framework.ddd.criteria import (
     Sort,
     Specification,
 )
+from sincpro_framework.ddd.entity.annotations import is_class_var, own_annotations
 from sincpro_framework.ddd.entity.entity_meta import (
     TEXT_TYPES,
     annotations_of,
@@ -56,7 +57,6 @@ from sincpro_framework.ddd.entity.entity_meta import (
     logical_type,
 )
 from sincpro_framework.ddd.entity.presentation import Presentation
-from sincpro_framework.ddd.entity.utils.annotations import is_class_var, own_annotations
 from sincpro_framework.ddd.multi_language import MultiLanguage
 
 if TYPE_CHECKING:

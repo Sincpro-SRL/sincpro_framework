@@ -2,8 +2,8 @@
 
 `AsyncBus` is the async door of a bus: a caller that is itself `async def` and wants to fan out
 DTOs concurrently still needs the `contextvars` overlay propagated into the framework's worker the
-call runs on. These tests pin down that propagation, plus the opposite reuse rule from
-`thread_context()`: an `AsyncBus` is stateless and safe to share across concurrent calls.
+call runs on. These tests pin down that propagation, and that one `AsyncBus`, which is stateless, is
+shared by concurrent calls.
 """
 
 import asyncio
@@ -108,9 +108,8 @@ class TestAsyncBus:
         assert result.context_data == {"TOKEN": "abc123"}
 
     def test_async_bus_is_reusable_across_concurrent_calls(self):
-        """Unlike `thread_context()`, one `AsyncBus` instance can be awaited
-        concurrently many times (e.g. `asyncio.gather`) without raising —
-        each call captures its own snapshot instead of reusing one up front."""
+        """One `AsyncBus` can be awaited many times at once (`asyncio.gather`): each call takes
+        its own copy of the context."""
         framework = _build_framework("async-bus-concurrent-reuse")
 
         async def main():

@@ -85,5 +85,5 @@ class GrantStoreContract:
         for thread in threads:
             thread.join()
         assert store.grants_of("user:ana", "bo").roles == {
-            f"role-{i}" for i in range(self.racers)
+            f"role-{number}" for number in range(self.racers)
         }

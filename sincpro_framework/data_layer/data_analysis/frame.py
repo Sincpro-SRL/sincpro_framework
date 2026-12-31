@@ -18,7 +18,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
-from typing import Any, Literal
+from enum import StrEnum
+from typing import Any
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.ddd.criteria import (
@@ -40,7 +41,12 @@ WIDER = {
     frozenset({"date", "datetime"}): "datetime",
 }
 
-type Direction = Literal["asc", "desc"]
+
+class Direction(StrEnum):
+    """Which end of a column comes first."""
+
+    ASCENDING = "asc"
+    DESCENDING = "desc"
 
 
 def type_of(value: Any) -> str:
@@ -383,8 +389,8 @@ class DataFrame:
         """Ordered by `keys` — `null` last in both directions.
 
             frame.column("total")                            ->  [10, 200, None]
-            frame.sort([("total", "desc")]).column("total")  ->  [200, 10, None]
-            frame.sort([("total", "asc")]).column("total")   ->  [10, 200, None]
+            frame.sort([("total", Direction.DESCENDING)]).column("total")  ->  [200, 10, None]
+            frame.sort([("total", Direction.ASCENDING)]).column("total")   ->  [10, 200, None]
 
         Stable sorts from the last key to the first, so the first key decides and the next
         ones break its ties; a column the frame does not have is refused as `KeyError`.
@@ -392,8 +398,8 @@ class DataFrame:
         ordered = self.rows()
         for name, direction in reversed(keys):
             self._require(name)
-            if direction == "asc":
-                ordered.sort(key=lambda row, f=name: (row[f] is None, row[f]))
+            if direction == Direction.ASCENDING:
+                ordered.sort(key=lambda row, field=name: (row[field] is None, row[field]))
             else:
                 ordered.sort(
                     key=lambda row, f=name: (row[f] is not None, row[f]), reverse=True

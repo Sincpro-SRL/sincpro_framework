@@ -27,11 +27,9 @@ from sincpro_framework.entrypoints.adapters.fastapi.calling import (
 from sincpro_framework.entrypoints.adapters.fastapi.exceptions import IdempotencyKeyMissing
 from sincpro_framework.entrypoints.adapters.fastapi.problems import (
     PROBLEM_JSON,
-    Problem,
-    ProblemError,
     ProblemMiddleware,
+    failure_answer,
     install_problem_handlers,
-    problem_of,
 )
 from sincpro_framework.entrypoints.adapters.fastapi.wire import (
     FastApiWire,
@@ -45,15 +43,13 @@ __all__ = [
     "BusCall",
     "FastApiWire",
     "IdempotencyKeyMissing",
-    "Problem",
-    "ProblemError",
     "ProblemMiddleware",
     "RequestContext",
     "acting_credentials",
     "bus_call",
+    "failure_answer",
     "install_problem_handlers",
     "operation_extra",
-    "problem_of",
     "problem_responses",
     "request_context",
 ]

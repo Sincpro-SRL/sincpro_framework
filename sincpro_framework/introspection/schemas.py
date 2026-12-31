@@ -69,6 +69,27 @@ def pointed(node: Any, pointers: Mapping[str, str]) -> Any:
     return rebuilt
 
 
+def inlined(schema: Any, defs: Mapping[str, Any], seen: frozenset[str] = frozenset()) -> Any:
+    """`schema` with each `#/$defs/X` replaced by X itself, its enum written in place: what a plain
+    parameter holds, or a definition that stands alone. A model that contains itself stays an open
+    object.
+
+        inlined({"$ref": "#/$defs/Status"}, {"Status": {"type": "string", "enum": ["open"]}})
+            ->  {"type": "string", "enum": ["open"]}
+    """
+    if isinstance(schema, dict):
+        reference = schema.get("$ref")
+        if isinstance(reference, str) and reference.startswith("#/$defs/"):
+            name = reference.rsplit("/", 1)[-1]
+            if name in seen or name not in defs:
+                return {"type": "object", "title": name}
+            return inlined(defs[name], defs, seen | {name})
+        return {key: inlined(value, defs, seen) for key, value in schema.items()}
+    if isinstance(schema, list):
+        return [inlined(one, defs, seen) for one in schema]
+    return schema
+
+
 class ContractSchema(GenerateJsonSchema):
     """What pydantic generates, and a decimal said to be one: its text carries
     `"format": "decimal"`, as an entity's contract writes it. Without it a decimal reads like any

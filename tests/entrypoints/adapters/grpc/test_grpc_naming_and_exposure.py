@@ -11,7 +11,7 @@ composition asks for the catalog.
 from collections.abc import Iterator
 from typing import Any
 
-import grpc as grpcio
+import grpc
 import pytest
 from google.protobuf import descriptor_pb2
 from grpc_reflection.v1alpha import reflection_pb2
@@ -21,9 +21,10 @@ from sincpro_framework import (
     DataTransferObject,
     Feature,
     UseFramework,
+    entrypoints,
     exceptions,
 )
-from sincpro_framework.entrypoints import GrpcGateway, grpc, internal
+from sincpro_framework.entrypoints import GrpcGateway, internal
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
 from sincpro_framework.entrypoints.domain.bindings import GrpcBinding
 from sincpro_framework.entrypoints.domain.surface import Exposure
@@ -53,13 +54,13 @@ def _billing(name: str = "billing") -> UseFramework:
     billing = UseFramework(name, log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
-    @grpc()
+    @entrypoints.grpc()
     class IssueInvoice(Feature):
         def execute(self, dto: CommandIssueInvoice) -> Issued:
             return Issued(number=f"F-{dto.total}")
 
     @billing.feature(QueryInvoice)
-    @grpc(service="InvoiceReadService")
+    @entrypoints.grpc(service="InvoiceReadService")
     class GetInvoice(Feature):
         def execute(self, dto: QueryInvoice) -> Issued:
             return Issued(number=dto.number)
@@ -130,13 +131,13 @@ def test_two_methods_answering_one_name_after_stripping_fail_the_build() -> None
     bus = UseFramework("clashing", log_after_execution=False)
 
     @bus.feature(CommandInvoice)
-    @grpc(service="InvoiceReadService")
+    @entrypoints.grpc(service="InvoiceReadService")
     class WriteInvoice(Feature):
         def execute(self, dto: CommandInvoice) -> None:
             return None
 
     @bus.feature(QueryInvoice)
-    @grpc(service="InvoiceReadService")
+    @entrypoints.grpc(service="InvoiceReadService")
     class ReadInvoice(Feature):
         def execute(self, dto: QueryInvoice) -> None:
             return None
@@ -219,9 +220,9 @@ def test_the_new_path_answers_and_the_layer_path_is_gone(served: GrpcClient) -> 
     assert served.call("/billing.v1.BillingService/IssueInvoice", {"total": 3}) == {
         "number": "F-3"
     }
-    with pytest.raises(grpcio.RpcError) as gone:
+    with pytest.raises(grpc.RpcError) as gone:
         served.call("/billing.Features/CommandIssueInvoice", {"total": 3})
-    assert gone.value.code() is grpcio.StatusCode.UNIMPLEMENTED
+    assert gone.value.code() is grpc.StatusCode.UNIMPLEMENTED
 
 
 def test_reflection_describes_the_package_its_services_and_methods(

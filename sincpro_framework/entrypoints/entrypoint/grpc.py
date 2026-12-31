@@ -29,7 +29,7 @@ from sincpro_framework.entrypoints.adapters.grpc.proto import (
 )
 from sincpro_framework.entrypoints.domain.layers import Scalar
 from sincpro_framework.entrypoints.domain.surface import Exposure
-from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.entrypoints.services.scalar_execution import ScalarExecution
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 from sincpro_framework.sincpro_logger import logger

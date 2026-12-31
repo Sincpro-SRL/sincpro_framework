@@ -37,7 +37,7 @@ so read it only when the framework repo is at hand.
 | Event sourcing + event store | `ddd/entity/mixins/event_sourced.py`, `data_layer/orm/` (`template_table.event_table`, `map_events`) | `sincpro-framework-domain-events` | `docs/application_components/events.md` |
 | Publisher, forwarding, publish on commit | `ddd/events/mixins/`, `ddd/repositories/publication.py`, `event_driven/entrypoint/publisher.py` (facade), `event_driven/entrypoint/forwarding.py`, `event_driven/domain/forwarding.py` | `sincpro-framework-domain-events` | `docs/application_components/events.md` |
 | Brokers (Kafka/RabbitMQ/Redis/NATS) | `event_driven/adapters/faststream/`, `entrypoints/adapters/queue/` | `sincpro-framework-domain-events` | `docs/application_components/brokers.md` |
-| Cache + idempotency | `data_layer/caching/` | `sincpro-framework-caching` | `docs/application_components/reliability/cache-idempotency.md` |
+| Cache + idempotency | `data_layer/caching/` | `sincpro-framework-caching` | `docs/application_components/reliability/cache.md`, `docs/application_components/reliability/idempotency.md` |
 | Traces / errors / logs / metrics | `observability/` | `sincpro-framework-observability` | `docs/application_components/observability.md`, `docs/application_components/metrics.md` |
 | Entrypoints (REST/FastAPI/RPC/gRPC/MCP/queue) | `entrypoints/` | `sincpro-framework-entrypoints` | `docs/entrypoints/README.md` |
 | Liveness and readiness probes — checks by name, each bounded in time, `/healthz` + `/readyz`, gRPC health (`gateway.readiness`, `ReadinessChecks`, `ReadinessReport`, `NotReady`) | `entrypoints/services/readiness.py`, `entrypoints/domain/readiness.py` | `sincpro-framework-entrypoints` | `docs/entrypoints/readiness.md` |

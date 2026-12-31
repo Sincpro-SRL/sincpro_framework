@@ -12,7 +12,6 @@ header never chooses how the token is verified: whoever verifies says which algo
 """
 
 import base64
-import binascii
 import hashlib
 import hmac
 import json
@@ -21,6 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from sincpro_framework.common.serialization import base64url_decode, base64url_encode
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.domain.keys import JwsAlgorithm, VerificationKey
 from sincpro_framework.plugins.auth.common.infrastructure.digests import reveal_secret
@@ -38,29 +38,6 @@ HMAC_DIGESTS: Mapping[str, Callable[..., Any]] = {
 """The hash each HMAC algorithm signs with."""
 
 _SEGMENT = re.compile(r"^[A-Za-z0-9_-]+$")
-
-
-def base64url_encode(raw: bytes) -> str:
-    """`raw` as base64url without padding — the JOSE alphabet (RFC 7515 §2)."""
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-
-
-def base64url_decode(text: str) -> bytes:
-    """The bytes of an unpadded base64url `text`; `ValueError` for anything else.
-
-    Context: strict, so two spellings of one signature never both verify — a `+`, a `/` or
-    padding is not base64url, and neither is a last character whose unused bits are set
-    (RFC 4648 §3.5): it decodes to the same bytes as the canonical one.
-    """
-    if text and not _SEGMENT.match(text):
-        raise ValueError("not base64url")
-    try:
-        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-    except binascii.Error as error:
-        raise ValueError("not base64url") from error
-    if base64url_encode(raw) != text:
-        raise ValueError("not canonical base64url")
-    return raw
 
 
 def looks_like_jws(token: str) -> bool:

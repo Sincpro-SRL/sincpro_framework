@@ -10,16 +10,12 @@ and `Bus`, what every bus that runs them answers to.
         def execute(self, dto: CommandIssueInvoice) -> ResponseIssueInvoice: ...
 
     billing(CommandIssueInvoice(amount=10), ResponseIssueInvoice)  ->  ResponseIssueInvoice
-    bus.thread_context().execute                                  a thread pool's task
 
 A bounded context never subclasses `Feature` or `ApplicationService` straight from here: its
 `framework.py` wraps each once with the dependencies it registers (see the classes).
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
-from contextvars import copy_context
-from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Generic
 
 from pydantic import BaseModel, ConfigDict, Field, GetCoreSchemaHandler
@@ -136,9 +132,9 @@ class Preview(DataTransferObject):
 
 class Bus(ABC):
     """What every bus is: something that executes a DTO — the `UseFramework`, the
-    `FrameworkBus`, a layer bus, the `feature_bus` an ApplicationService holds. It brings the
-    way to hand it to a thread pool the project owns: `thread_context()`. Async code reaches the
-    bus a project holds through its `get_async_bus()` (`UseFramework`)."""
+    `FrameworkBus`, a layer bus, the `feature_bus` an ApplicationService holds. A thread pool of
+    the project's is handed its `execute` with `in_context` (`sincpro_framework.context`); async
+    code reaches the bus a project holds through its `get_async_bus()` (`UseFramework`)."""
 
     log_after_execution: bool = True
 
@@ -151,40 +147,6 @@ class Bus(ABC):
         If return_type is provided, returns an instance of return_type.
         Otherwise, returns None.
         """
-
-    def thread_context(self) -> "Bus":
-        """This bus, bound to the context of the calling thread — for a pool the project owns.
-
-        Context: the node in play lives in a `ContextVar`, and a `ThreadPoolExecutor` hands a
-        worker none of it: a plain `executor.submit(bus.execute, dto)` runs with an empty
-        `self.context`. The bus answered runs every `execute` in a copy of the context taken here
-        (as `in_context` does), whichever thread calls it.
-
-            with ThreadPoolExecutor(max_workers=3) as executor:
-                futures = [
-                    executor.submit(self.feature_bus.thread_context().execute, dto, return_type)
-                    for dto in dtos                      one per task
-                ]
-
-        Call it **once per task you submit**, not once for a whole batch — a copied context can
-        be entered by one thread at a time, so one handle shared by concurrent workers raises
-        `RuntimeError`. `ContextExecutor` takes the copy per task on its own.
-        """
-        return ContextBoundBus(partial(copy_context().run, self.execute))
-
-
-class ContextBoundBus(Bus):
-    """`bus.thread_context()`: a bus whose every `execute` runs in the context it was bound to."""
-
-    def __init__(self, execute: Callable[..., Any]) -> None:
-        """Hold the bus's `execute`, already wrapped to run in the captured context."""
-        self._execute = execute
-
-    def execute(
-        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
-    ) -> TypeDTOResponse | None:
-        """The bound bus's answer to `dto`, computed in the captured context."""
-        return self._execute(dto, return_type)
 
 
 class ContextConsumer:

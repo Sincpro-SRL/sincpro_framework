@@ -26,6 +26,7 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
     completion_listeners,
     failure_listeners,
 )
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.entrypoint import route_table
 from sincpro_framework.use_bus import UseFramework
@@ -71,7 +72,7 @@ def service_map(targets: Any) -> str:
         if isinstance(dto, type) and issubclass(dto, DomainEvent)
     )
     listening = [
-        (kind, f"{getattr(one, '__module__', '')}.{getattr(one, '__qualname__', repr(one))}")
+        (kind, qualified_name(one))
         for kind, listeners in (
             ("starts", start_listeners),
             ("completions", completion_listeners),

@@ -1,11 +1,11 @@
 """A product opened from nothing, and closed: the same steps under the window and in a console."""
 
-import importlib
 import os
 import traceback
 from collections.abc import Callable
 from threading import Timer
 
+from sincpro_framework.common.naming import imported_object
 from sincpro_framework.entrypoints.desktop.core.adapters.database_copies import (
     failure_code_of,
 )
@@ -35,12 +35,6 @@ from sincpro_framework.sincpro_logger import logger
 
 TIME_TO_END = 10.0
 """Seconds a program has to end once it was asked. The runtime waits the same."""
-
-
-def _declared(target: str) -> DesktopApplication:
-    """The application `module:name` names, its module imported."""
-    module, _, name = target.partition(":")
-    return getattr(importlib.import_module(module), name)
 
 
 def _is_of_the_settings(error: BaseException) -> bool:
@@ -99,7 +93,7 @@ def open_backend(
             prepare_installation(installation)
             facts = installation.facts
             logger.info(f"{facts.name} {facts.version} starts on {installation.data_folder}")
-            application = _declared(facts.backend)
+            application: DesktopApplication = imported_object(facts.backend)
             backend = application.backend(installation)
             ready = backend.open(say)
         except Exception as error:

@@ -21,7 +21,7 @@ broker neither knows gets the portable choices (a counted copy, a dead-letter ch
 
 from collections.abc import Callable
 from enum import StrEnum
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
@@ -50,7 +50,17 @@ class DeadLetterBy(StrEnum):
     the reason is logged, the broker adds its own headers (`x-death`)."""
 
 
-type BrokerName = Literal["kafka", "rabbit", "redis", "nats", "sqs", "other"]
+class BrokerName(StrEnum):
+    """The brokers the wire knows how to settle on."""
+
+    KAFKA = "kafka"
+    RABBIT = "rabbit"
+    REDIS = "redis"
+    """Redis Pub/Sub."""
+    NATS = "nats"
+    SQS = "sqs"
+    OTHER = "other"
+    """Any other one: what is portable."""
 
 
 class HeldDelivery(Protocol):
@@ -66,8 +76,8 @@ class HeldDelivery(Protocol):
 class Flavour(ImmutableDataTransferObject):
     """What one kind of broker is like, for the wire to settle on it — said once per broker.
 
-        Flavour(name="kafka", retry_by=RetryBy.REPUBLISH, dead_letter_by=DeadLetterBy.CHANNEL)
-        Flavour(name="sqs", retry_by=RetryBy.NACK, dead_letter_by=DeadLetterBy.NATIVE,
+        Flavour(name=BrokerName.KAFKA, retry_by=RetryBy.REPUBLISH, dead_letter_by=DeadLetterBy.CHANNEL)
+        Flavour(name=BrokerName.SQS, retry_by=RetryBy.NACK, dead_letter_by=DeadLetterBy.NATIVE,
                 faststream=False)                     # what `SqsBroker.flavour` says
 
     Context: a broker that is not FastStream's declares its own as a `flavour` attribute;
@@ -88,26 +98,26 @@ class Flavour(ImmutableDataTransferObject):
 
 
 FLAVOURS: dict[BrokerName, Flavour] = {
-    "kafka": Flavour(
-        name="kafka", retry_by=RetryBy.REPUBLISH, dead_letter_by=DeadLetterBy.CHANNEL
+    BrokerName.KAFKA: Flavour(
+        name=BrokerName.KAFKA, retry_by=RetryBy.REPUBLISH, dead_letter_by=DeadLetterBy.CHANNEL
     ),
-    "rabbit": Flavour(
-        name="rabbit", retry_by=RetryBy.NACK, dead_letter_by=DeadLetterBy.NATIVE
+    BrokerName.RABBIT: Flavour(
+        name=BrokerName.RABBIT, retry_by=RetryBy.NACK, dead_letter_by=DeadLetterBy.NATIVE
     ),
-    "redis": Flavour(
-        name="redis",
+    BrokerName.REDIS: Flavour(
+        name=BrokerName.REDIS,
         retry_by=RetryBy.REPUBLISH,
         dead_letter_by=DeadLetterBy.CHANNEL,
         acknowledges=False,
     ),
-    "nats": Flavour(
-        name="nats",
+    BrokerName.NATS: Flavour(
+        name=BrokerName.NATS,
         retry_by=RetryBy.NACK,
         dead_letter_by=DeadLetterBy.CHANNEL,
         holds_retry=True,
     ),
-    "other": Flavour(
-        name="other", retry_by=RetryBy.REPUBLISH, dead_letter_by=DeadLetterBy.CHANNEL
+    BrokerName.OTHER: Flavour(
+        name=BrokerName.OTHER, retry_by=RetryBy.REPUBLISH, dead_letter_by=DeadLetterBy.CHANNEL
     ),
 }
 
@@ -116,9 +126,9 @@ def flavour_of(broker: Any) -> Flavour:
     """The broker's own `flavour` when it says one, else the FastStream broker its class's module
     names, else the portable choices.
 
-        flavour_of(KafkaBroker("localhost:9092"))   ->  FLAVOURS["kafka"]
+        flavour_of(KafkaBroker("localhost:9092"))   ->  FLAVOURS[BrokerName.KAFKA]
         flavour_of(SqsBroker())                     ->  its own `flavour`
-        flavour_of(object())                        ->  FLAVOURS["other"]
+        flavour_of(object())                        ->  FLAVOURS[BrokerName.OTHER]
 
     The module is matched by prefix, so `faststream.rabbit.broker` is rabbit.
     """
@@ -126,10 +136,10 @@ def flavour_of(broker: Any) -> Flavour:
     if isinstance(declared, Flavour):
         return declared
     module = type(broker).__module__
-    for name in ("kafka", "rabbit", "redis", "nats"):
+    for name, flavour in FLAVOURS.items():
         if module.startswith(f"faststream.{name}"):
-            return FLAVOURS[name]
-    return FLAVOURS["other"]
+            return flavour
+    return FLAVOURS[BrokerName.OTHER]
 
 
 def subscription_options(
@@ -140,9 +150,9 @@ def subscription_options(
     acknowledgement wherever there is one to make. A broker that is not FastStream's is given
     its workers only.
 
-        subscription_options(FLAVOURS["kafka"], "billing", 4)
+        subscription_options(FLAVOURS[BrokerName.KAFKA], "billing", 4)
         ->  {"group_id": "billing", "max_workers": 4, "ack_policy": AckPolicy.MANUAL}
-        subscription_options(FLAVOURS["redis"], "billing", None)     ->  {}
+        subscription_options(FLAVOURS[BrokerName.REDIS], "billing", None)     ->  {}
         subscription_options(<SqsBroker's flavour>, "billing", 1)    ->  {}
 
     1. Workers only above one — one is what every subscriber has.
@@ -161,15 +171,15 @@ def subscription_options(
         return {"max_workers": workers} if workers else options
     from faststream import AckPolicy
 
-    if name == "kafka":
+    if name == BrokerName.KAFKA:
         options["group_id"] = group
         if workers:
             options["max_workers"] = workers
-    elif name == "redis":
+    elif name == BrokerName.REDIS:
         if workers:
             options["max_workers"] = workers
         return options  # Pub/Sub refuses an acknowledgement policy: it has none
-    elif name == "nats":
+    elif name == BrokerName.NATS:
         options["queue"] = group
         if workers:
             options["max_workers"] = workers
@@ -181,10 +191,10 @@ def delivery_count(name: BrokerName, message: Any) -> int | None:
     """How many times the broker delivered this message — `None` where it does not say. A
     delivery of a broker that is not FastStream's may say it itself, as `delivery_count`.
 
-        delivery_count("rabbit", <headers {"x-delivery-count": 2}>)   ->  3
-        delivery_count("nats", <metadata.num_delivered == 2>)         ->  2
-        delivery_count("kafka", <message>)                            ->  None
-        delivery_count("other", <SqsDelivery, delivery_count=4>)      ->  4
+        delivery_count(BrokerName.RABBIT, <headers {"x-delivery-count": 2}>)   ->  3
+        delivery_count(BrokerName.NATS, <metadata.num_delivered == 2>)         ->  2
+        delivery_count(BrokerName.KAFKA, <message>)                            ->  None
+        delivery_count(BrokerName.OTHER, <SqsDelivery, delivery_count=4>)      ->  4
 
     1. The message's own `delivery_count`, when it is an integer — a `bool` is not one.
     2. rabbit: a quorum queue's `x-delivery-count` header counts the redeliveries before
@@ -195,14 +205,14 @@ def delivery_count(name: BrokerName, message: Any) -> int | None:
     counted = getattr(message, "delivery_count", None)
     if isinstance(counted, int) and not isinstance(counted, bool):
         return counted
-    if name == "rabbit":
+    if name == BrokerName.RABBIT:
         count = (message.headers or {}).get("x-delivery-count")
         try:
             # a quorum queue counts the redeliveries before this one
             return None if count is None else int(count) + 1
         except (TypeError, ValueError):
             return None
-    if name == "nats":
+    if name == BrokerName.NATS:
         metadata = getattr(message.raw_message, "metadata", None)
         delivered = getattr(getattr(metadata, "num_delivered", None), "__int__", None)
         return None if delivered is None else int(delivered())
@@ -212,7 +222,7 @@ def delivery_count(name: BrokerName, message: Any) -> int | None:
 def republish_options(name: BrokerName, message: Any) -> dict[str, Any]:
     """What a copy carries over from the original so it lands where the original did — Kafka's key,
     so one entity's messages share a partition."""
-    if name == "kafka":
+    if name == BrokerName.KAFKA:
         key = getattr(message.raw_message, "key", None)
         return {"key": key} if key is not None else {}
     return {}

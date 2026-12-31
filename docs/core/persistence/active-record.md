@@ -82,7 +82,7 @@ from dataclasses import dataclass
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
-    ActiveRecordMixin as FrameworkActiveRecordMixin,
+    ActiveRecordMixin,
     Condition,
     Criteria,
     Entity,
@@ -90,7 +90,7 @@ from sincpro_framework.ddd import (
 )
 
 
-class DuesModel(FrameworkActiveRecordMixin):
+class DuesModel(ActiveRecordMixin):
     """The dues context's models find their records through its repository."""
 
 
@@ -179,7 +179,7 @@ A model whose context never bound its mixin says so, instead of failing somewher
 from sincpro_framework.exceptions import ProgrammingError
 
 
-class LooseModel(FrameworkActiveRecordMixin):
+class LooseModel(ActiveRecordMixin):
     pass
 
 

@@ -26,7 +26,6 @@ from math import isnan
 from typing import (
     Any,
     ClassVar,
-    Literal,
     Self,
     Union,
     cast,
@@ -102,6 +101,17 @@ def _days_read(asked: Any) -> Any:
     if isinstance(asked, str) and day_or_moment(asked) is date:
         return FieldType.DATE.read(asked)
     return asked
+
+
+class FieldKind(StrEnum):
+    """What a field is, before its type: the one word a client branches on."""
+
+    SCALAR = "scalar"
+    """A value in the row."""
+    EMBEDDED = "embedded"
+    """A value object inside the row, with fields of its own."""
+    RELATION = "relation"
+    """Another aggregate, with a life of its own, to bring."""
 
 
 class FieldType(StrEnum):
@@ -781,22 +791,22 @@ class FieldMeta(DataTransferObject):
 
     @computed_field
     @property
-    def kind(self) -> Literal["scalar", "embedded", "relation"]:
+    def kind(self) -> FieldKind:
         """The coarse answer to «what is this name», before the finer `type`: a value in the
         row, a value object inside the row, or another aggregate to bring. Travels with the
         definition so a client branches on one word.
 
-            describe(Work).fields["author"].kind      ->  "relation"    # MANY2ONE
-            describe(Work).fields["size"].kind        ->  "embedded"
-            describe(Work).fields["title"].kind       ->  "scalar"      # TEXT
+            describe(Work).fields["author"].kind      ->  FieldKind.RELATION    # MANY2ONE
+            describe(Work).fields["size"].kind        ->  FieldKind.EMBEDDED
+            describe(Work).fields["title"].kind       ->  FieldKind.SCALAR      # TEXT
 
         Every type that is neither relational nor embedded is a scalar.
         """
         if self.type.is_relational:
-            return "relation"
+            return FieldKind.RELATION
         if self.type is FieldType.EMBEDDED:
-            return "embedded"
-        return "scalar"
+            return FieldKind.EMBEDDED
+        return FieldKind.SCALAR
 
     @classmethod
     def for_relation(

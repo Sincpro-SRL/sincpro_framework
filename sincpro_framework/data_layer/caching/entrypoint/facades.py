@@ -58,11 +58,12 @@ import inspect
 import threading
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any, TypeVar, cast, get_type_hints
 from weakref import WeakKeyDictionary
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.context import ContextStore, Owner, StoreSection, use_context
 from sincpro_framework.context.entrypoint.resolution import key_value_store_of, process_store
 from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
@@ -79,7 +80,6 @@ from sincpro_framework.data_layer.caching.domain.policies import (
     QueryCachePolicy,
 )
 from sincpro_framework.data_layer.caching.domain.validation import ExternalVersion
-from sincpro_framework.data_layer.caching.infrastructure.clock import utc_now
 from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
@@ -353,7 +353,7 @@ class ConfiguredCache:
            coroutine runs on the loop, which is never blocked.
         Final: the function, its answer cached, with `invalidate(*args, **kwargs)`.
         """
-        name = f"{function.__module__}.{function.__qualname__}"
+        name = qualified_name(function)
         if inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(function):
             raise exceptions.ProgrammingError(
                 f"cannot cache the answer of {name}: a generator's values are "
@@ -429,7 +429,7 @@ class CacheFacade:
         self.name = name
         self.store_of = store_of
         self.bus = bus
-        self.now: Callable[[], datetime] = utc_now
+        self.now: Callable[[], datetime] = partial(datetime.now, UTC)
         """The clock every cache of the facade judges freshness by — `billing.cache.now =
         clock.now` in a test, before its calls."""
         self._queries: QueryCaching | None = None

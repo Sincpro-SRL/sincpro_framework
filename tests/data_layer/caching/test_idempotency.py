@@ -21,12 +21,15 @@ from sincpro_framework.data_layer.caching import (
 )
 from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
 from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
-from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
+from sincpro_framework.data_layer.caching.domain.exceptions import (
+    AlreadyInProgress,
+    KeyReused,
+)
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
-from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import PermissionDenied
 from sincpro_framework.test_environment.unit import IdempotencyRecordsContract, ManualClock
 
 
@@ -129,7 +132,7 @@ def test_a_key_reused_for_another_payload_is_refused_and_runs_nothing(store_name
     issuer = Issuer()
     _issue(idempotency, issuer, "request-1", what="invoice")
 
-    with pytest.raises(caching_exceptions.KeyReused):
+    with pytest.raises(KeyReused):
         _issue(idempotency, issuer, "request-1", what="credit-note")
 
     assert issuer.issued == ["invoice"]
@@ -151,7 +154,7 @@ def test_a_duplicate_mid_run_is_told_it_is_in_progress_when_it_does_not_wait():
     runner.start()
     started.wait(2)
     try:
-        with pytest.raises(caching_exceptions.AlreadyInProgress):
+        with pytest.raises(AlreadyInProgress):
             duplicate.run("request-1", lambda: Receipt(number=99), POLICY, JsonCodec(Receipt))
     finally:
         release.set()
@@ -171,7 +174,7 @@ def test_a_claim_left_by_a_replica_that_died_expires():
         b'{"state": "in_progress", "fingerprint": "", "owner": "dead"}\n',
         policy.in_progress_for,
     )
-    with pytest.raises(caching_exceptions.AlreadyInProgress):
+    with pytest.raises(AlreadyInProgress):
         idempotency.run("request-1", lambda: Receipt(number=1), policy, JsonCodec(Receipt))
 
     clock.advance(seconds=31)
@@ -293,7 +296,7 @@ def test_the_command_says_its_key_and_the_rest_of_it_is_still_checked():
 
     first = billing(CommandIssueByRequest(request_id="r-1", total=10), ResponseIssueInvoice)
     retry = billing(CommandIssueByRequest(request_id="r-1", total=10), ResponseIssueInvoice)
-    with pytest.raises(caching_exceptions.KeyReused):
+    with pytest.raises(KeyReused):
         billing(CommandIssueByRequest(request_id="r-1", total=99), ResponseIssueInvoice)
     other = billing(CommandIssueByRequest(request_id="r-2", total=99), ResponseIssueInvoice)
 
@@ -313,9 +316,7 @@ def test_a_request_key_from_the_transport_keys_a_command_that_names_none():
     for key in ("k-1", "k-1", "k-2"):
         with billing.context({IDEMPOTENCY_KEY: key}):
             billing(invoice, ResponseIssueInvoice)
-    with billing.context({IDEMPOTENCY_KEY: "k-1"}), pytest.raises(
-        caching_exceptions.KeyReused
-    ):
+    with billing.context({IDEMPOTENCY_KEY: "k-1"}), pytest.raises(KeyReused):
         billing(CommandIssueInvoice(customer="luis", total=10), ResponseIssueInvoice)
 
     assert issued == ["ana", "ana"]
@@ -465,7 +466,7 @@ def test_a_replayed_answer_is_still_authorized():
 
     with granting(BillingPermission.ISSUE):
         billing(CommandIssueInvoice(customer="ana", total=10), ResponseIssueInvoice)
-    with granting(subject="user:other"), pytest.raises(auth_exceptions.PermissionDenied):
+    with granting(subject="user:other"), pytest.raises(PermissionDenied):
         billing(CommandIssueInvoice(customer="ana", total=10), ResponseIssueInvoice)
 
     assert issued == ["ana"]
@@ -578,7 +579,7 @@ class TestKeyValueRecordsOnRedis(IdempotencyRecordsContract):
 def test_every_outcome_is_reported_to_the_observer():
     """Without these counted, a duplicate refused or replayed is invisible in production."""
     from sincpro_framework.data_layer.caching import IdempotencyOutcome
-    from sincpro_framework.data_layer.caching.adapters.observers import CountingObserver
+    from tests.data_layer.caching.counting_observer import CountingObserver
 
     observer = CountingObserver()
     store = InMemoryKeyValue()
@@ -587,14 +588,14 @@ def test_every_outcome_is_reported_to_the_observer():
 
     _issue(idempotency, issuer, "r-1")
     _issue(idempotency, issuer, "r-1")
-    with pytest.raises(caching_exceptions.KeyReused):
+    with pytest.raises(KeyReused):
         _issue(idempotency, issuer, "r-1", what="other")
     store.add(
         idempotency._key("r-2"),
         b'{"state": "in_progress", "fingerprint": "", "owner": "x"}\n',
         timedelta(minutes=1),
     )
-    with pytest.raises(caching_exceptions.AlreadyInProgress):
+    with pytest.raises(AlreadyInProgress):
         idempotency.run("r-2", lambda: Receipt(number=0), POLICY, JsonCodec(Receipt))
 
     assert observer.of(IdempotencyOutcome.CLAIMED, "billing") == 1

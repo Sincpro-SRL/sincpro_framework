@@ -23,7 +23,7 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.context import ContextKey
+from sincpro_framework.context import ContextKey, in_context
 from sincpro_framework.observability.field_paths import field_path
 from sincpro_framework.observability.metrics import metrics
 from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
@@ -333,7 +333,7 @@ def test_a_nested_bus_and_a_thread_inherit_the_tenant(deployed, otel_setup):
         def execute(self, dto: CommandCharge) -> None:
             payments(CommandPay())
             worker = threading.Thread(
-                target=self.feature_bus.thread_context().execute, args=(CommandBill(),)
+                target=in_context(self.feature_bus.execute), args=(CommandBill(),)
             )
             worker.start()
             worker.join()

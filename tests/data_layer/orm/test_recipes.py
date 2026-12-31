@@ -9,7 +9,7 @@ and so a change that quietly takes one away fails.
 from dataclasses import dataclass, field
 
 import pytest
-import sqlalchemy as sa
+import sqlalchemy
 from sqlalchemy.orm import registry
 
 from sincpro_framework import exceptions
@@ -61,17 +61,20 @@ class Profile(Entity):
 recipes_registry = registry()
 metadata = recipes_registry.metadata
 
-lineage_table = sa.Table(
+lineage_table = sqlalchemy.Table(
     "row_lineage",
     metadata,
-    sa.Column("table_fingerprint", sa.Text, primary_key=True),
-    sa.Column("lineage_id", sa.Text, primary_key=True),
-    sa.Column("position", sa.Integer),
+    sqlalchemy.Column("table_fingerprint", sqlalchemy.Text, primary_key=True),
+    sqlalchemy.Column("lineage_id", sqlalchemy.Text, primary_key=True),
+    sqlalchemy.Column("position", sqlalchemy.Integer),
 )
 claim_table = entity_table(
-    "claim", metadata, sa.Column("fingerprint", sa.Text), sa.Column("verdict", sa.Text)
+    "claim",
+    metadata,
+    sqlalchemy.Column("fingerprint", sqlalchemy.Text),
+    sqlalchemy.Column("verdict", sqlalchemy.Text),
 )
-profile_table = entity_table("profile", metadata, sa.Column("columns", JsonText))
+profile_table = entity_table("profile", metadata, sqlalchemy.Column("columns", JsonText))
 
 map_aggregates(
     recipes_registry,
@@ -153,14 +156,14 @@ def test_written_once_is_a_hook_and_not_a_mode_the_store_has():
 def test_a_list_column_needs_no_column_type_of_its_own(store):
     """A custom `JsonTextList` was written elsewhere for exactly this: a row from before the
     field existed holds NULL, and the domain got `None` where it declares `list[str]`."""
-    import sqlalchemy as sa
+    import sqlalchemy
 
     profile = Profile(columns=["a", "b"])
     store.save(profile)
     assert store.get(Profile, profile.id).columns == ["a", "b"]
 
     with store.database.session() as session:
-        session.execute(sa.text("UPDATE profile SET columns = NULL"))
+        session.execute(sqlalchemy.text("UPDATE profile SET columns = NULL"))
 
     stored = store.get(Profile, profile.id)
     assert stored is not None and stored.columns == []

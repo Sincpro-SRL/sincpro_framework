@@ -39,6 +39,7 @@ from sincpro_framework.ddd.criteria import (
     Today,
     expression_of,
 )
+from sincpro_framework.ddd.editing.drafts import refuse_stale
 from sincpro_framework.ddd.editing.editing import apply_values, recompute
 from sincpro_framework.ddd.editing.edits import (
     Archive,
@@ -71,7 +72,12 @@ from sincpro_framework.ddd.entity.entity_collection import (
     Dropped,
     EntityCollection,
 )
-from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
+from sincpro_framework.ddd.entity.entity_meta import (
+    FieldKind,
+    FieldMeta,
+    FieldType,
+    Meta,
+)
 from sincpro_framework.ddd.entity.presentation import (
     Presentation,
     When,
@@ -217,6 +223,7 @@ __all__ = [
     "ExternalKey",
     "FieldMeta",
     "FieldState",
+    "FieldKind",
     "FieldType",
     "FromContext",
     "FromField",
@@ -305,5 +312,6 @@ __all__ = [
     "read_only",
     "violations_of",
     "recompute",
+    "refuse_stale",
     "utc_now",
 ]

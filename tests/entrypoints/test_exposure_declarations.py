@@ -12,7 +12,16 @@ import pytest
 from pydantic import ValidationError
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.entrypoints import declare, grpc, internal, mcp, queue, rest, rpc
+from sincpro_framework.entrypoints import (
+    HttpMethod,
+    declare,
+    grpc,
+    internal,
+    mcp,
+    queue,
+    rest,
+    rpc,
+)
 from sincpro_framework.entrypoints.domain.bindings import (
     Binding,
     Deprecation,
@@ -76,7 +85,7 @@ def test_a_second_binding_for_one_wire_is_refused_where_it_is_written():
 
 
 def test_the_verbs_fix_the_method_and_rest_leaves_it_to_be_derived():
-    @rest.patch("/invoices/{invoice_id}", body="merge-patch", concurrency="if-match")
+    @rest.patch("/invoices/{invoice_id}")
     class Fixed(Feature):
         pass
 
@@ -86,11 +95,7 @@ def test_the_verbs_fix_the_method_and_rest_leaves_it_to_be_derived():
 
     fixed = entrypoint_bindings.of(Fixed)["rest"]
     assert isinstance(fixed, RestBinding)
-    assert (fixed.method, fixed.body, fixed.concurrency) == (
-        "PATCH",
-        "merge-patch",
-        "if-match",
-    )
+    assert fixed.method is HttpMethod.PATCH
     assert entrypoint_bindings.of(Derived)["rest"].model_dump()["method"] is None
 
 
@@ -216,7 +221,7 @@ class Ping(Feature):
 
 assert set(entrypoint_bindings.of(Ping)) == {"rest", "rpc", "grpc", "mcp", "queue"}
 
-from sincpro_framework.entrypoints.services.gateway import Gateway
+from sincpro_framework.entrypoints import Gateway
 
 class RestSurface(Gateway):
     wire = "rest"

@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable
 from typing import Protocol
 from weakref import WeakKeyDictionary, WeakValueDictionary
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.plugins.auth.access_control.domain.data_access import (
     FieldRule,
     RecordRule,
@@ -23,7 +24,6 @@ from sincpro_framework.plugins.auth.common.domain.permissions import (
     AccessDeclaration,
     DeclarationKind,
     Rule,
-    command_name,
 )
 from sincpro_framework.plugins.auth.common.domain.provider import AuthProvider
 
@@ -73,7 +73,7 @@ class DeclarationRegistry:
                 f"{cls.__name__} is declared both {current} and {declaration}"
             )
         self._by_class[cls] = merged
-        self._by_name[command_name(cls)] = cls
+        self._by_name[qualified_name(cls)] = cls
         return cls
 
     def find(self, cls: type, replaced: Iterable[str] = ()) -> AccessDeclaration | None:

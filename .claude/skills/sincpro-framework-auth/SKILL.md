@@ -198,7 +198,7 @@ Silent ones first — the runtime says nothing.
   `readable_criteria` (`sincpro_framework.ddd.reads.readable`) as the built-in reads do.
 - **Handing work to a raw thread** (`threading.Thread`, `executor.submit(self.feature_bus.execute,
   …)`). The thread acts as anonymous. In an ApplicationService submit
-  `self.feature_bus.thread_context().execute`; elsewhere run it under `contextvars.copy_context()`.
+  `in_context(self.feature_bus.execute)`; elsewhere run it under `contextvars.copy_context()`.
 - **`WhenDenied.SKIP` on a use case a client calls directly.** The client gets `None`, not a 403.
   SKIP is for an optional nested step; the caller must handle `None`.
 - **`security.as_system(...)` on a request path.** Every requirement is met. It is for crons, migrations and
@@ -321,7 +321,7 @@ with security.as_system("cron: close cash registers"):
     billing(CommandCreditReport(...))
 ```
 
-Who acts follows the execution into every bus it calls and into `thread_context()`; it does not
+Who acts follows the execution into every bus it calls and into `in_context()`; it does not
 cross to another service by itself — `ServiceTokenProvider.credentials_for` does that.
 
 On a guarded bus, the identity let in (unless anonymous) is the execution's `user_id` when

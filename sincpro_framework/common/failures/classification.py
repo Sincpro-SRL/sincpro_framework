@@ -12,10 +12,7 @@ The error says its own kind: every base of `sincpro_framework.exceptions` declar
 here knows the components that raise them.
 """
 
-import json
-import random
 from datetime import timedelta
-from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -48,6 +45,9 @@ DEFAULT_RETRY_AFTER = timedelta(seconds=1)
 """How long a caller waits to send again what may succeed, when the error does not say."""
 DURATION = TypeAdapter(timedelta)
 """Reads a `retry_after` written as text — the ISO-8601 duration a `timedelta` travels as."""
+
+TRACE_ID = "__sincpro_trace_id__"
+"""Where the bus that reported a failure leaves, on its error, the trace it failed in."""
 
 
 def refined_failure_kind(error: Exception) -> exceptions.FailureKind:
@@ -122,10 +122,11 @@ def is_fault(
 
 def failure_reason(error: Exception, kind: exceptions.FailureKind) -> str:
     """The stable, UPPER_SNAKE reason a client switches on: the error's class when the caller may
-    read the error (`InvoiceNotFound` → `INVOICE_NOT_FOUND`), the kind otherwise — the class of
-    an inside failure (`OperationalError`) says what runs inside, which is not the caller's.
+    read the error (`InvoiceNotFound` → `INVOICE_NOT_FOUND`), the kind otherwise — a DTO that did
+    not validate and a `ClientError` nobody named are `INVALID`, and the class of an inside
+    failure (`OperationalError`) says what runs inside, which is not the caller's.
     """
-    if kind == exceptions.FailureKind.INVALID or said_to_the_caller(error) is None:
+    if said_to_the_caller(error) is None or type(error) is exceptions.ClientError:
         return kind.value.upper()
     return upper_snake(type(error).__name__)
 
@@ -176,39 +177,3 @@ def retry_after(error: Exception, kind: exceptions.FailureKind) -> timedelta | N
         return None
     declared = declared_retry_after(error)
     return DEFAULT_RETRY_AFTER if declared is None else declared
-
-
-def backoff(
-    attempt: int, declared: timedelta | None, factor: float, longest: timedelta, jitter: bool
-) -> timedelta:
-    """How long to wait before running again a call that failed on attempt `attempt`: what
-    the failure declared, as it is — nothing when it declared nothing — and on top a wait of
-    its own, a second `factor` times longer each attempt; never longer than `longest`. With
-    `jitter` the wait of its own falls at random up to what it grew to (AWS's full jitter):
-    callers that failed together never come back together, even when all of them were told
-    the same `retry_after`.
-
-        backoff(1, None, 2.0, 30s, jitter=False)          ->  1s
-        backoff(3, None, 2.0, 30s, jitter=False)          ->  4s
-        backoff(9, None, 2.0, 30s, jitter=False)          ->  30s        the bound
-        backoff(2, 18s, 2.0, 60s, jitter=False)           ->  20s        18s declared, 2s its own
-        backoff(1, 1s, 2.0, 30s, jitter=True)             ->  at random from 1s to 2s
-        backoff(3, None, 2.0, 30s, jitter=True)           ->  at random from 0s to 4s
-
-    Context: one rule for a pipeline's `Retry` and a queue's retry. What a failure declared —
-    a `CircuitOpen`'s time left, a `RateLimited`'s turn — is when it may work again, so it is
-    waited as it is, never multiplied. The wait of its own grows no further than `longest`
-    before it is spread, so the retries at the bound are spread too; its exponent stops at 32,
-    so no attempt overflows.
-    """
-    grown = DEFAULT_RETRY_AFTER.total_seconds() * factor ** min(attempt - 1, 32)
-    own = min(grown, longest.total_seconds()) * (random.random() if jitter else 1)
-    return min((declared or timedelta(0)) + timedelta(seconds=own), longest)
-
-
-def json_safe_validation_errors(error: ValidationError) -> list[dict[str, Any]]:
-    """Pydantic puts the raw exception in ctx.error for value_error types (any
-    ValueObject validate_fn that rejects input). json.dumps on that raises, so the
-    error envelope would crash the host instead of returning an invalid-params status.
-    """
-    return json.loads(json.dumps(error.errors(), default=str))

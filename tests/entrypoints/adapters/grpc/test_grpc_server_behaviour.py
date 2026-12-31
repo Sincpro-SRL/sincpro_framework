@@ -19,7 +19,7 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.entrypoints import GrpcGateway
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
 from sincpro_framework.entrypoints.domain.surface import Exposure
-from sincpro_framework.infrastructure.transport import grpc as transport
+from sincpro_framework.infrastructure.transport.grpc import server
 
 ASK = "/billing.v1.BillingService/Charge"
 HOLD = "/billing.v1.BillingService/Hold"
@@ -175,13 +175,13 @@ def test_the_limit_defaults_to_twice_the_workers() -> None:
 
 def test_the_transport_server_carries_the_same_limit() -> None:
     """Remote execution's host stands on `transport.grpc.server` too: the default is there."""
-    server = transport.server(max_workers=1)
+    serving = server(max_workers=1)
     handler = grpc.method_handlers_generic_handler(
         "probe.Hold", {"Wait": grpc.unary_unary_rpc_method_handler(_hold_raw)}
     )
-    server.add_generic_rpc_handlers((handler,))
-    port = server.add_insecure_port("127.0.0.1:0")
-    server.start()
+    serving.add_generic_rpc_handlers((handler,))
+    port = serving.add_insecure_port("127.0.0.1:0")
+    serving.start()
     channel = grpc.insecure_channel(f"127.0.0.1:{port}")
     wait = channel.unary_unary("/probe.Hold/Wait")
     pending = [wait.future(b"", timeout=5) for _ in range(2)]
@@ -192,7 +192,7 @@ def test_the_transport_server_carries_the_same_limit() -> None:
     release.set()
     [one.result() for one in pending]
     channel.close()
-    server.stop(None)
+    serving.stop(None)
 
     assert refused.value.code() is grpc.StatusCode.RESOURCE_EXHAUSTED
 

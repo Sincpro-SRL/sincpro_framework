@@ -14,7 +14,7 @@ from sqlalchemy import Column, DateTime, Index, MetaData, Table, Text, delete, s
 from sqlalchemy.exc import IntegrityError
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.plugins.auth.common.infrastructure.moments import (
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.stored_moments import (
     read_moment,
     stored_moment,
 )

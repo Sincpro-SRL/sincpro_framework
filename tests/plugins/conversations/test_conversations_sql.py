@@ -584,9 +584,9 @@ def test_a_refusal_is_told_in_the_caller_s_language(repository):
 
 
 def test_find_problems_names_what_a_conversation_leaves_open(repository):
-    from sincpro_framework.plugins.conversations import find_problems
+    from sincpro_framework.plugins.conversations import find_conversation_problems
 
-    assert find_problems(a_shop(repository)) == []
+    assert find_conversation_problems(a_shop(repository)) == []
 
     bus = UseFramework("talk", log_after_execution=False)
     bus.add_dependency("repository", Repository(fresh("sqlite://", MetaData())))
@@ -595,7 +595,7 @@ def test_find_problems_names_what_a_conversation_leaves_open(repository):
     class Open(EntityConversation[Order]):
         pass
 
-    found = find_problems(bus)
+    found = find_conversation_problems(bus)
     assert found[0] == (
         "talk.Open does not override may: whoever reads the record writes and reads its "
         "internal notes"
@@ -622,7 +622,7 @@ def test_a_message_s_events_keep_their_conversation_s_order_on_a_broker():
 def test_find_problems_names_a_message_event_nobody_hears():
     """The trap of a project's own event: a message class that records the framework's
     MessageEvent — or an event that is not deliverable — is never heard."""
-    from sincpro_framework.plugins.conversations import find_problems
+    from sincpro_framework.plugins.conversations import find_conversation_problems
 
     @dataclass(kw_only=True)
     class Quiet(MessageEvent):
@@ -649,7 +649,7 @@ def test_find_problems_names_a_message_event_nobody_hears():
     class Hears(ConversationEvents):
         pass
 
-    found = find_problems(bus)
+    found = find_conversation_problems(bus)
     assert found == [
         "quiet keeps Forgotten, which records MessageEvent and no ConversationEvents hears it: "
         "say event_class = Quiet",
@@ -761,7 +761,7 @@ def test_a_post_tells_its_conversation_once_committed_and_a_rollback_tells_nothi
 def test_messages_of_two_contexts_share_one_table_each_read_as_its_own():
     """One message table for the deployment: each context's class stores its kind, so a read of
     one never answers the other's, and each records its own event in one events table."""
-    from sqlalchemy import text as sql
+    from sqlalchemy import text
 
     @dataclass(kw_only=True)
     class ChatEvent(DeliverableEventMixin, MessageEvent):
@@ -817,7 +817,7 @@ def test_messages_of_two_contexts_share_one_table_each_read_as_its_own():
     ]
     with store.database.engine.connect() as connection:
         names = sorted(
-            n for (n,) in connection.execute(sql("select name from chat_message_events"))
+            n for (n,) in connection.execute(text("select name from chat_message_events"))
         )
     assert names == ["tests.chat.pay.v1.message", "tests.chat.shop.v1.message"]
 
@@ -830,7 +830,7 @@ def test_messages_of_a_context_table_fold_into_the_shared_one_typed_as_their_con
     context then reads them as its own. Run again, nothing is copied twice."""
     from datetime import UTC, datetime
 
-    from sqlalchemy import text as sql
+    from sqlalchemy import text
 
     from sincpro_framework.plugins.conversations.adapters.one_table import (
         fold_messages,
@@ -909,7 +909,7 @@ def test_messages_of_a_context_table_fold_into_the_shared_one_typed_as_their_con
     assert [m.body for m in store.fetch_all(SalesTalk, Criteria()).items] == ["from sales"]
     assert [m.body for m in store.fetch_all(BillingTalk, Criteria()).items] == ["untyped"]
     with database.engine.connect() as connection:
-        assert connection.execute(sql("select count(*) from fold_messages")).scalar() == 2
+        assert connection.execute(text("select count(*) from fold_messages")).scalar() == 2
 
 
 def test_redeliver_never_hands_on_a_row_another_replica_holds(repository):

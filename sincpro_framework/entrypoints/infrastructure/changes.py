@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from sincpro_framework.context.entrypoint.bus_store import notices_of
 from sincpro_framework.data_layer.store import ChangeNotices, watch_notices
 from sincpro_framework.entrypoints.domain import exceptions
+from sincpro_framework.entrypoints.domain.noticed import Noticed
 
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
@@ -37,7 +38,7 @@ UNSEEN = "\x00"
 
 def noticed_reads(
     reads: Iterable[tuple["UseFramework", type]],
-) -> list[tuple[str, "UseFramework", type]]:
+) -> list[tuple[str, "UseFramework", type[Noticed]]]:
     """The reads a topic may open, each with the start of the topics it answers — the
     longest first, so the most precise wins.
 
@@ -48,13 +49,13 @@ def noticed_reads(
     found = [
         (dto.notice_topic(bus.name, ""), bus, dto)
         for bus, dto in reads
-        if isinstance(dto, type) and hasattr(dto, "notice_topic")
+        if isinstance(dto, type) and issubclass(dto, Noticed)
     ]
     return sorted(found, key=lambda one: len(one[0]), reverse=True)
 
 
 def read_of(
-    noticed: Sequence[tuple[str, "UseFramework", type]], topic: str
+    noticed: Sequence[tuple[str, "UseFramework", type[Noticed]]], topic: str
 ) -> tuple["UseFramework", type, dict[str, Any]]:
     """The bus, the read and its payload that open `topic`: the key after the read's start —
     the payload the DTO makes of it (`notice_payload`), else its `id`, else the caller's own
@@ -62,8 +63,9 @@ def read_of(
     for start, bus, dto in noticed:
         if topic.startswith(start):
             key = topic[len(start) :]
-            if hasattr(dto, "notice_payload"):
-                return bus, dto, dto.notice_payload(key)
+            payload_of = getattr(dto, "notice_payload", None)
+            if payload_of is not None:
+                return bus, dto, payload_of(key)
             fields = getattr(dto, "model_fields", {})
             return bus, dto, ({"id": key} if "id" in fields else {})
     raise exceptions.TopicNotFound(f"no read answers the topic {topic}")

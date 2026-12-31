@@ -11,7 +11,7 @@ import pytest
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.common.failures import GUIDANCE_OF, TITLE_OF
 from sincpro_framework.context import ContextKey, context_propagation, use_context
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.entrypoints import rest
 from sincpro_framework.exceptions import FailureKind
 
@@ -52,7 +52,7 @@ def desk(lang_provider: bool = False) -> UseFramework:
     @rest.post("/closings")
     class Close(Feature):
         def execute(self, dto: CommandClose) -> None:
-            raise ddd_exceptions.DomainError(f"{dto.month} is already closed")
+            raise DomainError(f"{dto.month} is already closed")
 
     return bus
 
@@ -126,3 +126,11 @@ def test_a_refusal_with_no_preference_is_told_in_the_default_language():
     told = _client(desk()).post("/desk/closings", json={"month": "2026-10"}).json()
 
     assert told["guidance"] == GUIDANCE_OF[FailureKind.DOMAIN]["default"]
+
+
+def test_a_route_that_does_not_exist_is_told_in_the_language_the_caller_prefers():
+    """A failure no use case raised: its title and its guidance are the kind's, in one language."""
+    told = _client(desk()).get("/desk/nowhere", headers={"Accept-Language": "es"}).json()
+
+    assert told["title"] == TITLE_OF[FailureKind.NOT_FOUND]["es"]
+    assert told["guidance"] == GUIDANCE_OF[FailureKind.NOT_FOUND]["es"]

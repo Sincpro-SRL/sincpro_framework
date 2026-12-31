@@ -9,7 +9,6 @@ from sqlalchemy import MetaData
 from sincpro_framework import exceptions
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.data_layer.orm import Repository, template_table
-from sincpro_framework.data_layer.orm.sqlalchemy.adapters import numbering as numbering_module
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering import DatabaseNumbering
 from sincpro_framework.data_layer.repositories import MemoryNumbering
 
@@ -35,7 +34,9 @@ def either_path(request, numbering, monkeypatch) -> DatabaseNumbering:
     """Both ways a counter is taken, on every engine: the upsert, and the path the dialects
     without one take."""
     if request.param == "update then insert":
-        monkeypatch.setattr(numbering_module, "WITH_UPSERT", {})
+        monkeypatch.setattr(
+            "sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering.WITH_UPSERT", {}
+        )
     return numbering
 
 
@@ -80,8 +81,7 @@ def test_outside_a_unit_of_work_a_number_commits_on_its_own_and_says_so(
     carries the number, and the log says that this was not that."""
     told: list[str] = []
     monkeypatch.setattr(
-        numbering_module,
-        "logger",
+        "sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering.logger",
         type("Heard", (), {"warning": staticmethod(told.append)})(),
     )
 

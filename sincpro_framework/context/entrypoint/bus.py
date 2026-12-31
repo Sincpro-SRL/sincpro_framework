@@ -89,7 +89,7 @@ class FrameworkContext:
             framework.logger.debug(f"with context: {sorted(map(str, self.context))}")
         return framework
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> Literal[False]:
+    def __exit__(self, error_type: Any, error: Any, traceback: Any) -> Literal[False]:
         """Close the block's context and let any exception through.
 
         1. `global_scope`: the bus's node says again what it said of the block's keys before
@@ -113,5 +113,5 @@ class FrameworkContext:
             # What the scope said still counts for the execution it was opened in: its span,
             # its metrics and its error close after the scope does.
             CLOSED_SCOPES.record(self._node.own)
-            self._block.__exit__(exc_type, exc_val, exc_tb)
+            self._block.__exit__(error_type, error, traceback)
         return False

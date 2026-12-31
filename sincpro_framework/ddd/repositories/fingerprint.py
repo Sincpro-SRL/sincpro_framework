@@ -14,6 +14,7 @@ not: a later page is the same read, continued.
 import hashlib
 import json
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.ddd.criteria import (
     Criteria,
     ResolutionContext,
@@ -46,7 +47,7 @@ def fingerprint_of(
     scoped = in_scope.canonical() if in_scope is not None else None
     dumped = criteria.model_dump(mode="json")
     body = {
-        "aggregate": f"{model.__module__}.{model.__qualname__}",
+        "aggregate": qualified_name(model),
         "selection": where and where.model_dump(mode="json"),
         "scope": scoped and scoped.model_dump(mode="json"),
         "order": dumped["order"],

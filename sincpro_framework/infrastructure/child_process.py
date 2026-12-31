@@ -10,7 +10,18 @@ started, so the child dies in the middle of a run before its service can ask it 
 import multiprocessing
 import signal
 from collections.abc import Callable
+from enum import StrEnum
 from threading import Thread
+
+
+class StartMethod(StrEnum):
+    """How a child begins. There is no `fork`: the child would inherit the open connections of its
+    service, and a database forbids two processes on one."""
+
+    SPAWN = "spawn"
+    """A new interpreter, that imports what it runs."""
+    FORKSERVER = "forkserver"
+    """A copy of a clean process that is started once. Not on Windows."""
 
 
 def ends_with_its_service(finish: Callable[[], object]) -> None:

@@ -13,8 +13,7 @@ import pytest
 from sqlalchemy import Column, Integer, Text, Uuid
 from sqlalchemy.orm import registry
 
-from sincpro_framework import UseFramework
-from sincpro_framework.common.failures import problem_of
+from sincpro_framework import UseFramework, problem_of
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
@@ -39,7 +38,7 @@ from sincpro_framework.ddd import (
     ResponseRecords,
     Restore,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import AggregateNotFound, InvalidValue
 
 from .engines import ENGINES, fresh
 
@@ -204,7 +203,7 @@ def test_a_record_is_found_by_the_text_of_its_key(desk):
     ids=lambda asked: type(asked).__name__,
 )
 def test_a_text_no_key_is_written_as_names_no_record(store: Store, desk, asked: Any):
-    with pytest.raises(ddd_exceptions.AggregateNotFound):
+    with pytest.raises(AggregateNotFound):
         desk(asked)
     assert pages_of(store) == {7: "seven", 8: "eight"}
 
@@ -222,9 +221,7 @@ def test_the_keys_that_name_no_record_are_missing_and_the_others_answered(desk):
 @pytest.mark.parametrize("action", [EditAction.SAVE, EditAction.SAVE_DRAFT])
 def test_an_edit_under_a_text_no_key_is_written_as_is_refused(store: Store, desk, action):
     """An `Edit` creates the record its key names when there is none: no page takes this one."""
-    with pytest.raises(
-        ddd_exceptions.InvalidValue, match="cannot take 'seventeen'"
-    ) as refused:
+    with pytest.raises(InvalidValue, match="cannot take 'seventeen'") as refused:
         desk(
             CommandEditPage(id="seventeen", values={"text": "written"}, action=action),
             ResponseEditPage,

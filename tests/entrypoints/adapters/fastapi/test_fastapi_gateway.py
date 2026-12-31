@@ -29,7 +29,7 @@ from sincpro_framework.plugins.auth import AccessControl, Identity, Permission
 from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
 
 
@@ -72,11 +72,11 @@ class CommandReconcile(DataTransferObject):
     """Never declared for REST — it stays off the resource profile."""
 
 
-def _billing(auth: AccessControl[Perm] | None = None) -> UseFramework:
+def _billing(auth: AccessControl[BillingPermission] | None = None) -> UseFramework:
     bus = UseFramework("billing", log_after_execution=False)
 
     def access(cls: type) -> type:
-        return auth.requires(Perm.ISSUE)(cls) if auth else cls
+        return auth.requires(BillingPermission.ISSUE)(cls) if auth else cls
 
     @bus.feature(CommandIssueInvoice)
     @access
@@ -346,19 +346,6 @@ def test_one_name_on_two_contexts_is_qualified_by_its_group() -> None:
     assert len(ids) == len(set(ids))
 
 
-def test_what_is_served_only_in_phase_2_is_refused_not_ignored() -> None:
-    bus = UseFramework("later", log_after_execution=False)
-
-    @bus.feature(CommandCancelInvoice)
-    @rest.patch("/invoices/{invoice_id}", concurrency="if-match")
-    class Patch(Feature):
-        def execute(self, dto: CommandCancelInvoice) -> Invoice:
-            return Invoice(invoice_id=dto.invoice_id)
-
-    problems = FastApiGateway([bus]).verify()
-    assert any("if-match" in one for one in problems)
-
-
 def test_wrap_is_refused_because_this_wire_never_calls_the_wrapped_run() -> None:
     with pytest.raises(exceptions.ProgrammingError, match="wrap"):
         FastApiGateway().add(_billing(), wrap={CommandIssueInvoice: lambda run: run})
@@ -414,8 +401,12 @@ def _operation_ids(document: dict[str, Any]) -> list[str]:
 
 
 def _guarded_api() -> FastApiGateway:
-    auth = AccessControl[Perm](
-        providers=[StaticProvider({"t-1": Identity.user("user:1", permissions={Perm.ISSUE})})]
+    auth = AccessControl[BillingPermission](
+        providers=[
+            StaticProvider(
+                {"t-1": Identity.user("user:1", permissions={BillingPermission.ISSUE})}
+            )
+        ]
     )
     api = FastApiGateway([_billing(auth)])
     api.group("billing", version="v1")

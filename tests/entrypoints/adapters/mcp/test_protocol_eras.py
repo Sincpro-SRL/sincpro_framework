@@ -32,7 +32,7 @@ LEGACY = "legacy"
 MODERN = "2026-07-28"
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
 
 
@@ -45,18 +45,18 @@ class ResponseIssueInvoice(DataTransferObject):
     by: str
 
 
-ISSUER = Identity.user("user:1", tenant="bo", permissions={Perm.ISSUE})
+ISSUER = Identity.user("user:1", tenant="bo", permissions={BillingPermission.ISSUE})
 CLERK = Identity.user("user:2", tenant="bo")
 
 
-def _guarded() -> tuple[UseFramework, AccessControl[Perm]]:
-    access = AccessControl[Perm](
+def _guarded() -> tuple[UseFramework, AccessControl[BillingPermission]]:
+    access = AccessControl[BillingPermission](
         providers=[StaticProvider({"t-issuer": ISSUER, "t-clerk": CLERK})]
     )
     billing = UseFramework("eras-billing", log_after_execution=False)
 
     @billing.feature(CommandIssueInvoice)
-    @access.requires(Perm.ISSUE)
+    @access.requires(BillingPermission.ISSUE)
     @mcp(destructive=False)
     class IssueInvoice(Feature):
         """Issue an invoice for a customer."""

@@ -12,9 +12,8 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework, excepti
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent, Query
-from sincpro_framework.entrypoints import internal, mcp, queue, rest, rpc
+from sincpro_framework.entrypoints import Gateway, internal, mcp, queue, rest, rpc
 from sincpro_framework.entrypoints.domain.bindings import Deprecation, RestBinding
-from sincpro_framework.entrypoints.services.gateway import Gateway
 from sincpro_framework.plugins.auth import AccessControl, Permission
 
 
@@ -181,18 +180,23 @@ def test_delete_or_204_with_a_body_is_refused():
     assert RestSurface([answers_none]).verify() == []
 
 
-def test_a_patch_with_required_fields_needs_merge_patch():
+def test_a_patch_requires_no_field_outside_its_path():
     class CommandRename(DataTransferObject):
         invoice_id: str
         name: str
 
-    plain = _bus(rest.patch("/invoices/{invoice_id}"), command=CommandRename)
-    merge = _bus(
-        rest.patch("/invoices/{invoice_id}", body="merge-patch"), command=CommandRename
-    )
+    class CommandRenameOrNote(DataTransferObject):
+        invoice_id: str
+        name: str | None = None
+        note: str | None = None
 
-    assert "declare body='merge-patch'" in _refused(RestSurface([plain]))
-    assert RestSurface([merge]).verify() == []
+    whole = _bus(rest.patch("/invoices/{invoice_id}"), command=CommandRename)
+    part = _bus(rest.patch("/invoices/{invoice_id}"), command=CommandRenameOrNote)
+
+    assert "PATCH changes part of a resource — make name optional" in _refused(
+        RestSurface([whole])
+    )
+    assert RestSurface([part]).verify() == []
 
 
 def test_the_composition_is_validated_too():

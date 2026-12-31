@@ -43,6 +43,7 @@ from .bus import FrameworkBus
 from .bus_pipeline.incomes.mixins.bus_incomes import BusIncomesMixin
 from .bus_pipeline.interceptors.mixins.bus_interceptors import BusInterceptorsMixin
 from .bus_pipeline.outcomes.mixins.bus_outcomes import BusOutcomesMixin
+from .common.naming import qualified_name
 from .common.serialization import read_values, rebuilt
 from .context import context_executions
 from .context.entrypoint.bus_context import BusContextMixin
@@ -53,6 +54,7 @@ from .error_handler import BusErrorHandlersMixin
 from .interactions.mixins.bus_interactions import BusInteractionsMixin
 from .observability import Observability
 from .observability.correlation import declare_metric_labels
+from .observability.errors.record_error import ErrorKind
 from .observability.mixins.bus_observability import BusObservabilityMixin
 from .remote_execution.entrypoint.hosted_context import HostedContextMixin
 from .sincpro_abstractions import TypeDTO, TypeDTOResponse
@@ -190,7 +192,7 @@ class UseFramework(
         self.logger.add_context_source(self._context_for_logs)
 
         # Container
-        self._sp_container = ioc.FrameworkContainer(
+        self._container = ioc.FrameworkContainer(
             logger_bus=self.logger,
             observability=self.observability,
             incomes=self._incomes,
@@ -268,7 +270,7 @@ class UseFramework(
         and the build log and introspection say who replaced it. Registered after the bus was
         built, it answers from the next execution.
         """
-        register = ioc.inject_feature_to_bus(self._sp_container, dto, replaces, self.name)
+        register = ioc.inject_feature_to_bus(self._container, dto, replaces, self.name)
 
         def registered(handler: ioc.T) -> ioc.T:
             """Register `handler` under the build lock, store how to repeat it, and answer it
@@ -298,7 +300,7 @@ class UseFramework(
 
         The registration is stored (`_registered`), so a generation `fresh()` makes repeats it.
         """
-        register = ioc.inject_app_service_to_bus(self._sp_container, dto, replaces, self.name)
+        register = ioc.inject_app_service_to_bus(self._container, dto, replaces, self.name)
 
         def registered(handler: ioc.T) -> ioc.T:
             """Register `handler` under the build lock, store how to repeat it, and answer it
@@ -316,8 +318,8 @@ class UseFramework(
     def handler_of(self, dto: type) -> type | None:
         """The Feature or ApplicationService registered now for `dto` — what a `replaces=` names."""
         for registry in (
-            self._sp_container.feature_registry.kwargs,
-            self._sp_container.app_service_registry.kwargs,
+            self._container.feature_registry.kwargs,
+            self._container.app_service_registry.kwargs,
         ):
             if dto in registry:
                 return registry[dto].provides
@@ -326,17 +328,17 @@ class UseFramework(
     def replaced_for(self, dto: type) -> tuple[str, ...]:
         """`module.Class` of each handler of `dto` that `replaces=` took the place of, oldest
         first — empty when the one answering is the first registered."""
-        return tuple(self._sp_container.replacements.kwargs.get(dto, ()))
+        return tuple(self._container.replacements.kwargs.get(dto, ()))
 
     def feature_handlers(self) -> dict[type, type]:
         """Every DTO a Feature answers now → the Feature — read without building the bus."""
-        registry = self._sp_container.feature_registry.kwargs
+        registry = self._container.feature_registry.kwargs
         return {dto: registered.provides for dto, registered in registry.items()}
 
     def app_service_handlers(self) -> dict[type, type]:
         """Every DTO an ApplicationService answers now → the ApplicationService — read without
         building the bus."""
-        registry = self._sp_container.app_service_registry.kwargs
+        registry = self._container.app_service_registry.kwargs
         return {dto: registered.provides for dto, registered in registry.items()}
 
     def handlers(self) -> dict[type, type]:
@@ -392,7 +394,7 @@ class UseFramework(
         its container, so every generation shares one exporter, one Sentry client, one set of
         metrics."""
         self.observability = observability
-        self._sp_container.observability.override(observability)
+        self._container.observability.override(observability)
 
     def _context_for_logs(self) -> dict[str, Any]:
         """The execution's context, as fields on every log line this bus writes — its identity
@@ -411,16 +413,16 @@ class UseFramework(
     def _add_dependencies_provided_by_user(self):
         """Every dependency added with `add_dependency` set as an attribute of every Feature
         and ApplicationService registered — what a handler reads as `self.<name>`."""
-        if "feature_registry" in self._sp_container.feature_bus.attributes:
-            feature_registry = self._sp_container.feature_bus.attributes[
+        if "feature_registry" in self._container.feature_bus.attributes:
+            feature_registry = self._container.feature_bus.attributes[
                 "feature_registry"
             ].kwargs
 
             for _, feature in feature_registry.items():
                 feature.add_attributes(**self.dynamic_dep_registry)
 
-        if "app_service_registry" in self._sp_container.app_service_bus.attributes:
-            app_service_registry = self._sp_container.app_service_bus.attributes[
+        if "app_service_registry" in self._container.app_service_bus.attributes:
+            app_service_registry = self._container.app_service_bus.attributes[
                 "app_service_registry"
             ].kwargs
 
@@ -438,15 +440,13 @@ class UseFramework(
             "context_providers": self._context_providers,
             "new_execution_id": self._execution_ids,
         }
-        self._sp_container.feature_bus.add_kwargs(
+        self._container.feature_bus.add_kwargs(
             log_after_execution=self.log_after_execution and self.log_features, **context
         )
-        self._sp_container.app_service_bus.add_kwargs(
+        self._container.app_service_bus.add_kwargs(
             log_after_execution=self.log_after_execution and self.log_app_services, **context
         )
-        self._sp_container.framework_bus.add_kwargs(
-            log_after_execution=self.log_after_execution
-        )
+        self._container.framework_bus.add_kwargs(log_after_execution=self.log_after_execution)
 
     def _assemble_handlers(self, bus: FrameworkBus) -> None:
         """Each handler run once per request when a `declare_for` names its Command, wrapped by
@@ -455,7 +455,7 @@ class UseFramework(
         self._idempotency_by_type(bus)
         self._wrap_handlers(bus, self._brought_interceptors())
         feature_bus, app_service_bus = bus.feature_bus, bus.app_service_bus
-        replacements = self._sp_container.replacements()
+        replacements = self._container.replacements()
         for command, replaced in replacements.items():
             handler = (
                 feature_bus.feature_registry.get(command)
@@ -481,15 +481,15 @@ class UseFramework(
         the process joins the process's store once one is set. A build that raises leaves the
         generation that was answering as it was.
         """
-        self._sp_container.feature_bus.reset()
-        self._sp_container.app_service_bus.reset()
+        self._container.feature_bus.reset()
+        self._container.app_service_bus.reset()
         self._add_dependencies_provided_by_user()
         self._add_error_handlers_provided_by_user()
         for note in self._error_chain_notes():
             self.logger.warning(f"error handler: {note}")
         self._create_buses_with_their_settings()
 
-        bus: FrameworkBus = self._sp_container.framework_bus()
+        bus: FrameworkBus = self._container.framework_bus()
         self._assemble_handlers(bus)
         self._bind_context_to_handlers(bus)
 
@@ -500,7 +500,7 @@ class UseFramework(
 
         if self.bus is None:
             self.observability.start(self.logger)
-        self._process_joined()
+        self._process_joined(self.observability.identity.service_name)
         self.bus = bus
         self._built_revision = self._revision
         # Last, so a thread that reads the flag without the lock never sees a bus half wired.
@@ -541,11 +541,12 @@ class UseFramework(
             if name in self.dynamic_dep_registry and replaces is REPLACES_NOTHING:
                 error = exceptions.DependencyAlreadyRegistered(
                     f"The dependency {name} is already injected "
-                    f"({type(registered).__module__}.{type(registered).__qualname__}): to put "
-                    f"another in its place, add_dependency({name!r}, ..., replaces=<the one "
-                    "registered>)"
+                    f"({qualified_name(type(registered))}): to put another in its place, "
+                    f"add_dependency({name!r}, ..., replaces=<the one registered>)"
                 )
-                self.observability.record_error(error, "", "framework", kind="framework")
+                self.observability.record_error(
+                    error, "", "framework", kind=ErrorKind.FRAMEWORK
+                )
                 raise error
             if replaces is not REPLACES_NOTHING and (
                 replaces is not registered or name not in self.dynamic_dep_registry
@@ -600,7 +601,7 @@ class UseFramework(
         A live query, not a snapshot: it always answers what is registered at the moment it's
         asked, not what was registered when this property was first read.
         """
-        return self._sp_container.dto_registry.kwargs
+        return self._container.dto_registry.kwargs
 
     def map_to_dto_or_event(
         self, name: str, payload: "str | bytes | Mapping[str, Any]"
@@ -687,7 +688,7 @@ class UseFramework(
                 "Check the decorators are rigistering the features and app services, check the imports of each "
                 "feature and app service"
             )
-            self.observability.record_error(error, "", "framework", kind="framework")
+            self.observability.record_error(error, "", "framework", kind=ErrorKind.FRAMEWORK)
             raise error
 
         if self._entered_here():

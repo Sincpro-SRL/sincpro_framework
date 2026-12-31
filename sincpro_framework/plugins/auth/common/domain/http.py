@@ -6,8 +6,8 @@ introspection endpoints, to a policy engine — and how a client authenticates t
 
 Context: an answer of any status comes back as an answer — OAuth tells why it refused in the
 body of a 400 — and only a request nothing answered raises `EndpointUnavailable`. The port is a
-`Protocol` so a test hands a scripted one (`runtime.testing.ScriptedHttp`) and a project may hand
-httpx; the framework's own is `UrllibHttp`, the standard library.
+`Protocol` so a test hands a scripted one (`test_environment.unit.ScriptedHttp`) and a project may
+hand httpx; the framework's own is `UrllibHttp`, the standard library.
 """
 
 import json

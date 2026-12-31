@@ -16,8 +16,8 @@ from sincpro_framework.entrypoints.adapters.mcp import mcp
 from sincpro_framework.entrypoints.adapters.mcp.wire import McpTool, McpWire
 from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppService
 from sincpro_framework.entrypoints.domain.surface import Exposure
+from sincpro_framework.entrypoints.entrypoint.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.entrypoints.services.catalog import Catalog
-from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.use_bus import UseFramework
 
 if TYPE_CHECKING:

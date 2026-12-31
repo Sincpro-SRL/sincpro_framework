@@ -33,7 +33,7 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.ddd.entity import Entity
-from sincpro_framework.ddd.entity.utils.annotations import own_annotations
+from sincpro_framework.ddd.entity.annotations import own_annotations
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.events.domain_event import NAME
 from sincpro_framework.ddd.events.mixins.deliverable import DELIVERY_FIELDS

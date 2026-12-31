@@ -132,14 +132,14 @@ def _windowed(
     inner = base.where(parent_key.in_(ids)).add_columns(*columns)
     if clause is not None:
         inner = inner.where(clause)
-    sub = inner.subquery()
-    alias = aliased(related, sub, adapt_on_names=True)
-    totals = [sub.c[TOTAL]] if count is not CountMode.NONE else []
-    statement = select(alias, sub.c[PARENT_KEY], *totals).order_by(
-        sub.c[PARENT_KEY], sub.c[POSITION]
+    ranked = inner.subquery()
+    alias = aliased(related, ranked, adapt_on_names=True)
+    totals = [ranked.c[TOTAL]] if count is not CountMode.NONE else []
+    statement = select(alias, ranked.c[PARENT_KEY], *totals).order_by(
+        ranked.c[PARENT_KEY], ranked.c[POSITION]
     )
     if limit is not None:
-        statement = statement.where(sub.c[POSITION] <= limit + 1)
+        statement = statement.where(ranked.c[POSITION] <= limit + 1)
     return [
         (row[0], row[1], row[2] if totals else None)
         for row in session.execute(statement).all()

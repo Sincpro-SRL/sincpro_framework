@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
-import sincpro_framework.ddd.metamodel as package
+from sincpro_framework.ddd import metamodel
 
-ROOT = Path(package.__file__).parent
+ROOT = Path(metamodel.__file__).parent
 FRAMEWORK = ROOT.parents[1]
 PREFIX = "sincpro_framework.ddd.metamodel."
 ABOVE = {

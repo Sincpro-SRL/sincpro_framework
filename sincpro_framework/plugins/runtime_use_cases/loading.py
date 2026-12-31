@@ -16,6 +16,7 @@ import sys
 from types import ModuleType
 from typing import get_type_hints
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.plugins.runtime_use_cases import exceptions
 from sincpro_framework.plugins.runtime_use_cases.domain import RuntimeUseCase
 from sincpro_framework.sincpro_abstractions import ApplicationService, Feature
@@ -126,17 +127,16 @@ def _replaced(
     answering = bus.handler_of(command)
     if use_case.replaces is None:
         if answering is not None:
-            qualified = f"{answering.__module__}.{answering.__qualname__}"
             raise exceptions.UseCaseRefused(
                 f"{answering.__name__} answers {command.__name__} in code — say "
-                f'replaces="{qualified}" to answer it instead'
+                f'replaces="{qualified_name(answering)}" to answer it instead'
             )
         return None
     if answering is None:
         raise exceptions.UseCaseRefused(
             f"it replaces {use_case.replaces}, but nothing answers {command.__name__}"
         )
-    if f"{answering.__module__}.{answering.__qualname__}" != use_case.replaces:
+    if qualified_name(answering) != use_case.replaces:
         raise exceptions.UseCaseRefused(
             f"it replaces {use_case.replaces}, but {answering.__name__} answers "
             f"{command.__name__}"

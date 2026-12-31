@@ -1,25 +1,71 @@
 # Repository hooks
 
-Repository hooks implement a policy around persistence operations. Their ordering, resolution and scope are part of the write path. Put invariants in the model when they must apply before persistence and when they are meaningful outside the repository.
+A hook is code that runs when a record of a certain kind is read, saved, removed or archived, whichever
+use case did it. It has what a Feature has, the dependencies of the bus and the request in play, and it
+runs inside the write: if it raises, nothing is stored.
 
-## Choose the point at which a policy observes a write
+## The problem: a rule that one door forgot
 
-A hook can see a repository operation while its enclosing transaction is still open. Sending an irreversible notification there could announce a change that later rolls back. Use a hook for behavior tied to the write path and follow [publication after commit](../../application_components/events.md#record-and-publish) for external delivery.
+Billing has to approve every invoice above a limit. The rule is in `IssueInvoice`. Then the import of a
+spreadsheet arrives, which saves invoices by another use case, and a nightly job that copies the monthly
+ones. Each was written by somebody who did not know about the limit. The rule asks another system, so it
+does not fit in the invoice either: an entity does not call anybody.
 
-Use the examples to see how the hook receives work, enters the operation and interacts with transaction ownership. Use [transactions](transactions.md) for commit and rollback semantics.
+## The engineering concept
 
-## Executable examples
+- A **callback of the life of a record**: the store calls it before and after each write, so it depends on
+  what happens and not on who asked.
+- The rule that needs only the record is not one. It belongs to the entity, as a
+  [check](rules.md), and holds with no store at all.
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+## How the industry solves it, and the alternatives
+
+| Approach | How | Trade-off |
+|---|---|---|
+| [Signals of Django](https://docs.djangoproject.com/en/stable/topics/signals/) | A function anywhere hears `post_save` | Nobody finds it from the model. Its order is the order of the imports |
+| [Events of SQLAlchemy](https://docs.sqlalchemy.org/en/20/orm/events.html) | `before_flush`, on the session | They see every write. They hear objects and connections, and nothing of the request |
+| Overriding `create` and `write` (Odoo) | Each module calls `super()` | Everything can be changed. To know what runs, one reads every module |
+| A trigger of the database | SQL that runs beside the write | No program can go around it. It cannot call another system, and few find it |
+
+## How Sincpro does it, and why
+
+- **A class per rule, and its moments are its methods.** `before_save`, `after_read`: what a hook does is
+  read in its name and in the names of its methods.
+- **It is given what a Feature is given.** `self.<dependency>`, `self.context` and `self.bus`, so the limit
+  is asked to the system that knows it.
+- **They are a collection that somebody passes.** `Repository(database, billing_hooks)`. There is no global
+  list, two contexts have two collections, and a test passes the ones it wants.
+- **The order and the replacing are those of [every extension point](../composition.md).** Besides, a module
+  can extend one: a subclass that calls `super()`.
+- **It is inside of the transaction.** What a hook writes and what it refuses are undone with the rest.
+- **It cannot call itself.** A write from a hook, through the repository that is running it, is refused.
+
+```mermaid
+sequenceDiagram
+    participant UseCase as Any use case
+    participant Repository
+    participant Hooks as Hooks of Invoice, in order
+    participant Store
+    UseCase->>Repository: save(invoice)
+    Repository->>Repository: computed fields and checks of the invoice
+    Repository->>Hooks: before_save, before_create or before_update
+    Hooks-->>Repository: one raises: nothing is stored
+    Repository->>Store: write
+    Repository->>Hooks: after_save, after_create or after_update
+    Repository-->>UseCase: the invoice
+```
+
+## Executable example
+
+### A rule that asks another system
 
 ```python
-from sincpro_framework.ddd import exceptions
 from dataclasses import dataclass
 from typing import TypedDict
 
 from sincpro_framework import UseFramework
-from sincpro_framework.ddd import Entity, Hook, Hooks
 from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import Entity, Hook, Hooks, exceptions
 
 
 @dataclass
@@ -244,11 +290,9 @@ assert saved_with(core_hooks.without(Audits), Invoice(total=5)) == ["numbers", "
 assert saved_with(core_hooks, Invoice(total=5)) == ["numbers", "announces", "audits"]
 ```
 
-### What is refused, and what is only said
+### A mistake is told when the program starts
 
 ```python
-from sincpro_framework import exceptions
-
 refusals = Hooks(None)
 try:
 
@@ -260,3 +304,45 @@ try:
 except exceptions.ProgrammingError as refused:
     assert "has to be a subclass" in str(refused)
 ```
+
+## Reference
+
+### The moments
+
+| Method | Is given | When |
+|---|---|---|
+| `after_read(record)` | One record | It was read, before anybody sees it. What it answers takes its place |
+| `after_search(page)` | The page of a search | Once per page, after each record |
+| `before_save`, `after_save` | One record | Each time it is stored, by `save` and by `upsert` |
+| `before_create`, `after_create` | One record | It is stored for the first time. Not in an `upsert`: only the database knows which of the two it did |
+| `before_update`, `after_update` | One record | It was already stored. Not in an `upsert` |
+| `before_remove`, `after_remove` | One record | It is deleted |
+| `before_archive`, `after_archive` | One record | It goes to the trash |
+
+### The collection
+
+| Name | What it does |
+|---|---|
+| `Hooks()` | A collection. It imports the package it was created in the first time a repository uses it, so each hook only has to be in a file there. `Hooks(None)` imports nothing |
+| `@hooks.on(Invoice)`, `on([Invoice, CreditNote])`, `on(object)` | For one kind of record, for several, for all |
+| `sequence=`, `before=`, `after=` | Its place among the others |
+| `replaces=Other`, `extends=Other` | In the place of another; as a subclass that calls it |
+| `hooks.inject(bus)` | Gives them the bus, where the context is composed |
+| `hooks.without(One)`, `hooks.combined_with(others)` | Another collection, for a test or for a service that joins two |
+| `Repository(database, hooks)`, `MemoryRepository(hooks=hooks)` | Who runs them |
+
+## What it does not do
+
+- **It is not where something is sent.** The transaction may still be undone. A message, an email or a call
+  goes out [after the commit](../../application_components/events.md#record-and-publish).
+- **It does not see a write that goes around the repository.** SQL by hand and another program do. What has
+  to hold for them too is a constraint of the database.
+- **It is not run by a bulk write.** `update_all` and `remove_all` change rows without reading them, so no
+  hook hears them: [transactions](transactions.md).
+- **It does not run in a form.** A preview and a draft store nothing. What a form has to be warned of while
+  it is typed is a [check](rules.md).
+- **It keeps nothing between calls.** One instance serves every request, so what belongs to one is in a local
+  variable.
+
+[Implementation](../../../sincpro_framework/ddd/repositories/hooks.py) ·
+[Tests](../../../tests/ddd/repositories/) · [Rules of an entity](rules.md) · [Transactions](transactions.md)

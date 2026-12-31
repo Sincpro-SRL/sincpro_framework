@@ -18,9 +18,10 @@ from typing import Any, ClassVar
 from pydantic import Field
 
 from sincpro_framework.context import ContextKey
-from sincpro_framework.ddd import IRepository
 from sincpro_framework.ddd.multi_language import MultiLanguage
+from sincpro_framework.ddd.repositories.uses_repository import UsesRepository
 from sincpro_framework.plugins.conversations.domain import exceptions
+from sincpro_framework.plugins.conversations.domain.generic_arguments import generic_arguments
 from sincpro_framework.plugins.conversations.domain.subscription import (
     Notification,
     NotificationLevel,
@@ -61,30 +62,7 @@ class ConversationList[R: DataTransferObject](ReadOnly):
     limit: int = Field(default=50, ge=1, le=200)
 
 
-def _response(dto: Any) -> type:
-    """The response the DTO named in its base."""
-    for klass in type(dto).__mro__:
-        generic = getattr(klass, "__pydantic_generic_metadata__", None) or {}
-        if generic.get("origin") is ConversationList and generic.get("args"):
-            return generic["args"][0]
-    raise exceptions.ProgrammingError(
-        f"{type(dto).__name__} names no response: class {type(dto).__name__}"
-        "(ConversationList[ResponseMyConversations])"
-    )
-
-
-def _repository(feature: Any) -> IRepository:
-    """The dependency named `repository`, refused when the bus has none."""
-    repository = getattr(feature, "repository", None)
-    if not isinstance(repository, IRepository):
-        raise exceptions.ProgrammingError(
-            f"{type(feature).__name__} writes through the dependency named 'repository', and "
-            "the bus has none"
-        )
-    return repository
-
-
-class ConversationListing(Feature):
+class ConversationListing(UsesRepository, Feature):
     """Answers `ConversationList`: the summaries of the conversations the caller follows."""
 
     summary_class: ClassVar[type[ConversationSummary]] = ConversationSummary
@@ -120,7 +98,7 @@ class ConversationListing(Feature):
                 f"{type(self).__name__} answers ConversationList, not {type(dto).__name__}"
             )
         page, cursor = summaries.listing(
-            _repository(self),
+            self.reads_from(),
             type(self).summary_class,
             type(self).subscription_class,
             type(self).marker_class,
@@ -130,7 +108,7 @@ class ConversationListing(Feature):
             dto.cursor,
             dto.limit,
         )
-        return _response(dto)(
+        return generic_arguments(type(dto), ConversationList)[0](
             conversations=[
                 {
                     "summary": one.summary,

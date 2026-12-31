@@ -10,6 +10,7 @@ import typing
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.common.naming.registered_name import registered_name
 from sincpro_framework.plugins.tenancy.domain.declaration import TenantDeclaration
 from sincpro_framework.plugins.tenancy.domain.description import TenancyDescription
@@ -135,7 +136,7 @@ def find_problems(
                     f"{name} runs once per tenant and Tenancy has no catalog to list them"
                 )
     for cls in declared_classes:
-        dotted = f"{cls.__module__}.{cls.__qualname__}"
+        dotted = qualified_name(cls)
         if cls not in running and dotted not in replaced:
             problems.append(
                 f"{dotted} declares tenancy but runs on no bus this Tenancy is on"

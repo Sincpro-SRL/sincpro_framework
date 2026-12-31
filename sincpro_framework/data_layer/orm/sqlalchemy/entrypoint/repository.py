@@ -32,7 +32,7 @@ from sincpro_framework.ddd.repositories.capabilities import (
 
 
 class Repository(UnitOfWork, Reading, Writing, Analyzes, WritesInBulk, Transacts, Extends):
-    """One database, read and written through one object. The baseline `ddd.Repository` and
+    """One database, read and written through one object. The baseline `ddd.IRepository` and
     every capability on top of it — analyzes, writes in bulk, transacts — and more that is
     SQLAlchemy's own: a use case takes this instance, the abstractions hold others to less.
 

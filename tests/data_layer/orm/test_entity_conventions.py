@@ -187,13 +187,13 @@ def test_a_null_column_gives_the_field_the_default_it_declared(database: Databas
     """A row written before the field existed holds NULL. The mapper reports it faithfully, so
     the domain got `None` where it declares `list[str]` — and the first place that touches it
     raises, far from the row that caused it."""
-    import sqlalchemy as sa
+    import sqlalchemy
 
     drafts = Repository(database)
     draft = Draft(labels=["one"], note="something")
     drafts.save(draft)
     with database.session() as session:
-        session.execute(sa.text("UPDATE draft SET labels = NULL, note = NULL"))
+        session.execute(sqlalchemy.text("UPDATE draft SET labels = NULL, note = NULL"))
 
     stored = drafts.get(Draft, draft.id)
     assert stored is not None
@@ -202,13 +202,13 @@ def test_a_null_column_gives_the_field_the_default_it_declared(database: Databas
 
 def test_a_field_that_said_it_could_be_absent_still_gets_the_null(database: Database):
     """`str | None` asked for this. Filling it would be answering a question nobody asked."""
-    import sqlalchemy as sa
+    import sqlalchemy
 
     drafts = Repository(database)
     draft = Draft(labels=["one"], note="something")
     drafts.save(draft)
     with database.session() as session:
-        session.execute(sa.text("UPDATE draft SET labels = NULL, note = NULL"))
+        session.execute(sqlalchemy.text("UPDATE draft SET labels = NULL, note = NULL"))
 
     stored = drafts.get(Draft, draft.id)
     assert stored is not None

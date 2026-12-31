@@ -63,11 +63,11 @@ def current_otel_context() -> dict[str, Any]:
     try:
         from opentelemetry import trace
 
-        span_ctx = trace.get_current_span().get_span_context()
-        if span_ctx.is_valid:
+        span_context = trace.get_current_span().get_span_context()
+        if span_context.is_valid:
             return {
-                "trace_id": format(span_ctx.trace_id, "032x"),
-                "span_id": format(span_ctx.span_id, "016x"),
+                "trace_id": format(span_context.trace_id, "032x"),
+                "span_id": format(span_context.span_id, "016x"),
             }
     except Exception:
         pass
@@ -240,8 +240,8 @@ def setup_tracing(
         import opentelemetry.sdk.trace  # noqa: F401 — the SDK must be installed
     except ImportError:
         return off("sdk_missing")
-    except Exception as exc:
-        return failure_of(exc)
+    except Exception as error:
+        return failure_of(error)
 
     endpoint: str | None = framework_settings.otlp_endpoint
     turned_off = _turned_off()
@@ -266,5 +266,5 @@ def setup_tracing(
 
         _bind_log_ids(logger)
         return on("init")
-    except Exception as exc:
-        return failure_of(exc)
+    except Exception as error:
+        return failure_of(error)

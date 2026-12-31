@@ -601,11 +601,11 @@ def test_with_parent_trace_generates_ids_without_otel():
 def test_with_parent_trace_adopts_active_span_ids(otel_setup):
     """(OTel) with_parent_trace() binds the active span's trace_id/span_id to
     the framework context and logger — same IDs as the host span, no new span."""
-    from opentelemetry import trace as otel_trace
+    from opentelemetry import trace
 
     fw = UseFramework("parent-trace-adopt", log_after_execution=False)
 
-    tracer = otel_trace.get_tracer("test-host")
+    tracer = trace.get_tracer("test-host")
     with tracer.start_as_current_span("odoo-controller") as host_span:
         expected_trace_id = format(host_span.get_span_context().trace_id, "032x")
         expected_span_id = format(host_span.get_span_context().span_id, "016x")
@@ -620,7 +620,7 @@ def test_with_parent_trace_adopts_active_span_ids(otel_setup):
 def test_with_parent_trace_dto_is_direct_child_no_root_span(otel_setup):
     """(OTel) DTO spans inside with_parent_trace() are direct children of the host
     span — no intermediate root span is added by the framework."""
-    from opentelemetry import trace as otel_trace
+    from opentelemetry import trace
 
     fw = UseFramework("parent-trace-direct-child", log_after_execution=False)
 
@@ -632,7 +632,7 @@ def test_with_parent_trace_dto_is_direct_child_no_root_span(otel_setup):
         def execute(self, dto: DirectChildDTO) -> None:
             return None
 
-    tracer = otel_trace.get_tracer("test-host")
+    tracer = trace.get_tracer("test-host")
     with tracer.start_as_current_span("odoo-controller") as host_span:
         with fw.with_parent_trace() as traced:
             traced(DirectChildDTO())
@@ -671,9 +671,9 @@ def test_with_parent_trace_fallback_uuids_when_no_active_span(otel_setup):
 
 def test_carrier_without_otel_emits_warning(monkeypatch):
     """carrier=... without OTel installed emits RuntimeWarning and falls back to UUIDs."""
-    import sincpro_framework.observability.tracing.span_context as sc_module
+    from sincpro_framework.observability.tracing import span_context
 
-    monkeypatch.setattr(sc_module, "OTEL_AVAILABLE", False)
+    monkeypatch.setattr(span_context, "OTEL_AVAILABLE", False)
 
     fw = UseFramework("warn-test", log_after_execution=False)
 

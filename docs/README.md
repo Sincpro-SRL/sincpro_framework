@@ -20,7 +20,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Write a use case and understand what happens when it runs | [Features and ApplicationServices](core/features.md), [execution lifecycle](core/execution.md) |
 | Persist aggregates and query them | [Persistence](core/persistence/README.md), then the [billing repository guide](core/persistence/guide.md) |
 | Decide what commits together, and handle concurrency | [Transactions, concurrency and recovery](core/persistence/transactions.md) |
-| Carry tenant, user and correlation through a call | [Why execution context exists](core/context-model.md), then [execution context](core/context.md) |
+| Carry tenant, user and correlation through a call | [Execution context](core/context.md) |
 | Classify and answer failures | [Failures and error handlers](core/failures.md) |
 | Publish operations over HTTP | [FastAPI](entrypoints/fastapi.md), [REST resources](entrypoints/resources.md) |
 | Give an AI agent tools over the business | [MCP](entrypoints/mcp.md) |
@@ -31,7 +31,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Attach messages and activity to a record | [Record conversations](application_components/conversations.md), [record operations](application_components/records.md) |
 | Authenticate callers, authorize operations, isolate tenants | [Authentication and authorization](application_components/identity/README.md), [tenancy](application_components/identity/tenancy.md) |
 | Call another service over HTTP | [HTTP client](application_components/reliability/http-client.md), [Python client of a Sincpro service](entrypoints/python-client.md) |
-| Survive retries, duplicates and failing dependencies | [Cache and idempotency](application_components/reliability/cache-idempotency.md), [circuit breakers](application_components/reliability/circuit-breaker.md), [rate limits](application_components/reliability/rate-limits.md), [leases](application_components/reliability/leases.md) |
+| Survive retries, duplicates and failing dependencies | [Idempotency](application_components/reliability/idempotency.md), [circuit breakers](application_components/reliability/circuit-breaker.md), [rate limits](application_components/reliability/rate-limits.md), [leases](application_components/reliability/leases.md) |
 | See what a service does in production | [Observability](application_components/observability.md), [metrics](application_components/metrics.md), [execution signals](core/signals.md) |
 | Move a bounded context to its own service | [Remote bounded contexts](entrypoints/remote-contexts.md), [deploy a service](entrypoints/deployment.md) |
 | Install the application on the customer's own machine, with or without internet | [Desktop](entrypoints/desktop.md) |
@@ -212,13 +212,10 @@ implementations selected at composition time.
 | [Features and ApplicationServices](core/features.md) | How is a use case declared, registered and given its dependencies? |
 | [Execution lifecycle](core/execution.md) | What happens, step by step, when a DTO is dispatched? |
 | [Async callers](core/async.md) | How does an async host call synchronous handlers without blocking its loop? |
-| [Why execution context exists](core/context-model.md) | Why do tenant, actor and trace identity live in a context and not on objects? |
-| [Execution context](core/context.md) | How is the context opened, read, stored and propagated? |
+| [Execution context](core/context.md) | Why do the tenant, the user and the trace live in a context, and how is it opened, read, stored and carried? |
 | [Composition and extension](core/composition.md) | How are dependencies bound, replaced and extended? |
 | [Interceptors](core/interceptors.md) | How does a policy run around many handlers, and in what order? |
 | [Execution signals](core/signals.md) | How does the framework announce that an execution started, completed or failed? |
-| [Execution start observations](core/incomes.md) | What does a listener see when an execution begins? |
-| [Execution outcome observations](core/outcomes.md) | What does a listener see when an execution ends? |
 | [Failures and error handlers](core/failures.md) | How is a failure classified, handled and answered on every wire? |
 | [Settings](core/settings.md) | How is configuration declared, sourced and resolved into typed shapes? |
 | [Introspection](core/introspection.md) | What does a bounded context say of itself, and how is a use case tied to an entity? |
@@ -229,12 +226,10 @@ implementations selected at composition time.
 | [Criteria and query semantics](core/persistence/criteria.md) | How does a caller ask a repository for records? |
 | [Transactions, concurrency and recovery](core/persistence/transactions.md) | What commits together, and how are stale writes and contention handled? |
 | [Row scope, fields and archive lifecycle](core/persistence/access.md) | Which rows and fields may an identity read and write? |
-| [Repository hooks](core/persistence/hooks.md) | How does a policy run around persistence operations? |
-| [Repository rules](core/persistence/rules.md) | How does a context constrain or transform writes at its data boundary? |
+| [Repository hooks](core/persistence/hooks.md) | How does a rule that asks something outside run each time a record is read, saved or removed? |
+| [Rules of an entity](core/persistence/rules.md) | How does an entity say what is computed from its fields, and what has to be true of them? |
 | [Migrate persistent stores](core/persistence/migrations.md) | How are schema changes declared per context and run in order? |
 | [Extend an entity across modules](core/persistence/extensions.md) | How does another module add fields to an entity it does not own? |
-| [Work through a mapped entity extension](core/persistence/extension-example.md) | What does an installed extension look like at query time? |
-| [Install a fiscal invoice extension](core/persistence/fiscal-extension.md) | How does a fiscal module attach its own entity to an invoice? |
 
 ### Application components
 
@@ -247,7 +242,7 @@ implementations selected at composition time.
 | [Interactions](application_components/interactions.md) | How do clients drive shared, versioned state across several calls? |
 | [Pipelines](application_components/pipelines.md) | How does the server run, resume and retry an ordered sequence of steps? |
 | [Domain events and delivery](application_components/events.md) | How is a committed fact recorded and delivered exactly as often as needed? |
-| [Deliver events over a broker](application_components/brokers.md) | How do publishers and subscribers meet over a broker such as Kafka or RabbitMQ? |
+| [Publish over a broker](application_components/brokers.md) | How do the events of a service reach another through Kafka, RabbitMQ, Redis or NATS? |
 | [Record conversations](application_components/conversations.md) | How are messages and activity attached to a business record? |
 | [Authentication and authorization](application_components/identity/README.md) | Who is calling, and may they run this operation? |
 | [Inbound authentication](application_components/identity/authentication.md) | Which credentials does the service accept, and how do they become an actor? |
@@ -257,18 +252,18 @@ implementations selected at composition time.
 | [How callers stay signed in, and in which tenant](application_components/identity/choosing.md) | Which tokens and which tenant choice fit my case? |
 | [Sessions](application_components/identity/sessions.md) | How does a client present the same opaque session on later calls? |
 | [Tenancy](application_components/identity/tenancy.md) | Which tenant operates in a call, and how are records scoped to it? |
-| [Cache and idempotency](application_components/reliability/cache-idempotency.md) | How is a result reused, and how does a retried write keep one effect? |
+| [Cache](application_components/reliability/cache.md) | How is an answer reused, and what lets go of it when the data changes? |
+| [Idempotency](application_components/reliability/idempotency.md) | How does a write that is sent twice run once? |
 | [Call another service over HTTP](application_components/reliability/http-client.md) | What does a failed call mean, and when is it sent again? |
 | [Circuit breakers](application_components/reliability/circuit-breaker.md) | When does the service stop calling a failing dependency? |
 | [Rate limiting](application_components/reliability/rate-limits.md) | How are inbound requests bounded and outbound calls paced? |
 | [Leases](application_components/reliability/leases.md) | How does one owner hold a key across replicas for a bounded time? |
 | [Observability](application_components/observability.md) | How is work found and followed across traces, logs, errors and metrics? |
-| [Execution metrics](application_components/metrics.md) | Which aggregates are recorded, and with which labels? |
-| [Attributes on execution spans](application_components/span-attributes.md) | Which values describe one execution on its span? |
-| [Read models for analysis](application_components/analytics.md) | How is a query read once and analyzed as frames? |
+| [Measure a use case, and describe each run](application_components/metrics.md) | How does a use case count what the business asks, and which values go on its trace instead? |
+| [Analyse and export what a query answers](application_components/analytics.md) | How is a query read once, handed to pandas, polars or DuckDB, and written whole to a file? |
 | [Object storage](application_components/object-storage.md) | How are file bytes stored and published for limited access? |
 | [AWS adapters](application_components/aws.md) | Which AWS services back which framework ports? |
-| [Load use cases at runtime](application_components/runtime-use-cases.md) | How are use cases stored as source and swapped in as a new generation? |
+| [Load use cases while the service runs](application_components/runtime-use-cases.md) | How does a use case stored in a table answer, with no release? |
 | [Bounded-context registry](application_components/registry.md) | How does a composition root collect and discover its contexts? |
 | [Verify a composed service](application_components/operate.md) | How is a composition proven before release? |
 | [Test environment](application_components/test-environment.md) | How does a test drive the real application, in this process, across replicas, or from TypeScript? |
@@ -296,6 +291,7 @@ implementations selected at composition time.
 | [Liveness and readiness](entrypoints/readiness.md) | Should the orchestrator restart the process or withdraw traffic? |
 | [Deploy a service](entrypoints/deployment.md) | Where does each context run, how is the release named, and how is the surface laid out? |
 | [Desktop](entrypoints/desktop.md) | How is the application installed, opened, updated and repaired on the customer's machine? |
+| [A transport of your own](entrypoints/custom-transport.md) | How does a transport the framework does not have publish the use cases? |
 
 ## Conventions
 

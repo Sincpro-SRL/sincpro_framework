@@ -1,19 +1,22 @@
 """The JSON-RPC error catalogue: one code per kind of failure, and what its `data` carries.
 
 Context: a number alone is not a contract — the codes above -32000 mean other things in other
-APIs — so every error's `data` carries the `Problem` every wire tells (`common.failures.problem_of`):
+APIs — so every error's `data` carries the `Problem` every wire tells (`problem_of`):
 the `kind`, a stable `reason` a client switches on, whether the same request may succeed if sent
 again (`retryable`), and what to do next (`next_step`, `guidance`, `retry_after` in seconds). The
 codes are published once, in the OpenRPC document's `components.errors`.
 """
 
-from collections.abc import Mapping
 from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
-from sincpro_framework.common import failures
 from sincpro_framework.entrypoints.adapters.rpc import exceptions
+from sincpro_framework.entrypoints.infrastructure.problem_schema import problem_schema
+from sincpro_framework.entrypoints.infrastructure.validation_errors import (
+    json_safe_validation_errors,
+)
+from sincpro_framework.problem import Problem, problem_of
 
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
@@ -104,7 +107,7 @@ def error_data(kind: str, reason: str, retryable: bool, **disclosed: Any) -> dic
 
     The extra keywords are what the error chose to disclose.
     """
-    default = failures.Problem.for_kind(exceptions.FailureKind(kind))
+    default = Problem.for_kind(exceptions.FailureKind(kind))
     return {
         "kind": kind,
         "reason": reason,
@@ -136,7 +139,7 @@ def answer_for(error: Exception) -> Answer:
                                         "retryable": True, "next_step": "retry_later", …})
 
     1. A `ValidationError` is invalid params, with the validation errors.
-    2. Any other failure is its `Problem` (`common.failures.problem_of`): its kind picks the
+    2. Any other failure is its `Problem` (`problem_of`): its kind picks the
        code — a kind with no code here is internal — and `data` carries what the problem says:
        the next step, the guidance, how long to wait, the trace it failed in, what the caller
        reads (`message`) and what the error disclosed (an auth refusal's `step_up` or
@@ -144,7 +147,7 @@ def answer_for(error: Exception) -> Answer:
     Final: an internal failure's reason is `INTERNAL_ERROR`, and nothing of it is told but the
     trace to look it up by.
     """
-    problem = failures.problem_of(error)
+    problem = problem_of(error)
     if isinstance(error, ValidationError):
         code = BY_KIND[exceptions.FailureKind.INVALID.value]
         traced = {"trace_id": problem.trace_id} if problem.trace_id else {}
@@ -152,7 +155,7 @@ def answer_for(error: Exception) -> Answer:
             "invalid",
             "VALIDATION_ERROR",
             False,
-            errors=failures.json_safe_validation_errors(error),
+            errors=json_safe_validation_errors(error),
             **traced,
         )
         return code.code, code.message, data
@@ -197,23 +200,15 @@ def method_error_refs() -> list[dict[str, str]]:
     return [{"$ref": f"#/components/errors/{one.name}"} for one in METHOD_ERRORS]
 
 
-ERROR_DATA_SCHEMA: Mapping[str, Any] = {
-    "type": "object",
-    "description": "What every error's `data` carries, whatever else it adds "
-    "(`retry_after`, `message`, `errors`, `method`, `requirement`, `step_up`, `limit`).",
-    "required": ["kind", "reason", "retryable", "next_step", "guidance"],
-    "properties": {
-        "kind": {
-            "type": "string",
-            "enum": sorted(
-                {kind for one in (*PROTOCOL_ERRORS, *METHOD_ERRORS) for kind in one.kinds}
-            ),
-        },
-        "reason": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$"},
-        "retryable": {"type": "boolean"},
-        "next_step": {"type": "string", "enum": [one.value for one in failures.NextStep]},
-        "guidance": {"type": "string"},
-        "retry_after": {"type": "number", "description": "Seconds to wait first."},
-        "trace_id": {"type": "string", "description": "The trace the failure belongs to."},
-    },
-}
+def error_data_schema() -> dict[str, Any]:
+    """What every error's `data` carries, for the document: the members it takes from the problem
+    every wire tells, as that problem describes them, whatever else it adds."""
+    told = problem_schema()["properties"]
+    always = ("kind", "reason", "retryable", "next_step", "guidance")
+    return {
+        "type": "object",
+        "description": "What every error's `data` carries, whatever else it adds "
+        "(`message`, `errors`, `method`, `requirement`, `step_up`, `limit`).",
+        "required": list(always),
+        "properties": {name: told[name] for name in (*always, "retry_after", "trace_id")},
+    }

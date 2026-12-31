@@ -41,7 +41,7 @@ from sincpro_framework.ddd import (
     ResponseImport,
     Streamed,
 )
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import ImportRefused
 
 from .engines import fresh
 
@@ -252,7 +252,7 @@ F-2,res_partner_3,SKU-9,4
 def test_a_failure_in_a_later_batch_undoes_the_batches_written_before_it(bus, store):
     content = PARTNERS + b"res_partner_4,Sur SA,XX,,\n"
 
-    with pytest.raises(ddd_exceptions.ImportRefused, match="no Country has code 'XX'"):
+    with pytest.raises(ImportRefused, match="no Country has code 'XX'"):
         bus(CommandImportPartners(content=content, format=ImportFormat.CSV, batch_size=1))
 
     assert len(store.fetch_all(Partner)) == 0
@@ -362,7 +362,7 @@ def test_a_record_the_store_refuses_fails_at_its_row_and_the_rest_is_written(bus
 
 
 def test_a_record_the_store_refuses_refuses_the_file_and_nothing_is_written(bus, store):
-    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+    with pytest.raises(ImportRefused) as refused:
         bus(
             CommandImportInvoices(content=b"number\nF-1\nF-1\nF-2\n", format=ImportFormat.CSV)
         )
@@ -489,7 +489,7 @@ def test_an_update_refused_while_built_leaves_the_stored_record_as_it_was(bus, s
 
 
 def test_a_value_the_store_requires_and_the_file_does_not_hold_fails_at_its_row(bus, store):
-    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+    with pytest.raises(ImportRefused) as refused:
         bus(
             CommandImportPartners(
                 content=b"Nombre,country_id\nACME,BO\n", format=ImportFormat.CSV

@@ -33,7 +33,7 @@ from sincpro_framework.plugins.auth import AccessControl, Identity, Permission
 from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
-class Perm(Permission):
+class BillingPermission(Permission):
     ISSUE = "billing.invoice.issue"
 
 
@@ -84,11 +84,11 @@ class Orders(DataTransferObject):
     count: int
 
 
-def _billing(auth: AccessControl[Perm] | None = None) -> UseFramework:
+def _billing(auth: AccessControl[BillingPermission] | None = None) -> UseFramework:
     billing = UseFramework("sincpro-billing", log_after_execution=False)
 
     def guarded(cls: type) -> type:
-        return auth.requires(Perm.ISSUE)(cls) if auth else cls
+        return auth.requires(BillingPermission.ISSUE)(cls) if auth else cls
 
     @billing.feature(CommandIssueInvoice)
     @guarded
@@ -256,8 +256,12 @@ def test_a_body_that_is_not_json_is_a_400(client: TestClient) -> None:
 
 
 def test_rest_authenticates_like_every_wire_and_documents_what_is_required() -> None:
-    auth = AccessControl[Perm](
-        providers=[StaticProvider({"t-1": Identity.user("user:1", permissions={Perm.ISSUE})})]
+    auth = AccessControl[BillingPermission](
+        providers=[
+            StaticProvider(
+                {"t-1": Identity.user("user:1", permissions={BillingPermission.ISSUE})}
+            )
+        ]
     )
     rest = RestGateway([_billing(auth)])
     client = TestClient(rest.app())

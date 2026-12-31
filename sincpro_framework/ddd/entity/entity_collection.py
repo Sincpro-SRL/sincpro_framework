@@ -239,7 +239,9 @@ class EntityCollection[T]:
         for name, value in zip(_FIELDS, (items, cursor, count, dropped, meta), strict=True):
             object.__setattr__(self, name, value)
 
-    def _fields(self) -> tuple[Any, ...]:
+    def constructor_arguments(self) -> tuple[Any, ...]:
+        """What builds the same collection again, in the order its constructor takes it: how a
+        message, a pickle and a copy make one."""
         return tuple(getattr(self, name) for name in _FIELDS)
 
     def __eq__(self, other: object) -> bool:
@@ -247,10 +249,10 @@ class EntityCollection[T]:
         rule: an `EntityCollection` is never equal to a subclass of it, nor to a list."""
         if not isinstance(other, EntityCollection) or other.__class__ is not self.__class__:
             return NotImplemented
-        return self._fields() == other._fields()
+        return self.constructor_arguments() == other.constructor_arguments()
 
     def __hash__(self) -> int:
-        return hash(self._fields())
+        return hash(self.constructor_arguments())
 
     def __setattr__(self, name: str, value: Any) -> None:
         raise FrozenInstanceError(f"cannot assign to field {name!r}")
@@ -260,7 +262,7 @@ class EntityCollection[T]:
 
     def __reduce__(self) -> tuple[Any, ...]:
         """Pickled and copied by its constructor — frozen, it is never filled field by field."""
-        return (type(self), self._fields())
+        return (type(self), self.constructor_arguments())
 
     def with_items(self, items: "Iterable[T]") -> "EntityCollection[T]":
         """The same page — its cursor, count, dropped conditions and model — holding `items`:
@@ -272,7 +274,9 @@ class EntityCollection[T]:
 
     def __replace__(self, **changes: Any) -> "EntityCollection[T]":
         """`copy.replace(collection, cursor=None)`: the same collection with those fields."""
-        return type(self)(**{**dict(zip(_FIELDS, self._fields(), strict=True)), **changes})
+        return type(self)(
+            **{**dict(zip(_FIELDS, self.constructor_arguments(), strict=True)), **changes}
+        )
 
     def __repr__(self) -> str:
         """Context: a summary and never the records — a collection travels as a Feature's
@@ -322,7 +326,7 @@ class EntityCollection[T]:
         out     EntityCollection([a, b])
         """
         wanted = {identity_of(record) for record in other}
-        return self._derived(r for r in self.items if identity_of(r) in wanted)
+        return self._derived(one for one in self.items if identity_of(one) in wanted)
 
     def __sub__(self, other: "EntityCollection[T]") -> "EntityCollection[T]":
         """Everything here that is not there, in order.
@@ -331,7 +335,7 @@ class EntityCollection[T]:
         out     EntityCollection([a, c])
         """
         unwanted = {identity_of(record) for record in other}
-        return self._derived(r for r in self.items if identity_of(r) not in unwanted)
+        return self._derived(one for one in self.items if identity_of(one) not in unwanted)
 
     def __xor__(self, other: "EntityCollection[T]") -> "EntityCollection[T]":
         """In one or the other but not both.
@@ -577,8 +581,10 @@ class EntityCollection[T]:
         return Changes(
             added=added,
             removed=removed,
-            changed=tuple((a, b) for a, b in both if not alike(a, b)),
-            unchanged=tuple(a for a, b in both if alike(a, b)),
+            changed=tuple(
+                (before, after) for before, after in both if not alike(before, after)
+            ),
+            unchanged=tuple(before for before, after in both if alike(before, after)),
         )
 
     def sorted_by(

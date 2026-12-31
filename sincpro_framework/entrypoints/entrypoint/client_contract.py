@@ -42,8 +42,9 @@ from sincpro_framework import exceptions
 from sincpro_framework.common.naming import local_name, registered_name
 from sincpro_framework.common.serialization import document_text, document_version
 from sincpro_framework.ddd.events import DomainEvent
+from sincpro_framework.entrypoints.domain.noticed import Noticed
 from sincpro_framework.entrypoints.domain.surface import ManifestEntry
-from sincpro_framework.entrypoints.services.gateway import Gateway
+from sincpro_framework.entrypoints.entrypoint.gateway import Gateway
 from sincpro_framework.introspection import metamodel_of
 from sincpro_framework.use_bus import UseFramework
 
@@ -135,7 +136,7 @@ def client_contracts(
         )
         for gateway in listed
         for one in gateway.surface()
-        if hasattr(one.operation.command, "notice_topic")
+        if issubclass(one.operation.command, Noticed)
     }
     contracts: dict[str, dict[str, Any]] = {}
     for alias in sorted(published):

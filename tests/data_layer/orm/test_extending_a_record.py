@@ -16,7 +16,7 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework
 from sincpro_framework.context.adapters.stores import InMemoryContexts
-from sincpro_framework.data_layer import exceptions as data_exceptions
+from sincpro_framework.data_layer.exceptions import ProgrammingError, StaleAggregate
 from sincpro_framework.data_layer.orm import (
     Consolidated,
     Orphans,
@@ -251,7 +251,7 @@ def test_a_record_in_hand_as_a_module_s_class_says_how_another_module_goes_on(in
             lambda: unit.first(Fiscal, its_own),
             lambda: unit.fetch_all(Fiscal, its_own),
         ):
-            with pytest.raises(data_exceptions.ProgrammingError, match=how):
+            with pytest.raises(ProgrammingError, match=how):
                 read()
 
         assert unit.extend(delivery, Fiscal).code == "A1"
@@ -288,9 +288,7 @@ def test_a_change_nobody_saved_is_never_let_go_of_for_another_object(in_tables):
 
     with store.context() as unit:
         unit.get(Order, "1").number = "N2"
-        with pytest.raises(
-            data_exceptions.ProgrammingError, match="change and save that one"
-        ):
+        with pytest.raises(ProgrammingError, match="change and save that one"):
             unit.save(outside)
 
 
@@ -343,7 +341,7 @@ def test_a_field_the_other_module_does_not_have_is_saved_first(in_tables):
         delivery = unit.extend(unit.get(in_tables.Order, "1"), in_tables.OrderDelivery)
         delivery.route = "north"
 
-        with pytest.raises(data_exceptions.ProgrammingError, match="route.*save it first"):
+        with pytest.raises(ProgrammingError, match="route.*save it first"):
             unit.extend(delivery, in_tables.OrderFiscal)
 
 
@@ -380,7 +378,7 @@ def test_a_delivery_a_filter_leaves_out_is_not_taken_as_one_from_another_class(o
     fiscal = store.get(order_of.OrderFiscal, "1")
 
     with DataFilters.applied(OnlyWhere(OrderDelivery, "route", "south")):
-        with pytest.raises(data_exceptions.ProgrammingError, match="outside the data filter"):
+        with pytest.raises(ProgrammingError, match="outside the data filter"):
             store.extend(fiscal, OrderDelivery)
 
     with DataFilters.applied(OnlyWhere(OrderDelivery, "route", "north")):
@@ -393,7 +391,7 @@ def test_an_order_is_not_extended_by_a_change_that_makes_it_answer_the_filter(or
     order.number = "N2"
 
     with DataFilters.applied(OnlyWhere(Order, "number", "N2")):
-        with pytest.raises(data_exceptions.StaleAggregate):
+        with pytest.raises(StaleAggregate):
             store.extend(order, order_of.OrderDelivery)
 
     assert type(store.get(Order, "1")) is Order
@@ -421,12 +419,12 @@ def test_a_record_saved_or_removed_since_it_was_read_is_not_extended(in_tables):
     second.number = "N2"
     store.save(second)
 
-    with pytest.raises(data_exceptions.StaleAggregate, match="version 1, stored 2"):
+    with pytest.raises(StaleAggregate, match="version 1, stored 2"):
         store.extend(first, in_tables.OrderDelivery)
     assert store.get(in_tables.OrderDelivery, "1") is None
 
     store.remove(store.get(Order, "1"))
-    with pytest.raises(data_exceptions.StaleAggregate, match="stored None"):
+    with pytest.raises(StaleAggregate, match="stored None"):
         store.extend(third, in_tables.OrderDelivery)
 
 
@@ -434,5 +432,5 @@ def test_a_record_saved_or_removed_since_it_was_read_is_not_extended(in_tables):
 def test_a_class_that_does_not_extend_the_record_is_refused(in_tables, wanted):
     order: Any = in_tables.store.get(in_tables.Order, "1")
 
-    with pytest.raises(data_exceptions.ProgrammingError, match="not mapped as an extension"):
+    with pytest.raises(ProgrammingError, match="not mapped as an extension"):
         in_tables.store.extend(order, getattr(in_tables, wanted))

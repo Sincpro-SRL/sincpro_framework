@@ -57,7 +57,7 @@ from sincpro_framework.plugins.auth.grants.adapters.stores import InMemoryGrants
 from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
 
 
-class P(Permission):
+class BillingPermission(Permission):
     READ = "billing.invoice.read"
     APPROVE = "billing.payment.approve"
 
@@ -73,21 +73,29 @@ class Recorder:
 
 
 invoicing = Privilege("invoicing", "Invoicing")
-clerk = Role("billing.clerk", "Clerk", grants={P.READ}, privilege=invoicing, sequence=10)
+clerk = Role(
+    "billing.clerk",
+    "Clerk",
+    grants={BillingPermission.READ},
+    privilege=invoicing,
+    sequence=10,
+)
 approver = Role(
     "billing.approver",
     "Approver",
-    grants={P.APPROVE},
+    grants={BillingPermission.APPROVE},
     implies=(clerk,),
     privilege=invoicing,
     sequence=20,
 )
-catalog = GrantCatalog([approver], entitlements=[Entitlement("payments", gates={P.APPROVE})])
+catalog = GrantCatalog(
+    [approver], entitlements=[Entitlement("payments", gates={BillingPermission.APPROVE})]
+)
 ADMIN = Identity.user(
     "user:admin",
     tenant="bo",
     roles={"billing.approver", "billing.clerk"},
-    permissions={P.READ, P.APPROVE},
+    permissions={BillingPermission.READ, BillingPermission.APPROVE},
 )
 """The administrator of tenant bo — it holds what it gives."""
 
@@ -146,11 +154,11 @@ class CommandApprove(DataTransferObject):
 
 
 def guarded(audit: Recorder, when_denied: WhenDenied = WhenDenied.RAISE) -> UseFramework:
-    auth = AccessControl[P](publisher=audit)
+    auth = AccessControl[BillingPermission](publisher=audit)
     bus = UseFramework("audited-billing", log_after_execution=False)
 
     @bus.feature(CommandApprove)
-    @auth.requires(P.APPROVE, when_denied=when_denied)
+    @auth.requires(BillingPermission.APPROVE, when_denied=when_denied)
     class Approve(Feature):
         def execute(self, dto: CommandApprove) -> None:
             return None
@@ -162,7 +170,9 @@ def guarded(audit: Recorder, when_denied: WhenDenied = WhenDenied.RAISE) -> UseF
 def test_a_refused_call_is_published_with_what_it_lacked() -> None:
     audit = Recorder()
     bus = guarded(audit)
-    with security.as_identity(Identity.user("user:ana", tenant="bo", permissions={P.READ})):
+    with security.as_identity(
+        Identity.user("user:ana", tenant="bo", permissions={BillingPermission.READ})
+    ):
         with pytest.raises(PermissionDenied):
             bus(CommandApprove(number="F-1"))
     with pytest.raises(Unauthenticated):
@@ -191,7 +201,7 @@ def test_a_skipped_call_is_not_a_refusal_to_audit() -> None:
 
 def test_an_every_call_refusal_is_published_too() -> None:
     audit = Recorder()
-    auth = AccessControl[P](publisher=audit)
+    auth = AccessControl[BillingPermission](publisher=audit)
     auth.every_call(lambda call: False, name="ledger open")
     bus = UseFramework("closed-ledger", log_after_execution=False)
 

@@ -17,7 +17,7 @@ from sincpro_framework.common.failures import refined_failure_kind
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.data_layer.store.adapters.memcached import MemcachedKeyValue
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
-from sincpro_framework.data_layer.store.domain import exceptions as store_exceptions
+from sincpro_framework.data_layer.store.domain.exceptions import StoreUnavailable
 from sincpro_framework.test_environment.unit import KeyValueStoreContract
 
 
@@ -234,7 +234,7 @@ class _DeadClient:
 def test_a_store_that_does_not_answer_is_unavailable_with_the_drivers_error_as_its_cause(
     store: KeyValueStore,
 ):
-    with pytest.raises(store_exceptions.StoreUnavailable) as raised:
+    with pytest.raises(StoreUnavailable) as raised:
         store.get_many(["a"])
 
     assert refined_failure_kind(raised.value) is exceptions.FailureKind.UNAVAILABLE
@@ -246,7 +246,7 @@ def test_from_url_builds_a_client_that_fails_fast():
     kwargs = store.client.connection_pool.connection_kwargs
 
     started = time.monotonic()
-    with pytest.raises(store_exceptions.StoreUnavailable):
+    with pytest.raises(StoreUnavailable):
         store.get("anything")
 
     assert kwargs["socket_timeout"] == kwargs["socket_connect_timeout"] == 0.5

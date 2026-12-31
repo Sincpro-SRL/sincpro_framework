@@ -13,9 +13,7 @@ from sincpro_framework.entrypoints.services.architecture_facts import (
     UseCaseKind,
     is_generated,
 )
-from sincpro_framework.interactions.entrypoint.problems import (
-    find_problems as interaction_problems,
-)
+from sincpro_framework.interactions.entrypoint.problems import find_interaction_problems
 from sincpro_framework.plugins.auth.access_control.entrypoint.access_control import (
     AccessControl,
 )
@@ -317,7 +315,7 @@ def problems_of(
     guards: dict[int, AccessControl[Any]] = {}
     tenancies: dict[int, Tenancy] = {}
     for bus in buses:
-        problems += interaction_problems(bus)
+        problems += find_interaction_problems(bus)
         guard = AccessControl.of(bus)
         if guard is not None:
             guards.setdefault(id(guard), guard)

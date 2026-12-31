@@ -15,7 +15,8 @@ from sincpro_framework.bus_pipeline.interceptors.interceptor import (
     InterceptorRegistration,
     interceptors_for,
 )
-from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, name_of, ordered
+from sincpro_framework.common.naming import qualified_name
+from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, ordered
 
 if TYPE_CHECKING:
     from sincpro_framework.bus import FrameworkBus
@@ -103,7 +104,7 @@ class BusInterceptorsMixin:
                         sequence=sequence,
                         subclasses=subclasses,
                     )(interceptor),
-                    f"interceptor {name_of(interceptor)}",
+                    f"interceptor {qualified_name(interceptor)}",
                 )
             return interceptor
 
@@ -116,7 +117,7 @@ class BusInterceptorsMixin:
             self._interceptors_off.append(interceptor)
             self._registered(
                 lambda bus: bus.without_interceptor(interceptor),
-                f"switching off interceptor {name_of(interceptor)}",
+                f"switching off interceptor {qualified_name(interceptor)}",
             )
 
     def _ordered_interceptors(
@@ -139,15 +140,15 @@ class BusInterceptorsMixin:
             )
             if set(wraps) != set(wrapped):
                 self.logger.warning(
-                    f"interceptor {name_of(replacement)} replaces {name_of(chain[-1])} but wraps "
+                    f"interceptor {qualified_name(replacement)} replaces {qualified_name(chain[-1])} but wraps "
                     f"{', '.join(one.__name__ for one in wraps) or 'every Command'}, where that "
                     f"one wrapped {', '.join(one.__name__ for one in wrapped) or 'every Command'}"
                 )
             self.logger.info(
-                f"interceptor {name_of(chain[-1])} is replaced by {name_of(replacement)}"
+                f"interceptor {qualified_name(chain[-1])} is replaced by {qualified_name(replacement)}"
             )
         for switched_off in result.off:
-            self.logger.info(f"interceptor {name_of(switched_off)} is switched off")
+            self.logger.info(f"interceptor {qualified_name(switched_off)} is switched off")
         return [by_interceptor[one] for one in result.items]
 
     def _call_of(self, item: Intercepting) -> InterceptorCall:

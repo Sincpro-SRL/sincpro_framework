@@ -14,7 +14,7 @@ from structlog.testing import capture_logs
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Criteria, Specification
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import ChecksFailed
 
 from .engines import ENGINES, fresh
 from .form_models import (
@@ -109,7 +109,7 @@ def test_the_record_assigned_beside_its_key_computes_and_judges(store: Store):
     order = read_whole(store)
     order.customer_id, order.customer = "poor", store.get(Customer, "poor")
     line_of(order, "l1").quantity = 30
-    with pytest.raises(ddd_exceptions.ChecksFailed, match="Poor buys up to 100"):
+    with pytest.raises(ChecksFailed, match="Poor buys up to 100"):
         store.save(order)
 
 

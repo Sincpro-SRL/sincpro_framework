@@ -37,6 +37,7 @@ LAYERED = [
     "entrypoints/desktop/core",
     "entrypoints/desktop/delivery",
     "entrypoints",
+    "entrypoints/adapters/cron",
     "event_driven",
     "observability/metrics",
     "plugins/pipelines",

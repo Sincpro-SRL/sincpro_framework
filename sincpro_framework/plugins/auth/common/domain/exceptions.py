@@ -21,7 +21,6 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Any
 
-from sincpro_framework.common.failures.problem import Problem
 from sincpro_framework.exceptions import (
     ClientError,
     ExternalServiceError,
@@ -29,6 +28,7 @@ from sincpro_framework.exceptions import (
     ProgrammingError,
     ServiceUnavailableError,
 )
+from sincpro_framework.problem import Problem
 
 
 class AuthError(ClientError):

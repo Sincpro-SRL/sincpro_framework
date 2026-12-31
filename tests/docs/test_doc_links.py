@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from tests.spelled_files import is_there_as_written
+
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
 
@@ -41,7 +43,7 @@ def test_local_documentation_links_resolve():
             if url.scheme or url.netloc:
                 continue
             target = (page.parent / unquote(url.path)).resolve() if url.path else page
-            if not target.is_relative_to(ROOT) or not target.exists():
+            if not target.is_relative_to(ROOT) or not is_there_as_written(target, ROOT):
                 problems.append(f"{page.relative_to(ROOT)}: missing local target {href}")
             elif url.fragment and target.is_file() and target.suffix == ".md":
                 if target not in targets:
