@@ -34,7 +34,7 @@ ONE_NAME = re.compile(r"`([A-Z]\w+)`")
 TREE = re.compile(
     r"\*\*In the framework\*\* \(`(sincpro_framework/[\w/]*)`.*?```text\n(.*?)```", re.S
 )
-FILE = re.compile(r"(?<![\w/])([a-z_]+\.py)\b")
+FILE = re.compile(r"(?<![\w./])((?:[a-z_]+/)*[a-z_]+\.py)\b")
 LONGEST_CALL = 600
 
 
@@ -71,18 +71,18 @@ def _options(called: Any) -> set[str] | None:
 
 def _named_options(text: str, start: int) -> set[str]:
     """The options named by the call whose parenthesis opens before `start`: `limit` of `limit=20`.
-    With spaces, `total = 20` is a condition written as SQL does, and names none."""
-    depth = 1
-    for position in range(start, min(len(text), start + LONGEST_CALL)):
-        depth += {"(": 1, ")": -1}.get(text[position], 0)
-        if depth == 0:
-            written = text[start:position].replace("…", "...")
-            try:
-                call = ast.parse(f"call({written})", mode="eval").body
-            except SyntaxError:
-                return set()
-            named = {one.arg for one in getattr(call, "keywords", []) if one.arg}
-            return {one for one in named if f"{one}=" in written}
+    With spaces, `total = 20` is a condition written as SQL does, and names none.
+
+    The call ends at the first parenthesis that leaves it whole: one inside a text or of another call does
+    not."""
+    for closing in re.finditer(r"\)", text[start : start + LONGEST_CALL]):
+        written = text[start : start + closing.start()].replace("…", "...")
+        try:
+            call = ast.parse(f"call({written})", mode="eval").body
+        except SyntaxError:
+            continue
+        named = {one.arg for one in getattr(call, "keywords", []) if one.arg}
+        return {one for one in named if f"{one}=" in written}
     return set()
 
 
@@ -159,13 +159,15 @@ def test_every_member_a_row_gives_to_a_class_is_there() -> None:
 
 
 def test_every_file_a_guide_draws_in_a_package_is_there() -> None:
+    """`node.py`, anywhere in the package. `settings/config.py`, from the package or from its parent."""
     gone = []
     for name, _, text in _shown():
         for folder, drawn in TREE.findall(text):
-            there = {one.name for one in (ROOT / folder).rglob("*.py")}
+            package = ROOT / folder
             gone += [
                 f"{name}: {folder} has no {file}"
                 for file in FILE.findall(drawn)
-                if file not in there
+                if not any(package.rglob(file))
+                and not ("/" in file and (package.parent / file).is_file())
             ]
     assert gone == []

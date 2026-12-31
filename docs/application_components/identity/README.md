@@ -560,7 +560,7 @@ assert auth.verify() == []
 | `@auth.requires(A, B)` | Who meets all of them. Several `requires` add up |
 | `auth.any_of(A, B)` | Who meets one |
 | `auth.role("ledger.manager", …)` | Who holds one of those roles |
-| `auth.rule("its own entry", check)` | Who makes `check(call)` true: it has the `dto`, the `identity`, the `context` and the bus |
+| `auth.rule("its own entry", check)` | Who makes `check(call)` true: it has the `dto`, the `identity`, the `context` and the name of the use case |
 | `auth.by_field("direction", {value: permission})` | It depends on a field of the request |
 | `auth.assurance(methods=…, max_age=…)` | Who signed in with a second factor, or not long ago |
 | `@auth.every_call` | One more question, for every use case of the bus |

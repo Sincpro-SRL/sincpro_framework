@@ -151,7 +151,7 @@ class HostedAt:
             HostedAt.parse("grpc://10.0.0.5:50051?timeout=5")  →  HostedAt(Scheme.GRPC, "10.0.0.5:50051", 5.0)
 
         1. Refused, naming what was written, what no scheme reaches: no scheme or another one, no
-           host, no port, a path, a timeout that is not seconds above zero.
+           host or half of one, no port, a path, a timeout that is not seconds above zero.
         2. A warning for an option it does not know; the address still serves.
         3. Final: the address — `timeout` 30 seconds when not said; no circuit breaker unless
            `circuit_breaker=on`, then 5 failures and 30 seconds open unless `circuit_breaker_failures` /
@@ -163,7 +163,10 @@ class HostedAt:
                 f"{written!r} names no scheme — write grpc://{written or '<host>:<port>'} "
                 "(or grpcs://, http://, https://)"
             )
-        parts = urlsplit(written)
+        try:
+            parts = urlsplit(written)
+        except ValueError as error:
+            raise exceptions.InvalidAddress(f"{written!r}: {error} — {WRITE}") from None
         if parts.scheme not in tuple(Scheme):
             raise exceptions.InvalidAddress(
                 f"{written!r}: {parts.scheme or 'no scheme'!r} is not a scheme a context is "

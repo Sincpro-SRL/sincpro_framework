@@ -51,8 +51,15 @@ def test_a_misspelt_entry_of_the_conf_file_is_refused_when_it_is_loaded():
     assert where == {"context_map.0.context", "context_map.0.contxt"}
 
 
+@pytest.mark.parametrize(
+    ("written", "said"),
+    [
+        ("grcp://b:1", r"'grcp://b:1': 'grcp' is not a scheme"),
+        ("grpc://[::1:50051", r"'grpc://\[::1:50051': Invalid IPv6 URL"),
+    ],
+)
 def test_a_wrong_address_of_the_conf_file_is_refused_by_the_first_bus_naming_its_path(
-    monkeypatch,
+    monkeypatch, written, said
 ):
     monkeypatch.delenv("SINCPRO_CONTEXT_MAP", raising=False)
     monkeypatch.setattr(
@@ -60,15 +67,12 @@ def test_a_wrong_address_of_the_conf_file_is_refused_by_the_first_bus_naming_its
         "context_map",
         [
             ContextAddress(context="catalog", at="grpc://c:2"),
-            ContextAddress(context="billing", at="grcp://b:1"),
+            ContextAddress(context="billing", at=written),
         ],
     )
     _configured.cache_clear()
     try:
-        with pytest.raises(
-            exceptions.InvalidAddress,
-            match="context_map.1.at: 'grcp://b:1': 'grcp' is not a scheme",
-        ):
+        with pytest.raises(exceptions.InvalidAddress, match=f"context_map.1.at: {said}"):
             UseFramework("planning")
     finally:
         _configured.cache_clear()
@@ -127,6 +131,10 @@ def test_an_unknown_option_is_a_warning_and_the_address_still_serves(caplog):
         ("grpc://b:1/billing", "a path (/billing) is not part of a context's address"),
         ("http://b:1?timeout=abc", "timeout=abc is not a number of seconds"),
         ("grpc://b:1?timeout=0", "a timeout of 0s never answers"),
+        (
+            "grpc://[::1:50051",
+            "'grpc://[::1:50051': Invalid IPv6 URL — write grpc://<host>:<port>",
+        ),
     ],
 )
 def test_an_address_no_wire_reaches_is_refused_saying_what_to_write(written, said):

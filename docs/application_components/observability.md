@@ -1,7 +1,7 @@
 # Observability
 
 Every bus instruments itself. Each use case run leaves a span, a duration metric, log lines and,
-when it fails, one error report, all carrying the same keys. Installing an extra and setting an
+when it fails, one error report, all from the same context. Installing an extra and setting an
 environment variable only decides where those signals go. This page explains what is emitted, how
 one failure is judged the same on every signal, and how an operator moves from a symptom to the
 execution that caused it.

@@ -192,6 +192,20 @@ with security.as_system("support takes ana down a level"):
 assert calling_from("billing-web").permissions == {BillingPermission.READ}       # from this call on
 ```
 
+### The roles that a token brings
+
+Who issues the token writes them. With nothing said, one that is called as a role of the catalog **is** that
+role. When somebody else issues it, a `RoleMapping` says which ones count here, and as what.
+
+```python
+eva = Identity.user("user:eva", tenant="bo", roles={"app:billing", "billing.manager"})     # her token's
+
+assert BillingPermission.ISSUE in Grants(catalog, store=store).resolve(eva).permissions    # by its name
+
+mapped = Grants(catalog, store=store, role_mapping=RoleMapping({"app:billing": "billing.clerk"}))
+assert mapped.resolve(eva).permissions == {BillingPermission.READ}       # what the mapping names, alone
+```
+
 ### A role made on the screen
 
 ```python
@@ -247,14 +261,15 @@ assert [one.key for one in grants.defined("bo")] == ["cash.viewer"]     # of bo
 |---|---|
 | `store`, or a part of it: `assignments`, `definitions`, `revocations` | The store of the [context](../../core/context.md#store-sections), section `auth`. `DatabaseGrants` puts what was given in tables of the project |
 | `administration` | `DelegatedAdministration()`: as above. `DelegatedAdministration(superadmin=…)` names who administers every company; `UnrestrictedAdministration()` lets who reaches the screen give anything |
-| `role_mapping`, `scope_limit`, `entitlements` | Roles of the token are not read, scopes cut nothing, and nothing is held back |
+| `role_mapping` | A role of the token counts by its name: one that is called as a role of the catalog is that role. With a `RoleMapping`, only the ones it names, as what it says |
+| `scope_limit`, `entitlements` | Scopes cut nothing, and nothing is held back |
 | `publisher` | Changes are not told. With one: `RoleAssigned`, `RoleUnassigned`, `LevelChanged`, `RoleDefined`, `RoleChanged`, `RoleRemoved`, `TenantEntitled`, `EntitlementWithdrawn` |
 | `check_interval` | A replica reads the roles made on another one within a second |
 
 ### When a role changes and people hold it
 
-What it gives is theirs from the next call, and a token that carries permissions is renewed. It is refused only
-for what the catalog says:
+What it gives is theirs from the next call. A token that carries its permissions inside is refused, and its
+client renews it. The change itself is refused only for what the catalog says:
 
 | Refused | Because |
 |---|---|
@@ -269,7 +284,9 @@ for what the catalog says:
   [domain](../../core/domain.md). Which invoices are seen, of [row and field rules](../../core/persistence/access.md).
 - **It does not sign anybody in.** It receives who is calling from [authentication](authentication.md).
 - **It makes no permission up.** On the screen, roles are made of the permissions the code declares.
-- **A role in a token of another system is worth nothing by itself.** `RoleMapping` says what each one is here.
+- **It does not know which roles of a token are yours.** Who issues the token writes them, and one that is
+  called as a role of the catalog is that role. When somebody else issues it, `RoleMapping` says which ones
+  count here.
 
 [Grants](../../../sincpro_framework/plugins/auth/grants/entrypoint/grants.py) ·
 [Catalog](../../../sincpro_framework/plugins/auth/grants/domain/catalog.py) ·

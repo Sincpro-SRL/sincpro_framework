@@ -243,7 +243,7 @@ assert till.headers_for(charge)["authorization"].startswith("Bearer at-")
 
 | Name | |
 |---|---|
-| `call_with_credentials(source, request, send)` | `send` with its headers. On a 401, once more with other ones |
+| `call_with_credentials(source, request, send)` | `send` with its headers. On a 401, once more with new ones; a fixed key has no others, and is not tried again |
 | `httpx_auth(source, tenant)`, `requests_auth(source, tenant)` | The same, for a client of those libraries |
 | `source.headers_for(request)` | The headers, and nothing is sent |
 | `OutgoingRequest(url, method, body, tenant, identity)` | What it is for: some sources sign it |

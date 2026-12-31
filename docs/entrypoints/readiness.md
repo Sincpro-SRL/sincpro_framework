@@ -149,7 +149,7 @@ assert TestClient(rpc.app()).get("/readyz").status_code == 200
 
 | Wire | Alive | Ready |
 |---|---|---|
-| `RestGateway`, `RestGateway`, `RpcGateway` | `GET /healthz` | `GET /readyz` |
+| `RestGateway`, `RpcGateway` | `GET /healthz` | `GET /readyz` |
 | `GrpcGateway` | the channel is open | `grpc.health.v1.Health`, from the same checks ([gRPC](grpc.md)) |
 
 `health_path=` and `ready_path=` of `app()` move them, and `None` serves none. Neither is in the OpenAPI

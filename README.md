@@ -369,12 +369,12 @@ It has two halves, and one object reaches both.
 
 - **What is known** of the call: who is calling, for which tenant, in which language, as part of what, and
   whatever a project adds. It is said once, at the entrance. A use case, a hook, a repository or an adapter
-  reads it, with nothing passed to it. Two calls at once never see each other's, and every log, span, metric
-  and error report carries it.
+  reads it, with nothing passed to it. Two calls at once never see each other's. Every log, span and error
+  report says the tenant, the user and the execution, and every metric, the tenant.
 - **What is saved**, and outlives the call: the cache, the idempotency records, the drafts, the sessions, the
   interactions, the runs of the pipelines, the notices, the leases, the circuits, the rate limits, what
   access control stores and the publications of files. With nothing said it is the memory of this process.
-  One line puts all of it in the store every replica shares.
+  One line puts all of it in the store every replica shares, and a bounded context may have one of its own.
 
 ```python
 from sincpro_framework.context import store_context_in, use_context
@@ -395,9 +395,10 @@ class Pay(Feature):
 store_context_in(RedisKeyValue(redis))
 ```
 
-It is a tree: the process, the bounded context, the entrance, each execution, each block. What one says never
-changes what its caller sees. The levels, what each component saves and what happens when the store does not
-answer are in [Execution context](docs/core/context.md).
+It is a tree: the process, the bounded context, the entrance, each execution, each block. What a block says, or
+a use case with `set`, is for what runs inside: whoever called never sees it. `self.context["key"] = value` is
+for the whole call, and there they do. The levels, what each component saves and what happens when the store
+does not answer are in [Execution context](docs/core/context.md).
 
 #### Propagating context into a `ThreadPoolExecutor`
 
