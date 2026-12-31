@@ -51,7 +51,10 @@ MONEY = ROOT / "docs" / "core" / "money.md"
 BY_TENANT = ROOT / "docs" / "core" / "by-tenant.md"
 AUTH = ROOT / "docs" / "application_components" / "identity" / "README.md"
 AUTH_CHOOSING = ROOT / "docs" / "application_components" / "identity" / "choosing.md"
-AUTH_SERVER = ROOT / "docs" / "application_components" / "identity" / "authentication.md"
+AUTHENTICATION = ROOT / "docs" / "application_components" / "identity" / "authentication.md"
+AUTHORIZATION_SERVER = (
+    ROOT / "docs" / "application_components" / "identity" / "authorization-server.md"
+)
 AUTH_GRANTS = ROOT / "docs" / "application_components" / "identity" / "grants.md"
 AUTH_CLIENT = ROOT / "docs" / "application_components" / "identity" / "oauth-client.md"
 AUTH_ACCOUNTS = ROOT / "docs" / "application_components" / "identity" / "accounts.md"
@@ -121,7 +124,8 @@ def _failing_line(error: Exception, path: Path) -> int:
         BY_TENANT,
         AUTH,
         AUTH_CHOOSING,
-        AUTH_SERVER,
+        AUTHENTICATION,
+        AUTHORIZATION_SERVER,
         AUTH_GRANTS,
         AUTH_CLIENT,
         AUTH_ACCOUNTS,

@@ -1,16 +1,71 @@
-# Accounts owned by the service
+# Accounts of the service
 
-Choose this surface when the application keeps its own account records and issues or manages its own credentials. The host composes the required stores and providers and exposes the lifecycle operations it owns.
+When an application has users of its own, with a password, a link by mail or a code of the phone, somebody has
+to hash, lock, sign and renew. These pieces do that and nothing else. The user stays an entity of the project,
+in a table of the project and with its own screens.
 
-## Who owns the account lifecycle?
+## The problem: two thousand members
 
-Account provisioning, credential verification and permission checks answer different questions. A host that keeps accounts locally takes responsibility for their lifecycle. In a deployment that delegates sign-in, the external identity still needs a mapping to the local actor and its permissions. Choose the ownership model before composing providers.
+An association has two thousand members who pay their dues on its page. They are nobody's employees, and an
+identity provider for them is one more system to pay for and to run. So the application stores their passwords,
+and it works, until one of these happens:
 
-Account enablement, credential expiry, refresh, session termination and revocation are separate state transitions. Verify persistence and revocation behavior across replicas before depending on a local example for a deployment.
+- A copy of the table gets out. A password hashed with something fast is read in one night.
+- Somebody tries the thousand most common passwords against each member.
+- The page answers *there is no such member*, and now they know who is one.
+- A member changes the password because somebody else has it. The other one goes on inside, with the token they
+  already had.
 
-## Executable examples
+## The engineering concept
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+- A password is stored as a **slow hash** with a salt of its own. The
+  [guide of OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) says which
+  ones, and how slow.
+- A sign-in that fails [says one thing](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html),
+  whatever failed, and guessing has a limit.
+- The client has two tokens. The one of each call ends in minutes, and the
+  [refresh token](https://www.rfc-editor.org/rfc/rfc6749) gets another. It is
+  [changed in each use](https://www.rfc-editor.org/rfc/rfc9700), so one that arrives twice says that two have it.
+- A second factor is a [code that changes every 30 seconds](https://www.rfc-editor.org/rfc/rfc6238), worked out
+  from a secret that only the phone and the service have.
+
+## How the industry solves it, and the alternatives
+
+| Approach | How | Trade-off |
+|---|---|---|
+| An identity provider: [Keycloak](https://www.keycloak.org/documentation), [Auth0](https://auth0.com/docs) | It has the users, the screens and the tokens | The right one for employees, and for one sign-in over many applications. It is one more system. With it, a service only [reads its tokens](authentication.md) |
+| The user of the framework, as [Django's](https://docs.djangoproject.com/en/stable/topics/auth/passwords/) | A table, forms and the hash, ready | It works on the first day. The user is the framework's, and it is extended |
+| By hand, with a library of hashes | What the project needs | The hash is the easy part. The time a wrong name takes, the lock and the second use of a token are what is forgotten |
+
+## How Sincpro does it, and why
+
+- **The user is the project's.** There is no table of users, no screen and no form here. A sign-in is a use
+  case that uses these pieces.
+- **A name that nobody has takes as long as a wrong password**, and is answered the same.
+- **One attempt at a time for each name, and five in all.** A thousand at once are not a thousand guesses: each
+  one waits for its turn, and the lock counts them.
+- **The token of each call lasts ten minutes, and the session behind it, weeks.** Ending the session ends all
+  its tokens at once, on every replica.
+- **What a session works on is said by the service, not by its token.** A person who changes company goes on
+  with the token they have.
+- **The keys change with nobody signing in again.** The new one signs and both are accepted.
+
+```mermaid
+sequenceDiagram
+    participant Person
+    participant Case as SignIn, a use case of the project
+    participant Issuer as TokenIssuer
+    Person->>Case: name and password
+    Case->>Case: is it locked? is the hash right?
+    Case->>Issuer: issue(identity)
+    Issuer-->>Person: a token for 10 minutes, and one to renew it
+    Person->>Issuer: refresh(token), when it ends
+    Issuer-->>Person: two new ones, of the same session
+    Person->>Issuer: revoke(token): signs out
+    Note over Issuer: every token of the session ends now
+```
+
+## Executable example
 
 ### Passwords
 
@@ -147,9 +202,8 @@ except Unauthenticated as refused:
 
 ### A refresh token used again
 
-Each refresh answers a new refresh token. The one before arrives again when two clients share a
-credential, when a client lost the answer, or when somebody stole it: the server sees the same
-thing. `when_reused` says what it gets.
+The one before arrives again when two clients share a credential, when a client lost the answer, or when
+somebody stole it: the service sees the same thing. `when_reused` says what it gets.
 
 ```python
 from sincpro_framework.plugins.auth.accounts import WhenReused
@@ -182,36 +236,11 @@ except Unauthenticated as refused:
     assert refused.reason == "refresh token reused: the session was revoked"
 ```
 
-| `when_reused` | The call that brings it | The session |
-|---|---|---|
-| `WhenReused.ACCEPT`, when nothing is said | a new pair | goes on for everybody who has it |
-| `WhenReused.REFUSE` | 401, once `reuse_grace` passed | goes on for whoever has the newest token |
-| `WhenReused.REVOKE_SESSION` | 401, once `reuse_grace` passed | ends for everybody; needs `revocations=` |
-
-- Two sign-ins are two sessions. None of these options lets one reach the other.
-- A token refused is told to `publisher=` as `RefreshTokenReused`, with `session_revoked`.
-- To end sessions on purpose there is `revoke`, `revoke_session` and `revoke_subject`.
-
-### Changing the signing keys
-
-```python
-from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
-
-shared_secret = SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"})
-published = SigningKeys.private({"2026-12": PrivateKey.generate("ES256").pem()})
-keys = published.accepting(shared_secret)        # signs with the new one, accepts both
-```
-
-Give `keys` to the issuer and nobody signs in again. Drop `accepting` once the last token of the
-old key expired. A verifier of the project's own does the same with
-`KeySources(Jwks(...), SharedSecrets(...))`.
-
 ### What a session holds, and the tenant it works in
 
-A person who works in several companies signs in once and chooses the company as they go. The
-client is not always the service's own: an MCP connector or a third-party app refreshes its token
-by itself and never says which company. So the server moves the session, and the token the client
-already has follows it.
+A person who works in several companies signs in once and chooses as they go. The client is not always of the
+service: an MCP connector renews its token by itself and never says which company. So the service moves the
+session, and the token the client already has follows it.
 
 ```python
 from sincpro_framework.plugins.auth.accounts.adapters.session_attributes import (
@@ -250,31 +279,18 @@ refreshed = platform.refresh(opened.refresh_token.get_secret_value())     # name
 assert platform.sessions_of("user:ana")[0].tenant == "globex"
 ```
 
-| To move a session | Who asks | When it holds |
-|---|---|---|
-| `switch_tenant(session, subject, tenant)` | the server, from a use case | the next call, with any token of the session |
-| `refresh(token, tenant=...)`, `tenant` on the token endpoint's form | a client that knows the companies | the same |
-| `self.tenancy.switch_session(tenant)`, the built-in `SwitchTenant` | a use case on a bus with [tenancy](tenancy.md#switching-tenant) | the same, judged by the catalog too |
+### Changing the signing keys
 
-- The tenant must be one the subject is a member of: `PermissionDenied` otherwise. A session that
-  ended, or is someone else's, is `Unauthenticated`. Neither changes anything.
-- Roles and permissions the sign-in gave hold in its own tenant only. In the new one they are what
-  the resolvers answer. Guard the use case with `auth.assurance` when a company asks for a second
-  factor.
-- `claims` of the identity signed in are what the session holds on the server; no token carries
-  them. A resolver of the project's own runs after they are read, in the active tenant: that is
-  where one credential per company is picked.
-- `update_session` writes the attributes named and leaves the others. A refresh at the same time
-  extends the session and writes none of them, so neither change is lost.
-- `TenantSwitched` is told with both tenants.
+```python
+from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
 
-**Why the server's record wins over the token.** The other way is to refuse the session's access
-tokens so the client refreshes into the new tenant. The conversation in progress then gets a 401,
-and how it recovers is up to each client; a second conversation on the same session goes on in the
-old tenant until its own token is refused. With one record there is one answer, for every token
-and every replica, at the cost of the read that brings the attributes back. A service that checks
-the signature alone, without this store, reads the tenant the token names until it is refreshed —
-`access_ttl`, ten minutes by default.
+shared_secret = SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"})
+published = SigningKeys.private({"2026-12": PrivateKey.generate("ES256").pem()})
+keys = published.accepting(shared_secret)        # signs with the new one, accepts both
+```
+
+The issuer is given `keys`, and `accepting` is taken out when the last token of the old one ended. Who verifies
+with something of the project's does the same with `KeySources(Jwks(…), SharedSecrets(…))`.
 
 ### Links that work once, and a second factor
 
@@ -339,3 +355,84 @@ on_database = TokenIssuer(
 assert on_database.issue(Identity.user("user:ana")).refresh_token is not None
 assert DatabaseKeyValue(database, key_values).sweep_expired() == 0   # what a cron runs
 ```
+
+## Reference
+
+### The pieces
+
+| Name | What it does |
+|---|---|
+| `PasswordHasher(scheme, scrypt, legacy)`, in `adapters.password_hasher` | `.hash`, `.verify` and `.needs_rehash`. argon2id with the extra `[argon2]`, scrypt without it. `legacy` reads the hashes of another system, and they are hashed again at each sign-in |
+| `LoginAttempts(store, max_failures=5, failure_ttl, lock_ttl)` | `with attempts.attempt(name)`: its turn, or `RateLimited` with the time that is left. Fifteen minutes both |
+| `OneTimeTokens(store)` | `.issue(purpose, subject, ttl)`, `.redeem(purpose, token)`: a link that works once |
+| `Totp(issuer, store)` | `.new_secret()`, `.provisioning_uri(secret, name)` for the code the phone reads, `.verify(secret, code, subject)`: once each |
+| `BasicProvider(verifier, attempts)` | A name and a password in each call, for programs. `HashedCredentials` is a few of them, in the configuration |
+| `TokenIssuer(issuer, audience, keys, …)` | The tokens of the service, and the sessions behind them |
+
+A `store` that is not given is the one of the [context](../../core/context.md#store-sections).
+
+### `TokenIssuer`
+
+| Operation | |
+|---|---|
+| `issue(identity, client, assurance)` | A new session: `IssuedTokens`, and `.answer()` is what a client expects |
+| `refresh(token, client, tenant)` | A new pair, of the same session |
+| `revoke(token)`, `revoke_session(session)`, `revoke_subject(subject)` | One session, by its token or its id; every one of a person |
+| `sessions_of(subject)` | Where a person is signed in |
+| `switch_tenant(session, subject, tenant)`, `update_session(session, subject, values)` | What a session works on, and what it holds |
+| `trusted_issuer()`, `jwks()` | What verifies its tokens: `JwtProvider.for_token_issuer(issuer)` |
+
+| Option | With none given |
+|---|---|
+| `access_ttl` | 10 minutes |
+| `idle_ttl`, `session_ttl` | 14 days with no use, and 30 in all. `lifetime_for(…)`, in a subclass, says it for each client or person |
+| `refresh_tokens` | There are none, and the client signs in again. `KeyValueRefreshTokens()` or `DatabaseRefreshTokens(…)` |
+| `revocations` | A token lasts until its time, and `revoke…` says that it needs them |
+| `session_attributes`, `memberships` | A session holds nothing, and changes no company |
+| `reuse_grace` | 10 seconds: the client that lost the answer asks again |
+| `publisher` | Nothing is told. With one: `SignedIn`, `SignedOut`, `SignedOutEverywhere`, `RefreshTokenReused`, `TenantSwitched` |
+
+### What a refresh token used again gets
+
+| `when_reused` | The call that brings it | The session |
+|---|---|---|
+| `WhenReused.ACCEPT`, when nothing is said | A new pair | Goes on for everybody who has it |
+| `WhenReused.REFUSE` | 401, once `reuse_grace` passed | Goes on for whoever has the newest token |
+| `WhenReused.REVOKE_SESSION` | 401, once `reuse_grace` passed | Ends for everybody. It needs `revocations` |
+
+Two sign-ins are two sessions, and none of these lets one reach the other.
+
+### Moving a session to another company
+
+| How | Who asks | From when |
+|---|---|---|
+| `switch_tenant(session, subject, tenant)` | The service, in a use case | The next call, with any token of the session |
+| `refresh(token, tenant=…)`, or `tenant` in the form of the token endpoint | A client that knows the companies | The same |
+| `self.tenancy.switch_session(tenant)`, and the ready-made `SwitchTenant` | A use case of a bus with [tenancy](tenancy.md#switching-tenant) | The same, judged by its catalog too |
+
+- It has to be a company of that person: `PermissionDenied` when it is not, `Unauthenticated` for a session that
+  ended or is somebody else's.
+- The roles that the sign-in gave are of its own company. In the other one, they are what the
+  [roles](grants.md) say.
+- `update_session` writes the values it names and leaves the rest. A refresh at the same moment loses none.
+
+The record of the service wins over the token because the other way is to refuse its tokens, so that the client
+renews into the other company. The conversation in progress then gets a 401, and each client recovers its own
+way. With one record there is one answer for every token and every replica, and it costs a read in each call.
+Who checks the signature alone reads the company of the token until it is renewed, ten minutes at most.
+
+## What it does not do
+
+- **It stores no user.** Who they are, whether they are active and what they are called is of the project.
+- **It sends no mail and no message.** `OneTimeTokens` gives the token, and a use case sends it.
+- **It is no server for the applications of others.** That is the
+  [authorization server](authorization-server.md), which uses these same sessions.
+- **It decides no permission.** It says who somebody is. What they may do is of [grants](grants.md).
+- **The memory of a process is not for a service with replicas.** `InMemoryRefreshTokens` and
+  `InMemoryRevocations` are for a test.
+
+[Token issuer](../../../sincpro_framework/plugins/auth/accounts/entrypoint/token_issuer.py) ·
+[Tests](../../../tests/plugins/auth/test_token_issuer.py) ·
+[Passwords, links and codes](../../../tests/plugins/auth/test_accounts.py) ·
+[Sessions and companies](../../../tests/plugins/auth/test_session_tenants_and_logout.py) ·
+[Sessions with no token](sessions.md)
