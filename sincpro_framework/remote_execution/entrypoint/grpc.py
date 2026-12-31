@@ -31,6 +31,7 @@ from sincpro_framework.remote_execution.adapters.grpc import (
     SERVICE,
     chunks_of,
 )
+from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.failure_codec import FailureCodec
 from sincpro_framework.remote_execution.services.hosted_execution import execute_hosted
 from sincpro_framework.sincpro_logger import logger
@@ -64,7 +65,7 @@ def open_host_handler(contexts: "Mapping[str, UseFramework]") -> Any:
            run, and the caller says so (`ContextOutcomeUnknown`).
         2. The context from the metadata, the chunks joined into the message, the trace and
            the credentials taken from the metadata; executed (`execute_hosted`).
-        3. A `LookupError`: aborted `NOT_FOUND` — this service does not host the context.
+        3. `BoundedContextNotHosted`: aborted `NOT_FOUND`.
         4. Any other failure: logged unless already reported, its module, class and details as
            trailing metadata, aborted `UNKNOWN` — the caller raises it as itself.
         Final: the answer's message in `CHUNK_SIZE` chunks.
@@ -81,7 +82,7 @@ def open_host_handler(contexts: "Mapping[str, UseFramework]") -> Any:
                 {key: value for key, value in metadata if key in TRACE_HEADERS},
                 Credentials.from_headers("service", metadata),
             )
-        except LookupError as error:
+        except exceptions.BoundedContextNotHosted as error:
             call.abort(grpc.StatusCode.NOT_FOUND, str(error))
         except Exception as error:
             if not process.was_reported(error):

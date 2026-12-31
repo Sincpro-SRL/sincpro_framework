@@ -8,6 +8,9 @@
     ContextFailed          the host raised a class this process never imported
     InvalidAddress         an address no wire reaches
 
+What the hosting service raises for a bounded context it does not host is
+`BoundedContextNotHosted`; the caller hears `ContextUnavailable`.
+
 Everything else the hosting service raises arrives as itself: how is
 `remote_execution.domain.failure_codec`. The first three, raised by this process's own
 transport, say `unreached` — what an address's circuit counts; the same classes raised by the
@@ -81,6 +84,11 @@ class ContextUnavailable(Unreachable, ServiceUnavailableError):
 
     retry_after: timedelta | None = None
     """How long to wait before a retry — what is left of an open circuit; a second when unsaid."""
+
+
+class BoundedContextNotHosted(ProgrammingError):
+    """The service that was called does not host that bounded context: the address its caller
+    was given is another service's. Raised before anything runs."""
 
 
 class ContextOutcomeUnknown(Unreachable, OutcomeUnknownError):

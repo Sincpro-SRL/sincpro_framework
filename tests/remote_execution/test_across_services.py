@@ -113,6 +113,10 @@ def _billing(place: str, served: ServedHere) -> UseFramework:
                 raise ProjectError("the invoice series is closed")
             if dto.how == "builtin":
                 raise ValueError("the total is negative")
+            if dto.how == "a key that is not there":
+                {"total": 1}["discount"]
+            if dto.how == "a row that is not there":
+                [][0]
             raise SignerDown("hsm-1", 3)
 
     @billing.feature(CommandSlow)
@@ -223,6 +227,21 @@ def test_any_error_whose_class_is_imported_here_is_raised_as_itself(service_b):
         billing(CommandFail(how="project"))
     with pytest.raises(ValueError, match="total is negative"):
         billing(CommandFail(how="builtin"))
+
+
+@pytest.mark.parametrize(
+    ("how", "raised"),
+    [("a key that is not there", KeyError), ("a row that is not there", IndexError)],
+)
+def test_a_key_or_a_row_missing_inside_a_use_case_is_its_error_not_the_service_away(
+    service_b, how, raised
+):
+    """Both are a `LookupError`, as looking for a bounded context nobody hosts could be told."""
+    address, _served = service_b
+    billing, _ = _service_a(address)
+
+    with pytest.raises(raised):
+        billing(CommandFail(how=how))
 
 
 def test_an_error_whose_constructor_takes_more_than_a_message_arrives_as_itself(service_b):
