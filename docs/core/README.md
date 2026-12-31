@@ -17,7 +17,7 @@ adapters, contexts and databases.
 | Model entities, aggregates and value objects | [Domain model](domain.md), then [money](money.md) and [language](language.md) when they apply |
 | Write a use case | [Features and ApplicationServices](features.md) |
 | Know exactly what happens when a DTO is dispatched | [Execution lifecycle](execution.md) |
-| Pass tenant, user and correlation through nested calls and threads | [Why execution context exists](context-model.md), then [execution context](context.md) |
+| Pass tenant, user and correlation through nested calls and threads | [Execution context](context.md) |
 | Replace a dependency in a test or extend a context from another module | [Composition and extension](composition.md) |
 | Run a policy around many handlers | [Interceptors](interceptors.md) |
 | Answer a failure correctly on every wire | [Failures and error handlers](failures.md) |
@@ -74,8 +74,8 @@ flowchart LR
 |---|---|---|
 | Domain | Entities, aggregates, value objects, events and model metadata | [Domain model](domain.md), [references](references.md), [language](language.md), [money](money.md), [tenant-dependent values](by-tenant.md) |
 | Application execution | DTO registration, Feature dispatch and ApplicationService orchestration | [Use cases](features.md), [execution](execution.md), [async callers](async.md) |
-| Execution scope | Context propagation, providers, concurrency context and store selection | [Context model](context-model.md), [execution context specification](context.md) |
-| Extension points | Dependency injection, interceptors, replacement and execution observations | [Composition](composition.md), [interceptors](interceptors.md), [execution signals](signals.md), [start](incomes.md) and [outcome](outcomes.md) observations |
+| Execution scope | Context propagation, providers, concurrency context and store selection | [Execution context](context.md) |
+| Extension points | Dependency injection, interceptors, replacement and execution observations | [Composition](composition.md), [interceptors](interceptors.md), [execution signals](signals.md) |
 | Failure | Failure taxonomy, translation and handler scope | [Failures](failures.md) |
 | Settings | Typed configuration, sources, cascade and secret values | [Settings](settings.md) |
 | Description | The entities a use case concerns, the operations of a context and its metamodel | [Introspection](introspection.md) |
@@ -95,13 +95,10 @@ flowchart LR
 | [Features and ApplicationServices](features.md) | You declare a use case and its dependencies. |
 | [Execution lifecycle](execution.md) | You need the exact order of steps around a handler. |
 | [Async callers](async.md) | An async host calls synchronous handlers. |
-| [Why execution context exists](context-model.md) | You decide whether a value belongs in the DTO, the context or a dependency. |
-| [Execution context](context.md) | You open, read, store or propagate the context. |
+| [Execution context](context.md) | You open, read, store or propagate the context, or decide whether a value belongs in it. |
 | [Composition and extension](composition.md) | You bind, replace or extend handlers and dependencies. |
 | [Interceptors](interceptors.md) | A policy applies to many operations. |
 | [Execution signals](signals.md) | Something must observe every execution of the process. |
-| [Execution start observations](incomes.md) | A listener reacts as an execution begins. |
-| [Execution outcome observations](outcomes.md) | A listener reacts to completion or failure. |
 | [Failures and error handlers](failures.md) | You classify a failure or turn it into an answer. |
 | [Settings](settings.md) | You add configuration, a secret or an environment variable. |
 | [Introspection](introspection.md) | A screen, a client or an agent has to know which operations a context runs and what they are about. |

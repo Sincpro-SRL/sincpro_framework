@@ -181,7 +181,7 @@ sequenceDiagram
 
 | Mechanism | What it guarantees |
 |---|---|
-| Execution [income or outcome](../core/outcomes.md) | Observation of one call, in process. No delivery. |
+| Execution [start, completion or failure](../core/signals.md) | Observation of one call, in process. No delivery. |
 | `SyncQueue` | The listening buses run in the publishing call. A listener's error reaches the publisher. |
 | `BackgroundQueue` | Another OS process handles the event. The queue is in memory: at most once across a restart. |
 | `Publisher(queue, forwarding=True)` | In order, retried with backoff while the broker is down. Lost if the process stops with messages in line. |

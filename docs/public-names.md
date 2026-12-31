@@ -197,7 +197,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `context_executions` | The one `ContextExecutions` of the process — what the buses and every component beside them use. |
 | `context_propagation` | The one `ContextPropagation` of the process — what every wire and every broker uses. |
 | `context_scopes` | The one `ContextScopes` of the process — what the guards, the hooks and the signals use. |
-| `in_context` | `function`, run in a copy of the context it was wrapped in — whichever thread calls it. |
+| `in_context` | `function`, run in the context it was wrapped in — whichever threads call it, and however many at once. |
 | `requires_context` | The keys a Feature or an ApplicationService cannot run without — checked before its handler, refused with `ContextRequired` when one is missing. |
 | `said_by_caller` | Whether the value of `key` is the caller's own — set by the entrypoint a wire opened, not by code, a provider or a scope. |
 | `store_context_in` | Save what the context saves, for the whole process, on `store` — a `KeyValueStore` (Redis, Valkey, Memcached, DynamoDB) or a `ContextStore` built with a codec of its own. |

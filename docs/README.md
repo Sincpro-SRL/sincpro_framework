@@ -20,7 +20,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Write a use case and understand what happens when it runs | [Features and ApplicationServices](core/features.md), [execution lifecycle](core/execution.md) |
 | Persist aggregates and query them | [Persistence](core/persistence/README.md), then the [billing repository guide](core/persistence/guide.md) |
 | Decide what commits together, and handle concurrency | [Transactions, concurrency and recovery](core/persistence/transactions.md) |
-| Carry tenant, user and correlation through a call | [Why execution context exists](core/context-model.md), then [execution context](core/context.md) |
+| Carry tenant, user and correlation through a call | [Execution context](core/context.md) |
 | Classify and answer failures | [Failures and error handlers](core/failures.md) |
 | Publish operations over HTTP | [FastAPI](entrypoints/fastapi.md), [REST resources](entrypoints/resources.md) |
 | Give an AI agent tools over the business | [MCP](entrypoints/mcp.md) |
@@ -212,13 +212,10 @@ implementations selected at composition time.
 | [Features and ApplicationServices](core/features.md) | How is a use case declared, registered and given its dependencies? |
 | [Execution lifecycle](core/execution.md) | What happens, step by step, when a DTO is dispatched? |
 | [Async callers](core/async.md) | How does an async host call synchronous handlers without blocking its loop? |
-| [Why execution context exists](core/context-model.md) | Why do tenant, actor and trace identity live in a context and not on objects? |
-| [Execution context](core/context.md) | How is the context opened, read, stored and propagated? |
+| [Execution context](core/context.md) | Why do the tenant, the user and the trace live in a context, and how is it opened, read, stored and carried? |
 | [Composition and extension](core/composition.md) | How are dependencies bound, replaced and extended? |
 | [Interceptors](core/interceptors.md) | How does a policy run around many handlers, and in what order? |
 | [Execution signals](core/signals.md) | How does the framework announce that an execution started, completed or failed? |
-| [Execution start observations](core/incomes.md) | What does a listener see when an execution begins? |
-| [Execution outcome observations](core/outcomes.md) | What does a listener see when an execution ends? |
 | [Failures and error handlers](core/failures.md) | How is a failure classified, handled and answered on every wire? |
 | [Settings](core/settings.md) | How is configuration declared, sourced and resolved into typed shapes? |
 | [Introspection](core/introspection.md) | What does a bounded context say of itself, and how is a use case tied to an entity? |

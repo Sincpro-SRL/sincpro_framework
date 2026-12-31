@@ -227,7 +227,7 @@ and a `fresh()` generation hears it too.
 - **Income** (`sincpro_framework.bus_pipeline.incomes`): every Feature and ApplicationService that
   begins emits an `ExecutionStarted` — the DTO as it was handed, the flow's context — after the
   context providers and **before the interceptors**. `@bus.on_start`, `start_listeners.subscribe(fn)`,
-  `bus.publish_starts(to=…)`. Depth: `docs/core/incomes.md`.
+  `bus.publish_starts(to=…)`. Depth: `docs/core/signals.md`.
 - **Outcome** (`sincpro_framework.bus_pipeline.outcomes`): every one that answered emits an
   `ExecutionCompleted` — the DTO, the response; none when an error handler answered for it. When no
   handler answered and the exception reaches the caller, an `ExecutionFailed` goes with it — once,
@@ -237,7 +237,7 @@ and a `fresh()` generation hears it too.
   `bus.publish_failures(to=…)`. Every one of them hears less when told: `use_cases=[Command, ...]`,
   `when=Condition(field="context.tenant_id", value="acme")` (any criteria filter over the event by
   path — `kind`, `dto.amount`, `response.total`; a list must all hold; also as JSON), and the
-  decorator takes them (`@bus.on_failure(use_cases=[...])`). Depth: `docs/core/outcomes.md`.
+  decorator takes them (`@bus.on_failure(use_cases=[...])`). Depth: `docs/core/signals.md`.
 
 **Saying what a write would do** (`from sincpro_framework import DryRunnable, Preview`). A Command that inherits
 `DryRunnable` carries `dry_run: bool = False`; its handler adds `def preview(self, dto) -> Preview`

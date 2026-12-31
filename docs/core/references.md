@@ -149,4 +149,4 @@ it.
 | Chris Richardson, [Distributed Tracing](https://microservices.io/patterns/observability/distributed-tracing.html) | One trace across nested use cases, queues and remote contexts ([execution signals](signals.md)). |
 | Prometheus, [metric and label naming](https://prometheus.io/docs/practices/naming/) | Bounded label sets on execution metrics ([metrics](../application_components/metrics.md)). |
 | Sentry, [releases](https://docs.sentry.io/product/releases/) | The GlitchTip/Sentry release taken verbatim from `APP_RELEASE`. |
-| Python, [`contextvars`](https://docs.python.org/3/library/contextvars.html) | The binding of the current execution context ([context model](context-model.md)). |
+| Python, [`contextvars`](https://docs.python.org/3/library/contextvars.html) | The binding of the current execution context ([execution context](context.md)). |

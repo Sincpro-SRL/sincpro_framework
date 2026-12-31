@@ -27,8 +27,6 @@ FEATURES = ROOT / "docs" / "core" / "features.md"
 ARCHITECTURE = ROOT / "docs" / "core" / "application-architecture.md"
 ERROR_HANDLERS = ROOT / "docs" / "core" / "failures.md"
 CONTEXT = ROOT / "docs" / "core" / "context.md"
-OUTCOMES = ROOT / "docs" / "core" / "outcomes.md"
-INCOMES = ROOT / "docs" / "core" / "incomes.md"
 PIPELINES = ROOT / "docs" / "application_components" / "pipelines.md"
 LEASES = ROOT / "docs" / "application_components" / "reliability" / "leases.md"
 DRAFTS = ROOT / "docs" / "application_components" / "drafts.md"
@@ -104,8 +102,6 @@ def _failing_line(error: Exception, path: Path) -> int:
         ARCHITECTURE,
         ERROR_HANDLERS,
         CONTEXT,
-        OUTCOMES,
-        INCOMES,
         PIPELINES,
         LEASES,
         DRAFTS,

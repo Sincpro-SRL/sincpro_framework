@@ -1,128 +1,76 @@
 # Execution context
 
-The execution context is a scoped view of information used by a call. It can contain identity,
-tenant selection, language, correlation identifiers and project-specific attributes. A Feature
-gets this view through `self.context`. Code that participates in the flow can read it through
-`use_context()`. Repositories, provider clients and other composed dependencies use dependency
-registration. Their connection objects do not belong in propagated request data.
+The context is what a call knows besides what it was asked: who is calling, for which company, in which
+language, and as part of what. It is said once, where the call comes in, and every use case, repository,
+hook and adapter below reads it. It follows the call to another thread, to another service and to
+whoever wakes up later.
 
-For the conceptual model and its relationship to Python and distributed tracing, read
-[Why execution context exists](context-model.md).
+## The problem: whose invoice is it?
+
+Two people look for the same invoice at the same moment, one from each company. The handler and the
+repository are the same objects for both of them, so an attribute `current_tenant` on either would show
+one the invoice of the other. Passing the company as an argument works, and then the user, the language
+and the trace are needed too, and fourteen functions receive four values only to hand them on. A thread
+that somebody starts in the middle has none of it, and neither has the service at the other end of a call.
+
+## The engineering concept
+
+- A [context variable](https://peps.python.org/pep-0567/) gives the same expression a value for each flow
+  that runs: each request, each task. Python has them since 3.7.
+- Between processes something has to carry it.
+  [Context propagation](https://opentelemetry.io/docs/concepts/context-propagation/) puts it in the headers
+  of a request or of a message, in the formats of [Trace Context](https://www.w3.org/TR/trace-context/) and
+  [Baggage](https://www.w3.org/TR/baggage/).
+- It is not a **bounded context**, which says who owns the meaning of *invoice*. One bounded context
+  serves thousands of execution contexts.
+
+## How the industry solves it, and the alternatives
+
+| Approach | How | Trade-off |
+|---|---|---|
+| Objects of the request: [`g` of Flask](https://flask.palletsprojects.com/en/stable/appcontext/), `RequestContextHolder` of Spring | A global that answers for the current request | Short to write. Exists only while there is a request of HTTP |
+| [An argument in every function](https://go.dev/blog/context) (`ctx` of Go) | It is always in sight | Nothing hidden, and it is in every signature |
+| `env.context` of Odoo | A dictionary on each set of records, copied when something changes | Travels with the data. Any key means something somewhere |
+| Baggage of OpenTelemetry | Pairs of text in a header | A standard between services. It has no levels and no types |
+
+## How Sincpro does it, and why
+
+- **It is a tree, and nothing is overwritten.** The process, the bounded context, the entrance, each
+  execution and each block has its node. A value is looked for from the nearest one up, so a use case can
+  work for another company in a block and its caller never knows. `origin(key)` says who said it.
+- **It is read as a dictionary, from anywhere.** `self.context` in a use case, and `use_context()` in a
+  hook or an adapter, with nothing passed to them.
+- **What is missing is derived or refused.** A provider answers a token from the number of a customer, once
+  for each scope. `@requires_context` refuses a use case before it begins if nobody said it.
+- **What is saved beside it is in one place.** Drafts, sessions, caches, leases and idempotency ask the
+  context where they go. One line puts them all in the Redis every replica shares, and each one can have
+  its own.
+- **It travels.** The simple values go in the headers of each call to another service and of each message,
+  and the other side opens its flow with them. What belongs to a process stays in it.
+- **No call waits for its store.** It is this process's memory first. If the store does not answer, the
+  context goes on with what it has, and only what promises to be saved fails.
 
 <a id="scope"></a>
 
-## Scope and lifetime
+```mermaid
+flowchart TB
+    Root["ROOT: the process"] --> Billing["BUS: billing"]
+    Root --> Sales["BUS: sales"]
+    Sales --> Entry["ENTRYPOINT: a request<br/>tenant acme, user ana"]
+    Entry --> Service["APPLICATION: CommandConfirmSale"]
+    Service --> Feature["FEATURE: CommandCheckCredit"]
+    Service --> Scope["SCOPE: a block<br/>tenant beta"]
+    Scope --> Audit["FEATURE: CommandAudit<br/>reads beta"]
+    Feature -. "tenant_id? looks up" .-> Entry
+```
 
-A bounded context is the owner of application behavior. The bus represents that owner in the
-runtime. An execution context is a node and its inherited values. Opening a node augments the
-effective view for the current flow and leaves its parents in place. Exiting the scope restores
-the prior view, including when an operation fails.
-
-| Scope | Typical data | Lifecycle |
-|---|---|---|
-| Global and process | Process configuration and shared values | Larger than any bus invocation. Sharing uses the process store. |
-| Bounded-context bus | Values owned by a named context | Local by default. Select the bus store to share them. |
-| Entrypoint and nested scopes | Data accepted or derived at an application boundary | Visible to the flow opened at that boundary. |
-| Execution | Identity and state of a specific handler invocation | Unique execution ID, linked to its cause and correlation. |
-
-Providers can derive missing keys. Requirements can refuse an operation if required context
-is still absent. A context schema validates the fields the host declares. Treat wire values
-as input at the boundary. A carried user or tenant value requires the deployment's identity
-and membership policy before it can stand for an access decision.
-
-<a id="store-selection"></a>
-
-## Select the store at the owner boundary
-
-Context storage and domain persistence are separate concerns. An invoice repository writes
-business records. A context store can back the execution tree and facilities such as drafts,
-leases and idempotency. Moving a facility to a different store does not change which database
-transaction owns a business write.
-
-| Configuration | What it controls |
-|---|---|
-| Process `store_context_in(...)` | Process/global state and the inherited backing store for contexts without an override |
-| `billing.store_context_in(...)` | Billing's bus level and the executions that hand their context on, plus the default backing for its eligible facilities |
-| `billing.store_context_in(..., drafts=..., cache=...)` | Places named sections on their own providers while other Billing sections use Billing's default |
-| `self.context.drafts(store=...)` | Supplies the backing explicitly for that facility |
-
-With a bus override, its own sections and default win over the process sections. The global
-and process levels keep using the process store. A named section can isolate one workload
-without creating a bounded context per Feature. If a Feature needs a truly private adapter,
-register it as a dependency or pass it through the capability's supported override.
-
-For replicas, wire the same store destinations, bus identity and facility-specific keys.
-In-memory stores are suitable for tests and local operation. The same in-memory configuration
-in two processes creates two independent stores.
-
-<a id="propagation"></a>
-
-## Cross a process boundary
-
-A receiver with the same shared store can read a referenced execution chain. If it uses a
-different store, the carried values can give it a snapshot. If the caller supplies only IDs,
-those IDs alone cannot recreate missing values. Transport rules control which values travel.
-Keep secrets, adapters and process objects in their local configuration. Correlation tracks
-the flow and causation tracks the parent call or message.
-
-The chain is written in the store when the context is handed on: a call to a context another
-service hosts, a message, a request built with `context_propagation.inject`. From then on, each
-later write of those nodes reaches the store as well, so the receiver reads a value written after
-the hand-off. An execution that hands nothing on makes no request to the store.
-
-A store's namespace and retention are part of the deployment topology. A retained execution
-node has a different lifetime from a draft or a session. Expiring the node does not expire
-the business record, and moving the process store does not migrate values from the prior
-provider. Plan how callers recover at the point each kind of state expires.
-
-For threaded callers, use the [supported handoff](async.md). For an independently hosted
-bounded context, combine these propagation rules with the
-[remote invocation contract](../entrypoints/remote-contexts.md).
-
-<a id="outage"></a>
-
-## Failures and replica behavior
-
-Shared context reads can continue from process-local state when the backend is unavailable.
-That state can be stale. Context updates can wait for synchronization. A facility with a
-persistence or coordination contract can fail instead. Drafts, leases, idempotency and pipeline
-runs need the backing their operation promises depend on. Evaluate that failure separately
-from the availability of the core bus and from the availability of the domain database.
-
-| Contract | Evidence |
-|---|---|
-| Nested calls preserve correlation and identify their parent | [Execution tests](../../tests/context/test_executions.py) |
-| Shared, snapshot and ID-only handoffs differ | [Propagation tests](../../tests/context/test_propagation_rules.py) |
-| An execution is written in the store once its context is handed on | [Shared context tests](../../tests/context/test_shared_context.py) |
-| Sections and bounded contexts select their intended backend | [Store selection tests](../../tests/context/test_store_sections.py) |
-| Outage behavior differs by operation | [Outage tests](../../tests/context/test_store_outage.py) |
-
-## Diagnose a scope or store mismatch
-
-- **The Feature lacks a caller or tenant.** Inspect the ingress identity and the current
-  scope before checking the store. Confirm that the provider runs and that the required
-  context is established in the flow that actually invokes the operation.
-- **The same draft is missing on another replica.** Compare the bounded context, subject,
-  owner keys and the configured draft section. Verify the provider destination instead of
-  inferring shared storage from matching configuration names.
-- **Two services disagree about a value.** Check whether the receiver had a shared-store
-  node or only the carried snapshot, and which provider supplies values absent from the
-  incoming flow. Check transport-specific propagation before changing the Feature.
-- **The provider is unavailable.** Identify whether the operation only reads scoped data
-  or writes a coordination facility. Use [the outage contract and tests](#outage) to set the
-  appropriate availability expectation.
-
-## Executable examples
-
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+## Executable example
 
 ### Open a scope and call a Feature
 
-Use this example to locate caller-supplied values, context-owned values and the Feature that reads them. Values scoped to one call should enter through its flow.
-
 ```python
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import EntrypointKind, ContextLevel, use_context
+from sincpro_framework.context import Context, ContextLevel, EntrypointKind, use_context
 
 
 class CommandConfirmSale(DataTransferObject):
@@ -134,33 +82,31 @@ class CommandCheckCredit(DataTransferObject):
 
 
 sales = UseFramework("sales-context", log_after_execution=False)
-seen: list = []
+seen: list[Context] = []
 
 
 @sales.feature(CommandCheckCredit)
 class CheckCredit(Feature):
     def execute(self, dto: CommandCheckCredit) -> None:
-        seen.append(self.context)                      # the bus's context, a dict
+        seen.append(self.context)
 
 
 @sales.app_service(CommandConfirmSale)
 class ConfirmSale(ApplicationService):
     def execute(self, dto: CommandConfirmSale) -> None:
         seen.append(use_context())                     # the same, from anywhere
-        self.feature_bus.execute(CommandCheckCredit())
+        self.feature_bus(CommandCheckCredit())
 
 
 with sales.context({"tenant_id": "acme", "user_id": "ana", "lang": "es"}):
     sales(CommandConfirmSale(sale_id="S-1"))
 
 confirm, check = seen
-assert check["tenant_id"] == "acme" and check.get("tz", "America/La_Paz") == "America/La_Paz"
-assert isinstance(check, dict)                         # json.dumps, **context, as always
+assert check["tenant_id"] == "acme" and check.get("timezone", "UTC") == "UTC"
+assert isinstance(check, dict)                         # json.dumps(check), **check
 ```
 
-### Inspect an inherited scope
-
-Open a nested scope to override the effective view for the duration of a block. Exiting restores the previous scope.
+Each node says what it is and what is above it.
 
 ```python
 assert [one.level for one in check.lineage()] == [
@@ -172,12 +118,11 @@ assert [one.level for one in check.lineage()] == [
 ]
 assert check.entrypoint is not None and check.entrypoint.kind is EntrypointKind.DIRECT
 assert check.application is not None and check.application.label == "CommandConfirmSale"
-assert check.origin("tenant_id").level is ContextLevel.ENTRYPOINT
+said_by = check.origin("tenant_id")
+assert said_by is not None and said_by.level is ContextLevel.ENTRYPOINT
 ```
 
-### Write into the intended scope
-
-Choose the API by the scope you need to modify. Before writing identity, tenant or language, decide which operation or caller owns that value and how long it should be visible.
+### Write for the call, or for this step only
 
 ```python
 class CommandStamp(DataTransferObject):
@@ -190,8 +135,8 @@ orders = UseFramework("orders-context", log_after_execution=False)
 @orders.feature(CommandStamp)
 class Stamp(Feature):
     def execute(self, dto: CommandStamp) -> None:
-        self.context["note"] = "the whole call sees this"     # the scope of the call
-        use_context().set("pos_id", 3)                        # this node: what it runs, only
+        self.context["note"] = "the whole call sees this"
+        use_context().set("pos_id", 3)                 # this use case and what it runs, only
 
 
 with orders.context({"tenant_id": "acme"}):
@@ -199,74 +144,30 @@ with orders.context({"tenant_id": "acme"}):
     assert orders.current_context()["note"] == "the whole call sees this"
     assert "pos_id" not in orders.current_context()
 
-    with use_context().scoped({"tenant_id": "beta"}) as block:   # a child scope for a block
+    with use_context().scoped({"tenant_id": "beta"}) as block:      # another company, for a block
         assert block["tenant_id"] == "beta"
     assert use_context()["tenant_id"] == "acme"
 ```
 
-```python
-class CommandAudit(DataTransferObject):
-    pass
+### An object for the whole process
 
-
-audits = UseFramework("audits-context", log_after_execution=False)
-audited: list = []
-
-
-@audits.feature(CommandAudit)
-class Audit(Feature):
-    def execute(self, dto: CommandAudit) -> None:
-        audited.append(use_context())
-
-
-@audits.app_service(CommandConfirmSale)
-class ConfirmAndAudit(ApplicationService):
-    def execute(self, dto: CommandConfirmSale) -> None:
-        use_context().set("tenant_id", "beta")              # this service works for beta
-        with use_context().parent.scoped():                 # the audit runs with what came in
-            self.feature_bus.execute(CommandAudit())
-
-
-with audits.context({"tenant_id": "acme"}):
-    audits(CommandConfirmSale(sale_id="S-2"))
-
-assert audited[0]["tenant_id"] == "acme"
-```
+A value can be stored under its type.
 
 ```python
 from dataclasses import dataclass
 
 
 @dataclass
-class SiatSettings:
+class BankAddress:
     url: str
 
 
-use_context().root.set(SiatSettings, SiatSettings(url="https://siat.example"))
+use_context().root.set(BankAddress, BankAddress(url="https://bank.example"))
 with sales.context({"tenant_id": "acme"}):
-    assert use_context()[SiatSettings].url == "https://siat.example"
+    assert use_context()[BankAddress].url == "https://bank.example"
 ```
 
-### Hand context to a worker thread
-
-Choose an explicit framework handoff when a worker needs the submitted flow. Keep thread and provider lifetimes separate from the request object.
-
-```python
-from sincpro_framework.context import ContextExecutor, ContextThread, in_context
-
-with sales.context({"tenant_id": "acme"}):
-    with ContextExecutor(max_workers=4) as pool:                # every task, the submitter's context
-        tenants = list(pool.map(lambda _: use_context()["tenant_id"], range(4)))
-    thread = ContextThread(target=lambda: tenants.append(use_context()["tenant_id"]))
-    thread.start()
-    thread.join()
-
-assert tenants == ["acme"] * 5
-```
-
-### Configure derived and required values
-
-A schema checks the declared input shape. A provider can derive a missing value, and a requirement can refuse to execute without it. Test explicit input and missing input separately.
+### Derived when it is missing, refused when nobody can
 
 ```python
 from enum import IntEnum
@@ -274,8 +175,8 @@ from typing import TypedDict
 
 from pydantic import Secret
 
-from sincpro_framework.context import requires_context
 from sincpro_framework import exceptions
+from sincpro_framework.context import requires_context
 
 
 class Environment(IntEnum):
@@ -283,147 +184,92 @@ class Environment(IntEnum):
     TEST = 2
 
 
-class SiatContext(TypedDict, total=False):
-    TOKEN: Secret[str]
-    SIAT_ENV: Environment
-    nit_id: str
+class TaxContext(TypedDict, total=False):
+    token: Secret[str]
+    environment: Environment
+    company_number: str
 
 
-siat = UseFramework("siat-context", log_after_execution=False)
-siat.context_schema(SiatContext)                       # what a scope opens with, typed
+tax = UseFramework("tax-context", log_after_execution=False)
+tax.context_schema(TaxContext)                         # what a scope is opened with, typed
 
 
-@siat.context_provider(needs=["nit_id"], gives=["TOKEN", "SIAT_ENV"])
-def credentials(context):                              # "I want context": derived once per scope
-    return {"TOKEN": Secret(f"token-of-{context['nit_id']}"), "SIAT_ENV": 2}
+@tax.context_provider(needs=["company_number"], gives=["token", "environment"])
+def credentials(context):                              # once per scope, when one is missing
+    return {"token": Secret(f"token-of-{context['company_number']}"), "environment": 2}
 
 
 class CommandSendInvoice(DataTransferObject):
     pass
 
 
-@siat.feature(CommandSendInvoice)
-@requires_context("TOKEN", "SIAT_ENV")                 # declared: refused when missing
+@tax.feature(CommandSendInvoice)
+@requires_context("token", "environment")
 class SendInvoice(Feature):
     def execute(self, dto: CommandSendInvoice) -> None:
         seen.append(self.context)
 
 
-with siat.context({"nit_id": "N-1"}):
-    siat(CommandSendInvoice())
-
-sent = seen[-1]
-assert sent["TOKEN"].get_secret_value() == "token-of-N-1"
-assert sent.to_client()["TOKEN"] == "token-of-" + sent["nit_id"]   # it travels, as its value
+with tax.context({"company_number": "N-1"}):
+    tax(CommandSendInvoice())
+assert seen[-1]["token"].get_secret_value() == "token-of-N-1"
 
 try:
-    siat(CommandSendInvoice())                          # no nit_id: nothing provides the token
+    tax(CommandSendInvoice())                          # no company: nothing gives the token
 except exceptions.ContextRequired as refused:
-    assert refused.missing == ["TOKEN", "SIAT_ENV"]
+    assert refused.missing == ["token", "environment"]
 ```
 
-### Give a bounded context its own store
-
-The executable sequence uses memory providers to demonstrate the composition. A replicated deployment substitutes shared providers with the same destination and identity on every replica.
-
-```python
-from sincpro_framework.settings import SincproConfig
-
-
-class SharedSettings(SincproConfig):
-    redis_url: str = "redis://localhost:6379/0"
-
-
-class BillingSettings(SharedSettings): ...
-
-
-class ServiceSettings(SharedSettings):
-    billing: BillingSettings
-```
-
-```python
-from sincpro_framework import UseFramework
-from sincpro_framework.context import store_context_in
-from sincpro_framework.context.adapters.stores import KeyValueContexts
-from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
-
-# the service's wiring: the process level, the global, every context without a store of its own
-store_context_in(InMemoryKeyValue())   # RedisKeyValue(redis.Redis.from_url(settings.redis_url))
-
-# billing/infrastructure/dependencies.py — billing's own, beside its database
-# (Repository(Database(settings.billing.database_url)))
-invoicing = UseFramework("invoicing", log_after_execution=False)
-invoicing.store_context_in(
-    KeyValueContexts(InMemoryKeyValue())   # RedisKeyValue(redis.Redis.from_url(settings.billing.redis_url))
-)
-```
-
-### Select the backing store at composition time
-
-The process store supplies the default. Set the bus-level store when the application needs an isolated context boundary.
+### Where everything is saved
 
 ```python
 from datetime import timedelta
 
-from sincpro_framework.context import ContextStore, store_context_in
-from sincpro_framework.context.adapters.stores import KeyValueContexts
-from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
-
-contexts = store_context_in(KeyValueContexts(InMemoryKeyValue()))   # RedisKeyValue(redis) in production
-assert use_context().root.get(ContextStore) is contexts             # the process's
-sales.store_context_in(contexts)                                    # or one bus: its own store
-```
-
-### Route one facility to a named store section
-
-This is the finer-grained option. Keep an independent cache or draft backing without moving the context store. Verify the selected section inside the operation, as the [draft example](../application_components/drafts.md) does.
-
-```python
 from sincpro_framework.context import StoreSection, store_context_in
-from sincpro_framework.context.adapters.stores import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.data_layer.store.adapters.notice_channels import InMemoryNoticeChannel
 
-one = InMemoryKeyValue()                                  # RedisKeyValue(redis)
+shared = InMemoryKeyValue()                               # RedisKeyValue(redis)
 cache = InMemoryKeyValue()                                # MemcachedKeyValue(memcached)
-interactions = InMemoryContexts(entry_ttl=timedelta(days=90))   # its own lifetime
-contexts = store_context_in(
-    one,
-    notice_channel=InMemoryNoticeChannel(),               # RedisNoticeChannel(redis): what wakes screens
+interactions = InMemoryContexts(entry_ttl=timedelta(days=90))      # a lifetime of its own
+contexts = store_context_in(                              # the whole service, once
+    shared,
+    notice_channel=InMemoryNoticeChannel(),               # RedisNoticeChannel(redis)
     cache=cache,
     interactions=interactions,
 )
-orders = UseFramework("orders")                           # a bounded context with no store of its own
-assert orders.store(StoreSection.CACHE).key_value_store() is cache
-assert orders.store(StoreSection.INTERACTIONS) is interactions
-assert orders.store(StoreSection.DRAFTS) is contexts      # every other section: the one store
+warehouse = UseFramework("warehouse-context")             # a bounded context that says nothing
+assert warehouse.store(StoreSection.CACHE).key_value_store() is cache
+assert warehouse.store(StoreSection.INTERACTIONS) is interactions
+assert warehouse.store(StoreSection.DRAFTS) is contexts   # every other one, on the one store
+
+invoicing = UseFramework("invoicing-context")             # one with a Redis of its own
+invoicing.store_context_in(KeyValueContexts(InMemoryKeyValue()))
+assert invoicing.store(StoreSection.CACHE) is not warehouse.store(StoreSection.CACHE)
 ```
+
+A value of the process can be the same on every replica:
 
 ```python
 use_context().root.share(KeyValueContexts(InMemoryKeyValue()), "process:billing", every=timedelta(seconds=5))
-use_context().root.set("maintenance", False)            # every replica reads it within 5 s
+use_context().root.set("maintenance", False)              # every replica reads it within 5 s
 ```
 
+A test begins with nothing of this:
+
 ```python
+from sincpro_framework.context import ContextStore
 from sincpro_framework.test_environment.unit import fresh_context
 
-with fresh_context() as kept:                                 # a new memory, its own caches
-    assert use_context().root.get(ContextStore) is kept
-assert use_context().root.get(ContextStore) is not kept     # the process as it was
+with fresh_context() as of_the_test:
+    assert use_context().root.get(ContextStore) is of_the_test
+assert use_context().root.get(ContextStore) is not of_the_test
 ```
 
-### Apply a provider timeout and plan for an outage
+### Carried by a message or a request
 
-Refer to the [outage contract](#outage) to decide whether an operation can continue with its local view or must fail when its backing facility loses coordination.
-
-```python
-# redis.Redis.from_url(url, socket_connect_timeout=0.5, socket_timeout=0.5,
-#                      retry=Retry(NoBackoff(), 0))  — fail fast, the context falls back by itself
-```
-
-### Carry execution context across a transport
-
-Check which fields and identifiers the selected protocol carries, and what remains available if the receiver cannot read the sender’s store.
+The framework does it in each call to another service and in each event. This is what it does.
 
 ```python
 from sincpro_framework.context import context_propagation
@@ -434,19 +280,155 @@ class CommandPublish(DataTransferObject):
 
 
 messages = UseFramework("messages-context", log_after_execution=False)
+sent: list[dict[str, str]] = []
 
 
 @messages.feature(CommandPublish)
 class Publish(Feature):
     def execute(self, dto: CommandPublish) -> None:
-        seen.append(context_propagation.inject(use_context()))   # what a message or a request carries
+        sent.append(context_propagation.inject(use_context()))      # headers
 
 
-with messages.context({"plan": "pro"}, global_scope=True):      # the bounded context's own level
+with messages.context({"plan": "pro"}, global_scope=True):          # the bounded context's own
     with messages.context({"tenant_id": "acme", "tenant_ids": ["acme", "beta"]}):
         messages(CommandPublish())
 
-carried = context_propagation.extract(seen[-1])                 # what the other side opens its flow with
+carried = context_propagation.extract(sent[-1])                     # the other side opens with it
 assert carried["tenant_ids"] == ["acme", "beta"] and "causation_id" in carried
-assert "plan" not in carried                                    # the receiver reads its own level
+assert "plan" not in carried                                        # the receiver has its own
 ```
+
+## Reference
+
+### The levels
+
+| `ContextLevel` | Whose | Lasts |
+|---|---|---|
+| `GLOBAL` | Every service whose process uses the same store. Only when there is one | As long as it is said |
+| `ROOT` | The process | As long as it |
+| `BUS` | A bounded context: `bus.context({…}, global_scope=True)` | As long as it is said |
+| `ENTRYPOINT` | A request, a message, a tick: what the caller brought | The flow |
+| `APPLICATION`, `FEATURE` | Each execution of a use case | It |
+| `HOOK` | A hook of the repository | It |
+| `SCOPE` | A block, `with use_context().scoped({…})` | The block |
+
+### Reading
+
+| Name | What it answers |
+|---|---|
+| `context["key"]`, `.get("key", default)` | The value of the nearest node that has one |
+| `context[Type]` | A value stored under its type |
+| `.entrypoint`, `.application`, `.feature`, `.hook`, `.bus`, `.root`, `.parent`, `.at(level)` | Another node |
+| `.origin(key)`, `.own`, `.lineage()` | Who said it; what this node says itself; the way up |
+| `.execution` | The [identity](execution.md) of this execution |
+| `.cancelled` | Whether whoever asked is still [waiting](async.md) |
+| `bus.current_context()` | The same from outside of a use case, to read: `Database(url, actor=…)` |
+
+### Writing
+
+| Written | Who sees it |
+|---|---|
+| `with bus.context({…})` | Everything called in the block |
+| `self.context["key"] = value` | The whole call, from then on |
+| `use_context().set("key", value)` | This use case and what it runs |
+| `with use_context().scoped({…})` | What runs in the block |
+| `use_context().root.set(key, value)` | The process |
+
+### The keys the framework knows (`ContextKey`)
+
+| Key | |
+|---|---|
+| `USER_ID`, `TENANT_ID`, `TENANT_IDS` | Whom the call acts for, and in which companies. With [access control](../application_components/identity/README.md), it writes them |
+| `LANG`, `PREFERRED_LANGS` | The [language](language.md) of the call, and what the caller prefers |
+| `TIMEZONE`, `WEEK_STARTS_ON` | What day *today* is, and where a week begins |
+| `EXECUTION_ID`, `CAUSATION_ID`, `CORRELATION_ID` | Which execution, what caused it, and the flow they belong to |
+
+### What fills it in
+
+| Name | |
+|---|---|
+| `@bus.context_provider(needs=[…], gives=[…])` | Runs when a scope has what it needs and lacks what it gives |
+| `@requires_context("key", …)` on a use case | Refused with `ContextRequired` when it is not there |
+| `bus.context_schema(Type)` | The keys of a `TypedDict` or of a DTO are validated and typed when a scope is opened |
+
+<a id="store-selection"></a>
+
+### Where it is saved
+
+| Written | Puts there |
+|---|---|
+| nothing | This process's memory |
+| `store_context_in(store)` (`sincpro_framework.context`) | The process, and what every bounded context saves |
+| `bus.store_context_in(store)` | All of this one's, and nothing of the others |
+| either of them, with `cache=`, `idempotency=`, `drafts=`, `sessions=`, `interactions=`, `pipelines=`, `notices=`, `leases=`, `circuits=`, `rate_limits=`, `auth=`, `objects=` | That section on a store of its own |
+| `use_context().drafts(store=…)`, and the same in `leases`, `notices`, `sessions` | This time only |
+
+A store is a `KeyValueStore` (`RedisKeyValue`, `MemcachedKeyValue`, `DynamoKeyValue`, a table, memory) or a
+`KeyValueContexts` over one, with a lifetime and a codec of its own. Each replica has to name the same
+one: two processes with the same configuration in memory have two stores. Moving a section moves no data.
+
+<a id="propagation"></a>
+
+### What crosses to another process
+
+| Travels | Stays |
+|---|---|
+| Text, numbers, booleans, lists of them, one level of a dictionary, and the value of a `Secret` | An object, a connection, a function |
+| What was said from the entrance down | What the process and the bounded context say: the other side has its own |
+| The ids of the execution, and the trace, in their own headers | |
+
+The headers are `x-correlation-id`, `x-causation-id`, `x-execution-id`, `traceparent`, `baggage` and
+`sincpro-context`. When both sides share a store, the receiver reads the chain itself, and also what is
+written on it after it was sent. When they do not, it has a copy of what travelled. With only the ids, it
+has the thread to follow and none of the values.
+
+<a id="outage"></a>
+
+### When the store does not answer
+
+| | |
+|---|---|
+| The context, the shared levels | Go on with what this process has, and what it writes is sent later |
+| [Cache](../application_components/reliability/cache.md), [circuits](../application_components/reliability/circuit-breaker.md), [rate limits](../application_components/reliability/rate-limits.md) | Go on without it |
+| Drafts, sessions, leases, idempotency, runs of a pipeline | Fail: they promised to save it |
+
+After a failure it is not asked again for five seconds, and it is said once in the log. Give the client of
+the store a short timeout and no retries of its own: `RedisKeyValue.from_url(url)` does.
+
+### Where a value belongs
+
+| Value | Goes in | Because |
+|---|---|---|
+| The number of the invoice that is asked for | The DTO | It is the question |
+| The company, the user, the language | The context | Every step below needs the same |
+| The repository, the client of the bank | A [dependency](composition.md) | It lives as long as the service |
+| A form halfway | A [draft](../application_components/drafts.md) | It outlives the call, and has an owner |
+| The invoice | The [repository](persistence/README.md) | It is the business's |
+
+## Diagnose a scope or a store
+
+| Observation | Inspect |
+|---|---|
+| A use case has no tenant | `use_context().lineage()`: which node should have said it. In a thread, whether it was [handed on](async.md) |
+| It has one that nobody expected | `use_context().origin("tenant_id")` |
+| A draft is not there on another replica | `bus.store(StoreSection.DRAFTS)` on both, and the keys of its owner |
+| Two services disagree | Whether they share a store, or one has a copy of what was sent |
+
+## What it does not do
+
+- **It is no permission.** `tenant_id` in the context is what somebody said, until
+  [access control](../application_components/identity/README.md) or
+  [tenancy](../application_components/identity/tenancy.md) decides it.
+- **It hides nothing.** What is put in it goes in the logs, the spans and the headers.
+  `UseFramework(hide_in_logs=[…])` takes a key out of the first two. Out of the headers, only not putting
+  it there.
+- **It is not where a use case hides an argument.** A total, a list of lines or a flag of the business is a
+  field of the DTO: whoever calls has to see that it is needed.
+- **It saves no business.** What is in a store expires.
+
+[Facade](../../sincpro_framework/context/entrypoint/facade.py) ·
+[Executions](../../tests/context/test_executions.py) ·
+[Propagation](../../tests/context/test_propagation_rules.py) ·
+[Shared context](../../tests/context/test_shared_context.py) ·
+[Stores](../../tests/context/test_store_sections.py) ·
+[Outage](../../tests/context/test_store_outage.py) · [Execution](execution.md)

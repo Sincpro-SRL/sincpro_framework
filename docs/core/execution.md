@@ -369,9 +369,9 @@ assert trail == [
 
 | API | Announces | See |
 |---|---|---|
-| `bus.on_start(listener)` | `ExecutionStarted` for every use case that begins, before the interceptors | [incomes](incomes.md) |
-| `bus.on_completion(listener)` | `ExecutionCompleted` for every use case that answered | [outcomes](outcomes.md) |
-| `bus.on_failure(listener)` | `ExecutionFailed`, once, for a failure that left the outermost call | [outcomes](outcomes.md) |
+| `bus.on_start(listener)` | `ExecutionStarted` for every use case that begins, before the interceptors | [signals](signals.md) |
+| `bus.on_completion(listener)` | `ExecutionCompleted` for every use case that answered | [signals](signals.md) |
+| `bus.on_failure(listener)` | `ExecutionFailed`, once, for a failure that left the outermost call | [signals](signals.md) |
 
 ### Execution identity
 
