@@ -1,66 +1,67 @@
 # Failures and error handlers
 
-A use case may fail because of invalid data, an access decision, a violated invariant, contention or an unavailable dependency. Classify errors in the layer that understands the failure. The same classification feeds gateways, retry policy and operations. A message intended for a caller and diagnostic details intended for logs have different audiences.
+An error says who has to do something about it: the caller, the developer, or nobody but the clock. From
+that one word every wire takes its status, the client knows whether to try again, a queue decides what
+happens to the message, and whoever is on call is woken up or not. A use case raises the error; nobody
+else has to interpret it.
 
-Register handlers at Feature, ApplicationService or framework scope. A handler may supply a response or leave the failure to the outer boundary. Verify both the handled response and the propagated error. Retry a write only when the effect has a recovery or idempotency contract.
+## The problem: a 500 for everything
 
-<a id="failure-classification"></a>
+An invoice that does not exist answers 500 in one route and 200 with `{"error": "…"}` in another. The
+application cannot tell a card that was declined from a database that is down, so it offers to try again
+in both cases. The queue gives a message with a wrong date back to the broker forever. The error tracker
+has four thousand reports a day, of which eleven are bugs. And one of the answers has shown a customer the
+address of the database with its password.
 
-## Translate failures at the right boundary
+## The engineering concept
 
-An exception can declare a `failure_kind`. The framework also classifies DTO validation
-errors as invalid input and unexpected exceptions as internal failures. Choose a failure
-kind based on what the caller can do with the outcome.
+- A failure is part of the contract of an operation. [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
+  gives it a shape over HTTP, and Google's [AIP-193](https://google.aip.dev/193) one that also serves
+  gRPC.
+- The person who can fix it decides its class: what the caller sent, a rule of the business, the code, or
+  another system. What each one needs to read is different.
+- A **chain of responsibility**: each handler answers the error or passes it on.
 
-| Failure | What the caller can do |
-|---|---|
-| Invalid input or an unmet domain rule | Correct the input or meet the business precondition before retrying. |
-| Authentication or permission refusal | Establish a valid identity or resolve the permission policy. |
-| Conflict with current state | Read the current state and decide whether to reconcile or abandon the edit. |
-| Idempotency key reused with a different payload | Investigate the intent represented by the key. A key already used for one operation cannot safely identify a different one. |
-| Work in progress, resource exhaustion or unavailability | Respect the retry policy and any retry timing the boundary supplies. |
-| Unknown write outcome | Recover the outcome using an idempotency record or an authorized lookup before repeating the effect. |
-| Unexpected failure | Include the operation and correlation identity in diagnostics. Return a sanitized problem to the caller. |
+## How the industry solves it, and the alternatives
 
-A Feature error handler can turn a failure into a normal response before the outer application
-scope sees it. Use this where a response is part of that operation's contract. If the exception
-must travel to the boundary, leave it unhandled at that scope. Then the entrypoint maps its
-classification to the protocol. HTTP, RPC and queue settlement have different representations.
+| Approach | How | Trade-off |
+|---|---|---|
+| A `try` in each route | The status is written beside the call | Every route decides again, and one of them forgets |
+| Handlers by type of the web framework ([Spring](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html), FastAPI) | One place maps each class to a status | Good over HTTP. The queue and the RPC need a table of their own |
+| The status inside the domain (`Http404` in Django) | The rule raises what the web understands | Short. The domain knows about HTTP |
+| Results instead of exceptions (`Result`, `Either`) | The signature says how it can fail | Explicit, and every caller has to unpack it |
 
-[Classification implementation](../../sincpro_framework/common/failures/classification.py) ·
-[Cross-wire tests](../../tests/entrypoints/test_failures_across_wires.py) ·
-[Queue settlement](../entrypoints/queue.md#settlement) ·
-[Diagnose HTTP requests](../entrypoints/fastapi.md#diagnose-http)
+## How Sincpro does it, and why
 
-<a id="one-problem"></a>
+- **One word, `failure_kind`, on the class of the error.** Its base already has one. The domain says
+  `NOT_FOUND` and not 404: each wire has a table from the kinds to its codes, and nobody else has one.
+- **Every wire tells the same problem.** The kind, a stable `reason`, what the caller may read, what to do
+  next and the trace it failed in. A client learns one vocabulary.
+- **Only what was written for the caller is told to it.** The message of a `ClientError` or a
+  `DomainError` is. Of anything else, only the kind and the trace: the rest is in the log.
+- **An answer is not a fault.** A card that was declined writes a line in the log and goes on. A crash is
+  reported once, by the bus where it happened, with its traceback.
+- **A handler answers, or it raises.** What it returns is the answer of the use case. That is why one that
+  only wants to look has to raise again.
 
-## One problem on every wire
+```mermaid
+flowchart TD
+    Raise["execute raises"] --> Judge{"Written for<br/>who called?"}
+    Judge -- "ClientError, DomainError" --> Line["A line in the log"]
+    Judge -- "anything else" --> Report["Reported once,<br/>with its traceback"]
+    Line --> Handlers
+    Report --> Handlers["The error handlers, in order:<br/>of the layer, then of the bus"]
+    Handlers -- one returns --> Answer["That is the answer"]
+    Handlers -- all of them raise --> Problem["problem_of(error)"]
+    Problem --> Rest["REST: 404, problem+json"]
+    Problem --> Rpc["JSON-RPC: -32004, data"]
+    Problem --> Grpc["gRPC: NOT_FOUND, details"]
+    Problem --> Queue["Queue: dead letter, or again later"]
+```
 
-`problem_of(error)` turns any exception into a `Problem`: the kind, a stable `reason`, what the
-caller may read, the next step and the trace it failed in. Each entrypoint draws that same object
-in its own encoding, so a client learns one vocabulary.
+## Executable example
 
-| Wire | Where the problem travels |
-|---|---|
-| FastAPI | The body, as `application/problem+json` (RFC 9457) |
-| REST | `error` in the body, with the status of its kind |
-| JSON-RPC | `error.data` |
-| gRPC | `google.rpc.Status`: `ErrorInfo.metadata`, `RetryInfo`, `BadRequest` |
-| MCP | A tool error: its text, and the problem as structured content |
-
-A client switches on `next_step` and `reason`, never on the text. A person reports `trace_id`: it
-is the one the failure's log line, span and GlitchTip event carry, so what they read leads to what
-happened. It is absent when nothing traces or no bus ran.
-
-An error changes its own problem by what it declares: `failure_kind`, `next_step`, `guidance`,
-`retry_after`, or `refine_problem(problem)` for anything else. Only the message of an error written
-for the caller is told; an unexpected exception says `INTERNAL` and its trace.
-
-## Executable examples
-
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
-
-### A failure as every wire tells it
+### An error of the project, as every wire tells it
 
 ```python
 from sincpro_framework import NextStep, problem_of
@@ -81,7 +82,27 @@ crash = problem_of(RuntimeError("postgres://admin:password@database"))
 assert (crash.status, crash.reason, crash.detail) == (500, "INTERNAL", None)
 ```
 
-### Answering, or passing it on
+### What it discloses besides
+
+```python
+from sincpro_framework import Problem
+from sincpro_framework.ddd import DomainError
+
+
+class OverCreditLimit(DomainError):
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"the credit limit of this customer is {limit}")
+        self.limit = limit
+
+    def refine_problem(self, problem: Problem) -> Problem:
+        return problem.model_copy(update={"extensions": {"limit": self.limit}})
+
+
+body = problem_of(OverCreditLimit(500)).body()
+assert (body["kind"], body["limit"]) == ("domain", 500)
+```
+
+### Answer it, or pass it on
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
@@ -121,6 +142,8 @@ assert payments(CommandPay(amount=500), ResponsePay) == ResponsePay(
 )
 ```
 
+One that only looks has to raise again. Without that line, its `None` would be the answer.
+
 ```python
 seen: list[str] = []
 
@@ -141,7 +164,7 @@ except CardDeclined:
 assert seen == ["CardDeclined"]
 ```
 
-### A chain: who runs first
+### Several of them: who goes first, and another in its place
 
 ```python
 order: list[str] = []
@@ -163,31 +186,109 @@ payments.add_feature_error_handler(log)
 
 assert payments(CommandPay(amount=500), ResponsePay).error == "declined"
 assert order == ["log", "answer"]
-```
 
-### Replacing one, switching one off
 
-```python
-def answer_v2(error: Exception):
+def answer_with_advice(error: Exception):
     return ResponsePay(paid=0, error="declined, try another card")
 
 
-payments.add_feature_error_handler(answer_v2, replaces=answer)    # in its place and its order
-payments.without_error_handler(log)                               # off, in any of the three chains
+payments.add_feature_error_handler(answer_with_advice, replaces=answer)   # its place and its order
+payments.without_error_handler(log)                                       # off, wherever it was
 
 assert payments(CommandPay(amount=500), ResponsePay).error == "declined, try another card"
 ```
 
-### Registered after the bus was built
+## Reference
 
-```python
-payments = new_payments()
-try:
-    payments(CommandPay(amount=500))           # built here, with no handler
-except CardDeclined:
-    pass
+<a id="failure-classification"></a>
 
-payments.add_global_error_handler(lambda error: ResponsePay(paid=0, error="handled late"))
+### Which base
 
-assert payments(CommandPay(amount=500), ResponsePay).error == "handled late"
-```
+| The one who has to act | Raise a subclass of | Kind it starts with | What the caller reads |
+|---|---|---|---|
+| Whoever called: what it sent is wrong | `ClientError` (`sincpro_framework.exceptions`) | `invalid` | Its message |
+| Nobody: a rule of the business says no | `DomainError` (`sincpro_framework.ddd`) | `domain` | Its message |
+| The developer | `ProgrammingError` | `internal` | Nothing of it |
+| Time: something did not answer | `ServiceUnavailableError` | `unavailable` | Nothing of it |
+| Somebody, asking first: it was sent and nobody answered | `OutcomeUnknownError` | `unknown_outcome` | Nothing of it |
+
+All of them are `FrameworkError`. Anything else is a crash nobody foresaw: `internal`. A DTO that does not
+validate is `invalid`, with each of its fields.
+
+### What each kind becomes
+
+| `FailureKind` | HTTP | JSON-RPC | gRPC | `next_step` | A queue |
+|---|---|---|---|---|---|
+| `INVALID` | 422 | -32602 | `INVALID_ARGUMENT` | `fix_request` | dead letter |
+| `UNAUTHENTICATED` | 401 | -32001 | `UNAUTHENTICATED` | `authenticate` | dead letter |
+| `PERMISSION_DENIED` | 403 | -32003 | `PERMISSION_DENIED` | `ask_for_access` | dead letter |
+| `NOT_FOUND` | 404 | -32004 | `NOT_FOUND` | `do_not_retry` | dead letter |
+| `DOMAIN` | 422 | -32010 | `FAILED_PRECONDITION` | `do_not_retry` | dead letter |
+| `KEY_REUSED` | 422 | -32022 | `FAILED_PRECONDITION` | `fix_request` | dead letter |
+| `CONFLICT` | 409 | -32009 | `ABORTED` | `refresh_and_retry` | again |
+| `IN_PROGRESS` | 409 | -32029 | `ABORTED` | `retry_later` | again |
+| `EXHAUSTED` | 429 | -32029 | `RESOURCE_EXHAUSTED` | `retry_later` | again |
+| `UNAVAILABLE` | 503 | -32000 | `UNAVAILABLE` | `retry_later` | again |
+| `UNKNOWN_OUTCOME` | 504 | -32024 | `DEADLINE_EXCEEDED` | `verify_then_retry` | again |
+| `INTERNAL` | 500 | -32603 | `INTERNAL` | `retry_later` | again |
+
+### What an error may say of itself
+
+| On the class, or on the instance | Changes |
+|---|---|
+| `failure_kind` | Its kind, and everything the table above gives it |
+| `next_step`, `guidance` | What the caller does next, as a `NextStep` and in words |
+| `retry_after` | How long to wait: seconds, or a `timedelta` |
+| `refine_problem(self, problem)` | Anything else of what is told: a limit, a permission that is missing |
+
+<a id="one-problem"></a>
+
+### The `Problem`
+
+`problem_of(error)` builds it, and each wire writes it in its own way.
+
+| Member | |
+|---|---|
+| `kind`, `reason`, `status` | The kind; the name of the error in capitals, `INVOICE_NOT_FOUND`; the status of HTTP. A client switches on the first two |
+| `title`, `detail`, `guidance` | For people, the first and the last in the language of the call |
+| `next_step`, `retryable`, `retry_after` | What to do, and when |
+| `errors` | Each field that was wrong: `pointer`, `detail`, and the `rule` that refused it |
+| `trace_id` | What a person reads to whoever looks into it. Its log line, its span and its report carry the same one |
+| `extensions` | What the error disclosed. It travels beside the others, with no nesting |
+
+| Wire | Where it travels |
+|---|---|
+| FastAPI | The body, `application/problem+json`: [diagnose a request](../entrypoints/fastapi.md#diagnose-http) |
+| REST over Starlette | `error` in the body |
+| JSON-RPC | `error.data` |
+| gRPC | `google.rpc.Status`, with `ErrorInfo`, `RetryInfo` and `BadRequest` |
+| MCP | The error of the tool: its text, and the problem as structured content |
+
+### The handlers
+
+| Method of the bus | Hears |
+|---|---|
+| `add_feature_error_handler(handler)` | What a Feature raises, before the ApplicationService that called it |
+| `add_app_service_error_handler(handler)` | What an ApplicationService raises |
+| `add_global_error_handler(handler)` | What was left, on its way out |
+| `without_error_handler(handler)` | Switches one off, of the three |
+| `ignore_sentry_exceptions(…)`, `report_sentry_exceptions(…)` | Which errors are reported, against what their base says |
+
+They run in the order they were registered. `sequence=`, `before=`, `after=` and `replaces=` say another
+one, as in every [extension point](composition.md). One registered after the first call answers from the
+next.
+
+## What it does not do
+
+- **It retries nothing.** It says whether trying again helps, and when. The client, the queue or the
+  [pipeline](../application_components/pipelines.md) decides.
+- **It hides no error.** One that a handler answered was reported already, if it was a fault.
+- **It translates no library.** An error of a database or of a provider is a crash until the adapter that
+  knows it raises one of yours.
+- **It does not undo what was done** before the failure: that is the
+  [transaction](persistence/transactions.md), for what is in one.
+
+[Classification](../../sincpro_framework/common/failures/classification.py) ·
+[Problem](../../sincpro_framework/problem.py) ·
+[One failure on every wire](../../tests/entrypoints/test_failures_across_wires.py) ·
+[Queue settlement](../entrypoints/queue.md#settlement) · [Execution](execution.md)
