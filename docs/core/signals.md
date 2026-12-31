@@ -339,7 +339,6 @@ A signal is an event, so a bus registers it as any other. What that bus runs bec
 announced again.
 
 ```python
-from sincpro_framework.bus_pipeline.events import ExecutionEvent
 from sincpro_framework.bus_pipeline.incomes.listeners import start_listeners
 from sincpro_framework.bus_pipeline.outcomes.listeners import completion_listeners, failure_listeners
 from sincpro_framework.event_driven import Publisher, Subscriber
@@ -356,7 +355,7 @@ class OpenIncident(Feature):
 
 
 payments.publish_failures(to=Publisher(SyncQueue(Subscriber(operations))))
-everywhere: list[ExecutionEvent] = []
+everywhere: list[ExecutionStarted | ExecutionCompleted | ExecutionFailed] = []
 for listeners in (start_listeners, completion_listeners, failure_listeners):
     listeners.subscribe(everywhere.append)                 # every bus of the process
 
