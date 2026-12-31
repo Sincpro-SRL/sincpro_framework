@@ -32,9 +32,10 @@ expected = draft.version if draft else 0
 draft = drafts.save(subject, dto.values, origin_version=invoice.version, expected=expected)
 ```
 
-Whose it is comes from the context: `drafts()` is the user's; `drafts(by=["session_id"])` a
-session's; `drafts(by=["user_id", "pos_id"])` any keys. A tenant in the context always takes part.
-A key `by` names that the context lacks is `ContextRequired`.
+Whose it is comes from the context: `drafts()` is the user's within the tenant; `drafts(by=…)` is of
+**exactly the keys it names**: `by=["session_id"]` a session's, `by=[*Owner.BY_TENANT, "pos_id"]` a
+point of sale's of the tenant, `by=()` everybody's. The tenant takes part only when it is named. A key
+the context lacks counts as empty and nothing is refused: a use case that needs the user demands it.
 
 `DraftConflict` (`current` = version there now) when another tab saved first: return it to the
 client (409 via `FailureKind.CONFLICT`), which reads again and merges. Never retry blindly.
@@ -42,8 +43,7 @@ client (409 via `FailureKind.CONFLICT`), which reads again and merges. Never ret
 ## 3. Activate in a Command
 
 ```python
-from sincpro_framework.ddd import apply_values
-from sincpro_framework.ddd.editing.drafts import refuse_stale
+from sincpro_framework.ddd import apply_values, refuse_stale
 
 invoice = self.repository.get(Invoice, invoice_id)
 refuse_stale(draft, invoice)          # StaleAggregate if saved since the draft started

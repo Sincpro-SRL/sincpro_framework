@@ -23,8 +23,7 @@ from sincpro_framework.context.domain.exceptions import DraftConflict
 from sincpro_framework.context.services.drafts import Drafts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
-from sincpro_framework.ddd import apply_values
-from sincpro_framework.ddd.editing.drafts import refuse_stale
+from sincpro_framework.ddd import apply_values, refuse_stale
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.exceptions import StaleAggregate
 from sincpro_framework.test_environment.unit import ManualClock

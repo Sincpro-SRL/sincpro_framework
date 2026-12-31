@@ -45,8 +45,8 @@ from sincpro_framework.ddd import (
     apply_values,
     compute,
     read_only,
+    refuse_stale,
 )
-from sincpro_framework.ddd.editing.drafts import refuse_stale
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.exceptions import StaleAggregate
 

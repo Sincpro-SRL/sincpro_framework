@@ -581,7 +581,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Through` | Some record the relation holds answers the selection — `{"through": "lines", "selection": {...}}` on the wire, a correlated EXISTS in SQL. |
 | `TimedOut` | The engine stopped at a bound the unit of work set: a row lock it was told not to wait for (`nowait`), or a statement past `timeout`. |
 | `Today` | The current date, in the context's timezone. |
-| `TransactionConflict` | The transaction lost to another one running at the same time: a serialization failure, a deadlock, a row lock it would not wait for. |
+| `TransactionConflict` | The transaction lost to another one running at the same time: a serialization failure, a deadlock, a lock the engine gave up waiting for. |
 | `Transacts` | Several reads and writes as one transaction, and what waits for its end. |
 | `Upserted` | What an upsert wrote, per distinct key: inserted or overwritten, and left as it was — a conflict with nothing to overwrite, or a stored row outside the repository's scope. |
 | `ValueObject` | A value object type over a primitive: a subclass of `base` whose every construction goes through `validate_fn` and holds `holds`. |
@@ -601,6 +601,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `matching` | The select for a literal: the entity's `DEFAULT_LITERAL_SEARCH` filled with it, a short page of references (`literal_criteria`). |
 | `read_only` | A block where every write is refused and the warnings for the form are collected. |
 | `recompute` | Run, in order, every computation the change reaches — the records inside it first — and answer the fields of `record` it changed; inside `read_only()`, warn the form of every check the change reaches. |
+| `refuse_stale` | Refuse to activate a draft over a record that changed since the draft started. |
 | `utc_now` | Aware, in UTC. |
 | `violations_of` | Every record of `entity` the criteria reads — every one, when none is given — that breaks `check`, an `@check` method of the entity. |
 | `warn_form` | Warn the form about its values, refusing nothing. |
@@ -665,13 +666,8 @@ each component says how its names are used: [every page](README.md#every-page).
 | `apply_values` | Put a form's values on `record`, each read as its field's type, and answer which fields now hold another value. |
 | `read_only` | A block where every write is refused and the warnings for the form are collected. |
 | `recompute` | Run, in order, every computation the change reaches — the records inside it first — and answer the fields of `record` it changed; inside `read_only()`, warn the form of every check the change reaches. |
-| `warn_form` | Warn the form about its values, refusing nothing. |
-
-## `sincpro_framework.ddd.editing.drafts`
-
-| Name | What it is |
-|---|---|
 | `refuse_stale` | Refuse to activate a draft over a record that changed since the draft started. |
+| `warn_form` | Warn the form about its values, refusing nothing. |
 
 ## `sincpro_framework.ddd.entity`
 

@@ -39,6 +39,7 @@ from sincpro_framework.ddd.criteria import (
     Today,
     expression_of,
 )
+from sincpro_framework.ddd.editing.drafts import refuse_stale
 from sincpro_framework.ddd.editing.editing import apply_values, recompute
 from sincpro_framework.ddd.editing.edits import (
     Archive,
@@ -311,5 +312,6 @@ __all__ = [
     "read_only",
     "violations_of",
     "recompute",
+    "refuse_stale",
     "utc_now",
 ]

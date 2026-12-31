@@ -1,19 +1,63 @@
 # Pipelines
 
-A pipeline is an ApplicationService with named steps and run state. Use it when a server owns step ordering, retries and waiting conditions. Register the Features the steps invoke and choose the run storage needed to resume.
+A pipeline is a use case that is the order of other use cases. The order is written as a list, and each run is saved
+step by step. One that stopped goes on from there, one that needs a decision waits for it, and anybody can see how
+far it got.
 
-## What must survive a restart?
+## The problem: the nightly run that charged twice
 
-A nightly settlement can collect invoices, wait for approval and then post results. A call
-stack disappears when the process stops. A run identifier and recorded steps give the next
-process a place to resume. If an external transfer succeeded before its step was recorded, the
-resumed step must recover the transfer outcome before attempting another.
+Every night billing collects what is due, charges the cards and sends the invoices. Tonight the sending failed. In the
+morning somebody runs it again, and the cards are charged a second time. The other way out is to read the log, find
+where it stopped, and write a program for that one night that does only the rest.
 
-For each step define what it commits, what it can safely repeat and how it knows whether a previous attempt completed. A run record coordinates the pipeline, while each external side effect still depends on its own provider contract.
+Some nights it also has to wait. Above a certain amount a person approves it before anything is charged, and a
+process that is asleep until nine in the morning does not survive a deployment.
 
-## Executable examples
+## The engineering concept
 
-Run these blocks in order in one Python module. The documentation tests execute this sequence.
+- **[Process manager](https://www.enterpriseintegrationpatterns.com/patterns/messaging/ProcessManager.html)**: one
+  place knows the order of the steps and how far each run got. The steps do not know each other.
+- **The state lives outside of the process.** It is saved after each step, so another process, tomorrow, can go on.
+- **A step can run twice.** The process may stop after charging and before writing that it charged. What repeats
+  without harm is decided in the step: that is [idempotency](reliability/idempotency.md).
+
+## How the industry solves it, and the alternatives
+
+| Approach | How | Trade-off |
+|---|---|---|
+| A function that calls the steps | The order is code | The simplest. When it stops, nobody knows where it was |
+| Each step publishes the next, or a [chain](https://docs.celeryq.dev/en/stable/userguide/canvas.html) of Celery | A queue carries it | It survives a restart. The order is spread, and how far a run got is asked to each queue |
+| [Airflow](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/overview.html) | A graph of tasks, with a scheduler, workers and a screen | Made for processes of data. It is another system to run, and the steps live there |
+| [Temporal](https://docs.temporal.io/workflows), [Step Functions](https://docs.aws.amazon.com/step-functions/latest/dg/welcome.html) | Each step is durable, for months, with thousands of runs | The most complete. A server or a cloud, and the flow is written with its rules |
+
+## How Sincpro does it, and why
+
+- **It is an ApplicationService.** The same bus, the same permissions, the same traces. Each step is a Feature that is
+  also called alone, from a screen or a test.
+- **It is declared and not programmed.** `steps = [CommandCollect, CommandBill]`. Each Command is filled with the
+  fields of the input that have its names, so a step needs nothing from the one before. What one leaves for the next
+  is in the database.
+- **The run is saved where the context is saved.** In memory, in Redis or in a table, beside the
+  [drafts](drafts.md). There is no server to install.
+- **The same `run_id` is the same run.** Run again it starts over, or goes on after the last step that succeeded with
+  `resume = Resume.CONTINUE`.
+- **Only what is worth it is retried.** `retry` looks at the [kind of failure](../core/failures.md): a service that is
+  down, yes. What a rule of the business refused, never.
+- **Everything is a default.** `records = False` saves nothing, and the pipeline is only the order of its steps.
+
+```mermaid
+stateDiagram-v2
+    [*] --> RUNNING: the Command, with a run_id
+    RUNNING --> RUNNING: each step, saved when it starts and when it ends
+    RUNNING --> WAITING: Await("approval"), and the input has none
+    WAITING --> RUNNING: the same run_id, with the approval
+    RUNNING --> FAILED: a step answered ok=False, or raised
+    FAILED --> RUNNING: the same run_id, with Resume.CONTINUE
+    RUNNING --> SUCCEEDED
+    SUCCEEDED --> [*]
+```
+
+## Executable example
 
 ### A recipe
 
@@ -257,3 +301,82 @@ pending = reading(QueryApprovedRuns(state=PipelineState.WAITING), ResponseRuns)
 assert [one.run_id for one in pending.runs] == ["2026-10-25"]
 assert reading(QueryApprovedRun(run_id="2026-10-25")).waiting_for == "approval"
 ```
+
+### One worker at a time
+
+Two processes that receive the same night at once would charge twice. With `lease`, the second is refused before it
+runs a step. The lease is renewed while the steps run, so a process that died lets it go by itself:
+
+```python
+from sincpro_framework.data_layer.store import LeaseTaken
+
+
+class CommandRunAlone(DataTransferObject):
+    run_id: str
+
+
+alone = UseFramework("billing-alone", log_after_execution=False)
+alone.store_context_in(InMemoryContexts())
+refused: list[str] = []
+
+
+@alone.feature(CommandCollect)
+class CollectAlone(Feature):
+    def execute(self, dto: CommandCollect) -> StepAnswer:
+        try:
+            alone(CommandRunAlone(run_id=dto.run_id))       # another worker, the same night
+        except LeaseTaken:
+            refused.append(dto.run_id)
+        return StepAnswer()
+
+
+@alone.app_service(CommandRunAlone)
+class RunAlone(Pipeline, ApplicationService):
+    steps = [CommandCollect]
+    lease = timedelta(minutes=2)
+
+
+assert alone(CommandRunAlone(run_id="2026-10-26")).state is PipelineState.SUCCEEDED
+assert refused == ["2026-10-26"]
+```
+
+## Reference
+
+### What a pipeline declares
+
+| Attribute | By default | What it says |
+|---|---|---|
+| `steps` | none | The Commands in order, and the decisions it waits for. Or a mapping, with one list for each value of `by` |
+| `by` | none | The field of the input that chooses the list |
+| `always` | none | A Command that runs last, whatever happened. If it has the fields `ok` and `failure`, it is told how it ended |
+| `resume` | `Resume.RESTART` | What the same `run_id` does again: everything, or `CONTINUE` after the last step that succeeded |
+| `retry` | none | `Retry(attempts=3, max_wait=...)`, for every step |
+| `owned_by` | the company | Whose the run is, by keys of the [context](../core/context.md): the user too, or nobody |
+| `lease` | none | How long a worker may be silent before its run is considered abandoned. One worker for each run |
+| `records` | `True` | Whether the run is saved |
+
+A step ends the run as failed when it raises, or when its answer has `ok=False`, with its `summary` as the reason.
+
+### Reading the runs
+
+| Name | What it answers |
+|---|---|
+| The answer of the pipeline | A `PipelineRun`: `state`, `steps` with their `status`, `attempts` and `error`, `waiting_for`, `decisions`. Override `answer` to give another one |
+| `PipelineReads`, with `GetRun[Command]` and `FindRuns[Command]` | The runs, by the bus and so by any [gateway](../entrypoints/README.md) |
+| `PipelineRuns.of()` | The same from code: `read`, `find`, `forget` |
+| `PipelineRuns.of().abandoned(pipeline)` | The runs whose worker stopped renewing its lease |
+
+## What it does not do
+
+- **It undoes nothing.** A step that failed leaves what the others did. What has to be taken back is one more use
+  case, which you write, and `always` is a place to call it.
+- **It does not make a step safe to repeat.** A process that stopped in the middle of a charge leaves the step as
+  running, and going on runs it again. The step gives the bank the same [key](reliability/idempotency.md).
+- **It runs no steps at the same time.** They go one after another.
+- **It does not start by itself.** A [cron](../entrypoints/cron.md), a queue or a person calls it.
+- **The steps are not one transaction.** Each Feature commits what it did. What has to be one is a Feature, or a
+  service that opens a [unit of work](../core/persistence/transactions.md).
+- **It does not store what a step answered.** Only its state, and the message of what failed.
+
+[Implementation](../../sincpro_framework/plugins/pipelines/) · [Tests](../../tests/plugins/pipelines/) ·
+[Application components](README.md)
