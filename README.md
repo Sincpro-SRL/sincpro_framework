@@ -184,9 +184,29 @@ Forge or MCP Odoo, check its installed framework version and update the skills a
 reference for the matching release to review changes to persistence, event history and delivery.
 [Persistence](docs/core/persistence/README.md) · [Domain events and delivery](docs/application_components/events.md)
 
+## 🔖 Versions
+
+The framework follows [Semantic Versioning](https://semver.org): a change that breaks a project that already
+works comes only in a major version.
+
+| The version that goes up | What it brings | What a project does |
+|---|---|---|
+| Major, `5.4.2` → `6.0.0` | Something breaks | Changes what the release's note says, name by name |
+| Minor, `5.4.2` → `5.5.0` | Something new | Nothing: it updates |
+| Patch, `5.4.2` → `5.4.3` | A fix | Nothing: it updates |
+
+So a service asks for `sincpro-framework = "^5.0"` and takes every minor and every patch.
+
+**What counts**: every [public name](docs/public-names.md), with what it takes and what it answers; and what travels or
+is saved — an API's documents, an event, a key of the store, a table of the migrations. A name that is not on that page
+may change with any version.
+
+**A pull request that breaks one** is titled `major(#ticket)!: what changes` and carries the label `major`, which is what
+raises the number. A test holds the page of public names: a name does not disappear in silence.
+
 ## 📑 Table of Contents
 
-[Why Sincpro Framework](#-why-sincpro-framework) · [Everything in the box](#-everything-in-the-box) · [Compared with wiring it yourself](#compared-with-wiring-it-yourself)
+[Why Sincpro Framework](#-why-sincpro-framework) · [Everything in the box](#-everything-in-the-box) · [Compared with wiring it yourself](#compared-with-wiring-it-yourself) · [Versions](#-versions)
 
 1. [Architecture: DDD and hexagonal, the Sincpro way](#-architecture-ddd-and-hexagonal-the-sincpro-way)
     - [The layers of a bounded context](#-the-layers-of-a-bounded-context)
