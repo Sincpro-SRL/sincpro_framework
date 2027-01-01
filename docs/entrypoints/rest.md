@@ -537,11 +537,15 @@ and an entity whose name another class has with its context before it, `courses.
 | 401 or 403 | What the provider read of the request, and what the operation requires. Being known does not grant a permission |
 | 422 on a field that was sent | Where it was sent: the body of a `GET` and the query string of a `POST` are not read |
 | 409 | `reason` says which: read the record again, or wait for the request that is still running |
+| 502 or 500 once in a while, and the request is in no log of the service | The gateway sent it through a connection the service was closing. Keep them longer than the gateway does: `uvicorn my_service.http:app --timeout-keep-alive 75` |
 
 ## What it does not do
 
 - **It decides nothing of how it is deployed.** `app()` answers the application, and
   `uvicorn my_service.http:app` serves it, with its processes and its limits. `run()` is to try it.
+  Behind nginx, Kong or a load balancer, which keep a connection for 60 seconds, add
+  `--timeout-keep-alive 75`. uvicorn closes one at 5, and the request that arrives in that instant is
+  lost: the gateway repeats a `GET`, and never a `POST`.
 - **It decides nothing about who may call.** That is the `AccessControl` of each bus. A dependency of
   FastAPI is no permission: the same use case is called by a queue and by another context.
 - **It reads JSON.** A form, a file in parts or a websocket is a route of the project's; a large file is

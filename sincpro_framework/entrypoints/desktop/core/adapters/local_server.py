@@ -18,6 +18,9 @@ except ImportError as error:
 ADDRESS = "127.0.0.1"
 TIME_TO_FINISH = 5
 """Seconds that what is being answered has, once the server is asked to end."""
+A_CONNECTION_IS_KEPT = 900
+"""Seconds that one nobody uses stays open: longer than a window keeps it. Whoever closes first decides,
+and the server does it with the next request already in its hands, unread: a save was lost."""
 
 
 def _bound(port: int) -> socket.socket:
@@ -65,6 +68,7 @@ class LocalServer:
                 access_log=False,
                 server_header=False,
                 timeout_graceful_shutdown=TIME_TO_FINISH,
+                timeout_keep_alive=A_CONNECTION_IS_KEPT,
             )
         )
         self._thread = Thread(

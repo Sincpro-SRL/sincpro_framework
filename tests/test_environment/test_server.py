@@ -6,6 +6,7 @@ from base64 import b64decode, b64encode
 from contextlib import asynccontextmanager
 
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from starlette.applications import Starlette
 
@@ -54,6 +55,30 @@ def test_the_application_starts_on_its_tables_and_ends_when_its_test_environment
             server.serve(Starlette(lifespan=lifespan), port)
 
     assert happened == ["0 payments", "ended"]
+
+
+def test_both_doors_keep_a_connection_longer_than_who_calls_does(environment, monkeypatch):
+    """A proxy keeps one for a minute and sends the next request through it. Closed first by the server,
+    that request is lost now and then: a test that fails once in a while (#574)."""
+    kept: list[int] = []
+    configured = uvicorn.Config
+
+    def noted(*args, **options):
+        configuration = configured(*args, **options)
+        kept.append(configuration.timeout_keep_alive)
+        return configuration
+
+    monkeypatch.setattr(uvicorn, "Config", noted)
+    with TestEnvironmentServer(environment, "payments", port=0):
+        pass
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        server = TestEnvironmentServer(environment, "payments", port=taken.getsockname()[1])
+        with pytest.raises(OSError):
+            server.serve(Starlette(), port)
+
+    assert len(kept) == 2 and min(kept) > 60
 
 
 def test_only_who_presents_the_token_is_answered(application, monkeypatch):

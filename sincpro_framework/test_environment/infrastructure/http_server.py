@@ -20,6 +20,10 @@ STARTS_WITHIN = 30.0
 """How many seconds the server has to answer."""
 REQUESTS_END_WITHIN = 5
 """How many seconds the requests in play have when it stops: one may be waiting for minutes."""
+A_CONNECTION_IS_KEPT = 900
+"""How many seconds one nobody uses stays open: longer than who calls keeps it — a proxy, a minute.
+Closed first by the server it takes with it the request that was coming through, and a test fails once
+in a while."""
 
 
 class ThreadedHttpServer:
@@ -51,6 +55,7 @@ class ThreadedHttpServer:
             log_config=None,
             access_log=False,
             timeout_graceful_shutdown=REQUESTS_END_WITHIN,
+            timeout_keep_alive=A_CONNECTION_IS_KEPT,
         )
         self._server = uvicorn.Server(configuration)
         failures: list[BaseException] = []
