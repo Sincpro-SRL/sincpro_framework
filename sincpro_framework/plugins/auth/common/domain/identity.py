@@ -10,9 +10,10 @@ is never `None`: a caller nobody vouched for is `Identity.anonymous()`.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import suppress
 from datetime import datetime
 from enum import StrEnum
-from http.cookies import SimpleCookie
+from http.cookies import CookieError, SimpleCookie
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -58,6 +59,28 @@ def _first(values: Iterable[tuple[str, str]]) -> dict[str, str]:
     found: dict[str, str] = {}
     for name, value in values:
         found.setdefault(name, value)
+    return found
+
+
+def _cookies(header: str) -> dict[str, str]:
+    """The pairs of a `cookie` header, each read on its own.
+
+        _cookies('theme={"dark": true}; session_id="YWI="')
+            ->  {"theme": '{"dark": true}', "session_id": "YWI="}
+
+    Context: a browser sends every cookie of the host, whoever wrote it. `SimpleCookie` gives the
+    whole header up at the first one the RFC does not allow — a space, no value, a name such as
+    `version` — and the session went with it. Such a one is taken as it came.
+    """
+    found: dict[str, str] = {}
+    for pair in header.split(";"):
+        name, given, value = (one.strip() for one in pair.partition("="))
+        if not given:
+            continue  # it names nothing: «consent» alone
+        cookie = SimpleCookie()
+        with suppress(CookieError):
+            cookie.load(pair.strip())
+        found[name] = cookie[name].value if name in cookie else value
     return found
 
 
@@ -128,13 +151,10 @@ class Credentials(ImmutableDataTransferObject):
             for name, value in pairs
             if isinstance(value, str) and not str(name).lower().endswith("-bin")
         )
-        cookie = SimpleCookie()
-        if "cookie" in text:
-            cookie.load(text["cookie"])
         return cls(
             transport=transport,
             headers=text,
-            cookies={name: morsel.value for name, morsel in cookie.items()},
+            cookies=_cookies(text.get("cookie", "")),
             peer_certificate=peer_certificate,
         )
 
