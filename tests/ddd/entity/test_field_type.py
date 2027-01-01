@@ -88,6 +88,7 @@ def test_a_moment_asked_of_a_date_is_the_day_it_falls_on_where_it_was_asked(mome
         (FieldType.UUID, "7"),
         (FieldType.TEXT, True),
         (FieldType.TEXT, "a\0b"),
+        (FieldType.TEXT, "gracias \ud83d"),  # cut in the middle of an emoji
     ],
 )
 def test_a_value_the_field_could_not_hold_is_unreadable(kind, written):

@@ -14,6 +14,7 @@ knows the ORM.
 """
 
 import dataclasses
+import re
 import sys
 import types
 import uuid
@@ -114,6 +115,11 @@ class FieldKind(StrEnum):
     """Another aggregate, with a life of its own, to bring."""
 
 
+UNSTORABLE = re.compile("[\0\ud800-\udfff]")
+"""What no database stores in a text: the NUL character, and half a character — a text a program
+cut in the middle of an emoji."""
+
+
 class FieldType(StrEnum):
     """The logical type of a field — what a client renders and which operators it offers — as
     opposed to the Python type it was declared with.
@@ -182,8 +188,8 @@ class FieldType(StrEnum):
         4. DATE — a day; a moment as the day it falls on in `timezone` (`day_of`).
            Either one as an object or as the ISO text it travels as (`day_or_moment`).
         5. UUID — a `uuid.UUID`, or its text.
-        6. TEXT, TRANSLATED — text without the NUL character, which no database stores; a
-           number or a date as its text.
+        6. TEXT, TRANSLATED — text a database stores (`UNSTORABLE`); a number or a date as its
+           text.
         7. Any other type — the value as it is: nothing compares it.
         Final: anything else — nothing, a list, an object — is `Unreadable`.
         """
@@ -219,7 +225,7 @@ class FieldType(StrEnum):
                     if isinstance(raw, (str, uuid.UUID)):
                         return uuid.UUID(raw) if isinstance(raw, str) else raw
                 case FieldType.TEXT | FieldType.TRANSLATED:
-                    if isinstance(raw, str) and "\0" not in raw:
+                    if isinstance(raw, str) and not UNSTORABLE.search(raw):
                         return raw
                     if isinstance(raw, (int, float, Decimal, date)) and not isinstance(
                         raw, bool
