@@ -902,7 +902,9 @@ def fastapi_app(
         GET /healthz                      ->  200 {"status": "ok"}  (503 "unhealthy")
         GET /readyz                       ->  200 every check  (503 the problem naming them)
 
-    1. `separate_input_output_schemas` off unless said — one schema per DTO.
+    1. `separate_input_output_schemas` off unless said — one schema per DTO —, and FastAPI's own
+       telemetry, in the versions that have one: a request has the framework's span, and that one
+       leaves its query out. FastAPI's writes it whole, a `token=…` with it, and traces the probes.
     2. The app, titled and versioned; the problem handlers installed; its document answered
        with its `ETag`, `304` to a client holding it (`TaggedDocument`).
     3. `router` included.
@@ -911,6 +913,10 @@ def fastapi_app(
     Final: the scrape mounted at `metrics_path`, when the process's metrics are scraped.
     """
     fastapi_kwargs.setdefault("separate_input_output_schemas", False)
+    if "telemetry" in inspect.signature(FastAPI).parameters:
+        fastapi_kwargs.setdefault(
+            "telemetry", {"tracing": False, "metrics": False, "logs": False}
+        )
     app = FastAPI(title=title, version=version, **fastapi_kwargs)
     install_problem_handlers(app)
     if app.openapi_url:

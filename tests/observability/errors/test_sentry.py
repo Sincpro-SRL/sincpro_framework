@@ -556,10 +556,18 @@ def test_appservice_feature_error_is_sent_once_from_where_it_happened(monkeypatc
 
 
 def test_privacy_falls_back_to_send_default_pii_on_older_sdk(monkeypatch):
+    import sys
+    import types
+
     from sincpro_framework.observability.errors.setup import privacy_options
 
-    state = CaptureState()
-    _install_fake_sentry(monkeypatch, state)
+    class ClientConstructor:
+        def __init__(self, dsn=None, send_default_pii=None):
+            pass
+
+    consts = types.ModuleType("sentry_sdk.consts")
+    consts.ClientConstructor = ClientConstructor  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sentry_sdk.consts", consts)
 
     assert privacy_options() == {"send_default_pii": False}
 
