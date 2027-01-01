@@ -631,6 +631,10 @@ transaction already began.
 | `DuplicateAggregate` | A value that has to be unique is already there | Read the one that is there |
 | `ConstraintViolation` | A rule of the table | The write is wrong. Repeating it changes nothing |
 
+Its message is for whoever called. What the engine itself said —the statement, the name of the constraint,
+the value that collided— is a note on the error (`__notes__`): the line of the log and the traceback show it,
+and no entry point answers it.
+
 ## What it does not do
 
 - **It does not cross databases.** Two databases, or another service, are two commits. What has to happen

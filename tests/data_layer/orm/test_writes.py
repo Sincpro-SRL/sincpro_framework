@@ -10,6 +10,7 @@ import pytest
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Condition, Criteria, Pagination
+from sincpro_framework.problem import problem_of
 
 from .models import ROW_COUNT, Note, Notes, Thing, Things, a_thing
 
@@ -98,6 +99,30 @@ def test_a_record_built_by_hand_with_a_taken_id_is_a_duplicate(store):
             )
         )
     assert store.get(Thing, "th_0001").name == "thing 1"
+
+
+def test_the_caller_reads_what_happened_and_not_what_the_engine_said(store):
+    """The statement, the constraint and the value that collided are the engine's: they stay on
+    the error for whoever runs the service, and no wire answers them."""
+    note = Note(title="contested")
+    store.save(note)
+    first, late = store.get(Note, note.id), store.get(Note, note.id)
+    first.title = "first wins"
+    store.save(first)
+    late.title = "second loses"
+    twin = Thing(thing_id="th_0001", name="twin", size=0, tags=[], made_at=a_thing(1).made_at)
+
+    with pytest.raises(exceptions.StaleAggregate) as stale:
+        store.save(late)
+    with pytest.raises(exceptions.DuplicateAggregate) as duplicate:
+        store.save(twin)
+
+    assert problem_of(stale.value).detail == (
+        "Note changed since it was read; read it again before writing"
+    )
+    assert problem_of(duplicate.value).detail == "Thing collides with a record already stored"
+    assert "UPDATE statement on table 'note'" in stale.value.__notes__[0]
+    assert "UNIQUE constraint failed" in duplicate.value.__notes__[0]
 
 
 def test_remove_deletes_what_was_read(store):

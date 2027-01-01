@@ -106,12 +106,16 @@ def _fact_of(error: Any) -> Fact | None:
 @contextmanager
 def named(subject: str) -> Generator[None]:
     """Runs a block against the engine and re-raises what it refused as the vocabulary's own
-    exception about `subject`, carrying the engine's message.
+    exception about `subject`.
 
         with named("Invoice F-1"): session.flush()     # a second F-1 on Postgres
-            ->  DuplicateAggregate("Invoice F-1 collides with a record already stored: …")
+            ->  DuplicateAggregate("Invoice F-1 collides with a record already stored")
         with named("the unit of work"): session.commit()   # a version written over
             ->  StaleAggregate("the unit of work changed since it was read; read it again …")
+
+    The exception answers whoever asked, so what the engine said — its statement, the
+    constraint, the value that collided — is a note on it: the log and the traceback show it,
+    and no wire does.
 
     A driver error none of the tables names is re-raised as SQLAlchemy raised it. A refused
     write undoes its unit of work whole, so what the block asks after catching it is a mistake in
@@ -126,12 +130,16 @@ def named(subject: str) -> Generator[None]:
             "savepoint() of its own"
         ) from error
     except StaleDataError as error:
-        raise exceptions.StaleAggregate(
-            f"{subject} changed since it was read; read it again before writing — {error}"
-        ) from error
+        stale = exceptions.StaleAggregate(
+            f"{subject} changed since it was read; read it again before writing"
+        )
+        stale.add_note(str(error))
+        raise stale from error
     except DBAPIError as error:
         fact = _fact_of(error.orig)
         if fact is None:
             raise
         exception, phrase = fact
-        raise exception(f"{subject} {phrase}: {error.orig}") from error
+        refused = exception(f"{subject} {phrase}")
+        refused.add_note(str(error.orig))
+        raise refused from error

@@ -435,7 +435,8 @@ class Writing(RepositoryState, Extends):
                 plan = planned_save(session, self._events_of_sourced(session, records))
                 newness = self._carried_out(session, plan)
         except exceptions.DuplicateAggregate as error:
-            if "entity_version" in str(error):
+            # Which columns collided is the engine's to say: its words are a note on the error.
+            if any("entity_version" in said for said in getattr(error, "__notes__", [])):
                 raise exceptions.StaleAggregate(
                     f"{_named(records)} changed since it was rebuilt: another writer appended "
                     "its next event first; rebuild it and try again"

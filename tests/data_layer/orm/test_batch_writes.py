@@ -212,9 +212,10 @@ def test_a_batch_that_loses_a_race_does_not_name_a_record_it_guessed(store: Repo
     with pytest.raises(StaleAggregate) as refused:
         store.save([first, second])
 
-    said = str(refused.value)
-    assert "one of 2 Note" in said  # not "Note", which would read as a single named record
-    assert "note" in said  # the engine's message, which names the table that actually failed
+    # Not "Note", which would read as a single named record.
+    assert "one of 2 Note" in str(refused.value)
+    # What the engine said, which names the table that actually failed.
+    assert "'note'" in refused.value.__notes__[0]
 
 
 def test_one_record_losing_a_race_is_still_named_plainly(store: Repository):
