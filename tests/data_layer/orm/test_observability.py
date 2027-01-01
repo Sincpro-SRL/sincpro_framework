@@ -80,6 +80,9 @@ class RecordingLogger:
     def debug(self, event: str, **fields: Any) -> None:
         self.lines.append(("debug", event, fields))
 
+    def info(self, event: str, **fields: Any) -> None:
+        self.lines.append(("info", event, fields))
+
     def error(self, event: str, **fields: Any) -> None:
         self.lines.append(("error", event, fields))
 
@@ -259,6 +262,30 @@ def test_a_failing_statement_is_logged_traced_and_reported(database, collecting,
     assert spans[0].status.status_code is StatusCode.ERROR
     assert [event.name for event in spans[0].events] == ["exception"]
     assert collecting.reported == [("OperationalError", "database")]
+
+
+def test_a_connection_the_database_had_closed_is_replaced_and_is_no_failure(
+    collecting, log, tmp_path
+):
+    """A database that restarts closes every connection. Each is asked before it is lent, and the
+    pool gives another: nobody's statement failed, and no alarm goes off — there was one per
+    connection."""
+    database = Database(
+        f"sqlite:///{tmp_path}/ledger.sqlite3", logger=cast(Any, log), pool_pre_ping=True
+    )
+    with database.session() as session:
+        lent = session.connection().connection.dbapi_connection
+    assert lent is not None
+    lent.close()
+    log.lines.clear()
+
+    with database.session() as session:
+        assert session.execute(text("SELECT 1")).scalar() == 1
+
+    assert collecting.reported == []
+    assert [(level, event) for level, event, _ in log.lines if level != "debug"] == [
+        ("info", "a connection the database had closed was replaced")
+    ]
 
 
 def test_an_anonymous_subquery_name_never_becomes_a_span_name(database, collecting):
