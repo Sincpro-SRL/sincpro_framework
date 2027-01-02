@@ -1,8 +1,9 @@
 """A picture stored with its renditions (`ObjectStorage.put_image`, `PillowImages`): the original as it
 came, each size re-encoded beside it — oriented, without the camera's metadata, never larger, its
-transparency kept —, and what is not a picture refused with nothing stored."""
+transparency and its colours kept —, and what is not a picture refused with nothing stored."""
 
 import io
+import struct
 from typing import Any
 
 import pytest
@@ -29,6 +30,27 @@ def picture(
     written = io.BytesIO()
     Image.new(mode, (width, height), "navy").save(written, format, **save)
     return written.getvalue()
+
+
+def camera_data(*tags: tuple[int, int, int, bytes]) -> bytes:
+    """EXIF written by hand — each tag as its number, its type, how many and its four bytes —: what a
+    camera or an editor left, whether or not Pillow would write it so."""
+    listed = b"".join(struct.pack("<HHI", *one[:3]) + one[3] for one in sorted(tags))
+    return b"Exif\0\0II*\0" + struct.pack("<IH", 8, len(tags)) + listed + bytes(4)
+
+
+def linear_grey_profile() -> bytes:
+    """The smallest ICC profile of greys: its curve a straight line, so a middle grey (128) is as
+    light as 188 is on a screen."""
+    white = b"XYZ " + bytes(4) + struct.pack(">3i", 63190, 65536, 54061)
+    curve = b"curv" + bytes(4) + struct.pack(">I", 0)
+    tags = struct.pack(">I", 2)
+    tags += b"wtpt" + struct.pack(">2I", 156, len(white))
+    tags += b"kTRC" + struct.pack(">2I", 156 + len(white), len(curve))
+    size = 128 + len(tags) + len(white) + len(curve)
+    header = struct.pack(">I4sI4s4s4s", size, bytes(4), 0x02100000, b"mntr", b"GRAY", b"XYZ ")
+    header += bytes(12) + b"acsp" + bytes(28) + struct.pack(">3i", 63190, 65536, 54061)
+    return header.ljust(128, b"\0") + tags + white + curve
 
 
 def storage(store: Any = None, **images: Any) -> ObjectStorage:
@@ -86,6 +108,115 @@ def test_it_is_turned_as_the_camera_held_it_and_keeps_nothing_the_camera_wrote()
     assert "exif" not in thumb.info
 
 
+RESOLUTION_UNIT, IMAGE_DESCRIPTION, COPYRIGHT = 0x0128, 0x010E, 0x8298
+UPRIGHT = (ORIENTATION, 3, 1, struct.pack("<I", 6))
+
+
+@pytest.mark.parametrize(
+    "mistaken",
+    [
+        (RESOLUTION_UNIT, 2, 1, b"abc\0"),
+        (IMAGE_DESCRIPTION, 11, 1, b"abc\0"),
+        (COPYRIGHT, 12, 1, bytes(4)),
+        (GPS, 9, 1, b"\xff\xff\xff\xff"),
+    ],
+    ids=[
+        "a unit that is a text",
+        "a text that is a number",
+        "a right that is one",
+        "no place",
+    ],
+)
+def test_camera_data_with_a_mistake_in_it_still_turns_the_picture(mistaken):
+    """An editor that wrote one tag with the wrong type left the orientation where it was."""
+    sent = picture(400, 200, exif=camera_data(UPRIGHT, mistaken))
+
+    put = storage().put_image("photos/portrait.jpg", sent, "retrato.jpg")
+
+    assert (put.original.metadata["width"], put.original.metadata["height"]) == ("200", "400")
+
+
+@pytest.mark.parametrize("format", ["JPEG", "WEBP"])
+def test_camera_data_nobody_can_read_leaves_the_picture_as_it_came(format):
+    sent = picture(400, 200, format, exif=b"this is no camera data")
+
+    put = storage().put_image("photos/x.jpg", sent, "x.jpg")
+
+    assert (put.original.metadata["width"], put.original.metadata["height"]) == ("400", "200")
+
+
+def test_a_photo_that_carries_its_own_preview_is_a_jpeg():
+    """Cameras write a preview after the photo, and a phone its depth: an MPO, which is a JPEG with
+    more pictures behind the first."""
+    sent = io.BytesIO()
+    preview = Image.new("RGB", (160, 120), "white")
+    Image.new("RGB", (4000, 3000), "navy").save(
+        sent, "MPO", save_all=True, append_images=[preview]
+    )
+    files = storage()
+
+    put = files.put_image("photos/01a1e.jpg", sent.getvalue(), "DSC_0042.JPG")
+    thumb = opened(files, put.renditions["thumb"].key)
+
+    assert put.original.content_type == "image/jpeg"
+    assert put.original.metadata["width"] == "4000"
+    assert thumb.getpixel((160, 120)) == pytest.approx((0, 0, 128), abs=4)
+
+
+def test_a_scan_of_sixteen_bits_a_pixel_keeps_its_greys():
+    scan = Image.new("I;16", (400, 100))
+    scan.putdata([65535 * column // 399 for _ in range(100) for column in range(400)])
+    sent = io.BytesIO()
+    scan.save(sent, "PNG")
+    files = storage()
+
+    put = files.put_image("photos/scan.png", sent.getvalue(), "escaneo.png")
+    view = opened(files, put.renditions["view"].key).convert("L")
+
+    greys = [view.getpixel((column, 50)) for column in (10, 100, 200, 390)]
+    assert greys == pytest.approx([6, 64, 128, 249], abs=4)
+
+
+def test_a_grey_photo_shows_the_greys_its_profile_says():
+    sent = io.BytesIO()
+    Image.new("L", (400, 100), 128).save(sent, "JPEG", icc_profile=linear_grey_profile())
+    files = storage()
+
+    put = files.put_image("photos/1950.jpg", sent.getvalue(), "fundadores.jpg")
+    view = opened(files, put.renditions["view"].key)
+
+    assert view.convert("L").getpixel((200, 50)) == pytest.approx(188, abs=4)
+
+
+@pytest.mark.parametrize("mode", ["L", "CMYK"])
+def test_a_profile_of_other_colours_never_travels_with_a_rendition(mode):
+    """A rendition is RGB: the profile of a print, or of greys, says nothing of it."""
+    sent = io.BytesIO()
+    Image.new(mode, (40, 40)).save(sent, "JPEG", icc_profile=b"a profile nobody can read")
+    files = storage()
+
+    put = files.put_image("photos/afiche.jpg", sent.getvalue(), "afiche.jpg")
+
+    assert "icc_profile" not in opened(files, put.renditions["thumb"].key).info
+
+
+def test_a_jpeg_is_decoded_no_larger_than_its_renditions_need():
+    """A phone's hundred megapixels are read already reduced; a PNG is decoded whole or not at all."""
+    small = (ImageSize("card", 320),)
+    files = storage(max_pixels=1_000_000)
+
+    put = files.put_image("photos/a.jpg", picture(4000, 3000), "a.jpg", sizes=small)
+
+    assert (put.original.metadata["width"], put.original.metadata["height"]) == (
+        "4000",
+        "3000",
+    )
+    assert put.renditions["card"].metadata["width"] == "320"
+    with pytest.raises(ImageRefused) as refused:
+        files.put_image("photos/a.png", picture(4000, 3000, "PNG"), "a.png", sizes=small)
+    assert refused.value.reason is ImageRefusal.TOO_MANY_PIXELS
+
+
 def test_a_transparent_picture_keeps_its_transparency():
     seal = Image.new("RGBA", (64, 64), (0, 0, 0, 0))  # clear, a navy square in its middle
     seal.paste((0, 0, 128, 255), (16, 16, 48, 48))
@@ -106,15 +237,24 @@ def test_its_type_is_what_it_is_not_what_its_name_says():
     assert put.original.content_type == "image/png"
 
 
+def damaged_png() -> bytes:
+    """A PNG whose pixels are said to be one byte long: what follows them is no part of a PNG."""
+    sent = bytearray(picture(40, 40, "PNG"))
+    length = sent.index(b"IDAT") - 4
+    sent[length : length + 4] = struct.pack(">I", 1)
+    return bytes(sent)
+
+
 @pytest.mark.parametrize(
     ("sent", "images", "reason"),
     [
         (b"%PDF-1.7 a statute", {}, ImageRefusal.NOT_AN_IMAGE),
         (picture(40, 40)[:200], {}, ImageRefusal.NOT_AN_IMAGE),  # a broken body
+        (damaged_png(), {}, ImageRefusal.NOT_AN_IMAGE),
         (picture(40, 40, "BMP"), {}, ImageRefusal.FORMAT_NOT_ALLOWED),
         (picture(100, 100), {"max_pixels": 1000}, ImageRefusal.TOO_MANY_PIXELS),
     ],
-    ids=["a pdf", "a broken jpeg", "a bmp", "too many pixels"],
+    ids=["a pdf", "a broken jpeg", "a damaged png", "a bmp", "too many pixels"],
 )
 def test_what_is_not_taken_as_a_picture_is_refused_and_nothing_is_stored(
     sent, images, reason

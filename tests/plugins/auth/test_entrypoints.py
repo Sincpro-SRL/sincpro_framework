@@ -540,6 +540,30 @@ def test_credentials_are_read_whole_from_an_asgi_scope() -> None:
     assert (credentials.method, credentials.uri) == ("POST", "/rpc?access_token=q-1&x=2")
 
 
+@pytest.mark.parametrize(
+    "another",
+    [
+        "greeting=hello world",
+        "consent",
+        "version=1",
+        "path=/shop",
+        "city=Potos\xed",
+        'theme={"dark": true}',
+        "filters[state]=open",
+    ],
+)
+def test_a_cookie_of_another_program_never_takes_the_sessions_with_it(another: str) -> None:
+    """A browser sends every cookie of the host, whoever wrote it and however it wrote it."""
+    for header in (f"{another}; session_id=s-1", f"session_id=s-1; {another}"):
+        credentials = Credentials.from_headers("http", {"Cookie": header})
+        assert credentials.cookies["session_id"] == "s-1"
+
+
+def test_a_quoted_cookie_is_read_as_what_it_says() -> None:
+    credentials = Credentials.from_headers("http", {"Cookie": 'token="YWI=\\054"; empty='})
+    assert credentials.cookies == {"token": "YWI=,", "empty": ""}
+
+
 class GrpcCall:
     """What a gRPC server hands a method, with the metadata and the channel of its caller."""
 

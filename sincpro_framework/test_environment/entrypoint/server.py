@@ -34,7 +34,10 @@ from sincpro_framework.test_environment.infrastructure.configuration import (
     declared_test_token,
     listening_host,
 )
-from sincpro_framework.test_environment.infrastructure.http_server import ThreadedHttpServer
+from sincpro_framework.test_environment.infrastructure.http_server import (
+    A_CONNECTION_IS_KEPT,
+    ThreadedHttpServer,
+)
 from sincpro_framework.test_environment.services.application_clock import ApplicationClock
 
 if TYPE_CHECKING:
@@ -199,7 +202,13 @@ class TestEnvironmentServer:
         on_time = _OnTime(application, operations.clock)
         try:
             BothDoors(
-                uvicorn.Config(on_time, host=host, port=port, log_level="warning")
+                uvicorn.Config(
+                    on_time,
+                    host=host,
+                    port=port,
+                    log_level="warning",
+                    timeout_keep_alive=A_CONNECTION_IS_KEPT,
+                )
             ).run()
         finally:
             self.stop()

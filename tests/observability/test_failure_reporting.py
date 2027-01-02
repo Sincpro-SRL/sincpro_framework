@@ -84,6 +84,27 @@ def test_the_error_line_names_the_handler_the_dto_and_the_line_that_failed():
     assert line["exc_info"] is error
 
 
+def test_the_error_line_carries_the_notes_left_on_the_error():
+    """What a message keeps from whoever called — the engine's own words — is for whoever reads
+    the log."""
+    framework = BoundedContext("billing", log_after_execution=False)
+
+    @framework.feature(CommandCharge)
+    class Store(Feature):
+        def execute(self, dto: CommandCharge) -> None:
+            refused = GatewayRejected("the payment collides with one already stored")
+            refused.add_note("UNIQUE constraint failed: payment.card")
+            raise refused
+
+    _, logs = _run(framework, CommandCharge(amount=10, card="4111"))
+
+    [line] = _errors(logs)
+    assert line["event"] == (
+        "Store failed: GatewayRejected: the payment collides with one already stored "
+        "(UNIQUE constraint failed: payment.card)"
+    )
+
+
 def test_the_context_is_on_the_error_line_except_the_hidden_keys():
     _, logs = _run(
         _payments(),

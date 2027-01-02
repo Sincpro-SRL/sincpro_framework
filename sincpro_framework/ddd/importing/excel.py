@@ -21,12 +21,14 @@ its zone are written as their text, so they come back as they went.
 import io
 import re
 import zipfile
-from collections.abc import Iterable, Iterator, Sequence
+import zlib
+from collections.abc import Generator, Iterable, Iterator, Sequence
+from contextlib import contextmanager, suppress
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from types import TracebackType
 from typing import IO, Any, Self
-from xml.etree.ElementTree import Element, fromstring, iterparse
+from xml.etree.ElementTree import Element, ParseError, fromstring, iterparse
 from xml.sax.saxutils import escape, quoteattr
 
 from sincpro_framework.ddd import exceptions
@@ -43,6 +45,26 @@ DATE_CODE = re.compile(r"[dmyhs]", re.IGNORECASE)
 
 LITERAL = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]')
 """What a number format writes as it is: quoted text, an escaped character, a colour or locale."""
+
+
+@contextmanager
+def _a_workbook() -> Generator[None]:
+    """What is read inside is a workbook, or the file is refused: its zip is damaged or locked, a part
+    is missing — a Word document is a zip too — or what a part says cannot be read."""
+    try:
+        yield
+    except (
+        zipfile.BadZipFile,
+        zlib.error,
+        EOFError,
+        LookupError,
+        ParseError,
+        RuntimeError,
+        ValueError,
+    ) as error:
+        raise exceptions.InvalidValue(
+            "the content is not an Excel workbook (.xlsx)", (), "content"
+        ) from error
 
 
 def _text(element: Element) -> str:
@@ -135,7 +157,8 @@ def _column(reference: str) -> int:
 
 
 def _value(cell: Element, strings: list[str], dates: frozenset[int], epoch: datetime) -> Any:
-    """What one cell shows: its text, number, boolean, date or error; `None` when empty."""
+    """What one cell shows: its text, number, boolean, date or error; `None` when empty. A number
+    no calendar reaches — a telephone under a day's format — stays the number."""
     kind = cell.get("t", "n")
     if kind == "inlineStr":
         inline = cell.find(f"{MAIN}is")
@@ -154,7 +177,8 @@ def _value(cell: Element, strings: list[str], dates: frozenset[int], epoch: date
     if kind == "d":
         return datetime.fromisoformat(raw)
     if int(cell.get("s", "0")) in dates:
-        return epoch + timedelta(days=float(raw))
+        with suppress(OverflowError):
+            return epoch + timedelta(days=float(raw))
     try:
         return int(raw)
     except ValueError:
@@ -169,28 +193,26 @@ def sheet_rows(content: bytes, name: str = "") -> tuple[str, Iterator[tuple[int,
         sheet_rows(workbook, "Missing")     ->  raises InvalidValue("the workbook has no sheet …")
         sheet_rows(b"not a zip")            ->  raises InvalidValue("the content is not an Excel …")
     """
-    try:
+    with _a_workbook():
         archive = zipfile.ZipFile(io.BytesIO(content))
-    except zipfile.BadZipFile as error:
-        raise exceptions.InvalidValue(
-            "the content is not an Excel workbook (.xlsx)", (), "content"
-        ) from error
-    strings = _shared_strings(archive)
-    dates = _date_styles(archive)
-    title, part, epoch = _sheet(archive, name)
+        strings = _shared_strings(archive)
+        dates = _date_styles(archive)
+        title, part, epoch = _sheet(archive, name)
 
     def rows() -> Iterator[tuple[int, list[Any]]]:
         values: list[Any] = []
-        for _, element in iterparse(archive.open(part)):
-            if element.tag == f"{MAIN}c":
-                position = _column(element.get("r", "")) if element.get("r") else len(values)
-                values.extend([None] * (position + 1 - len(values)))
-                values[position] = _value(element, strings, dates, epoch)
-            elif element.tag == f"{MAIN}row":
-                if any(one is not None for one in values):
-                    yield int(element.get("r", "0")), values
-                values = []
-                element.clear()
+        with _a_workbook():
+            for _, element in iterparse(archive.open(part)):
+                if element.tag == f"{MAIN}c":
+                    at = element.get("r")
+                    position = _column(at) if at else len(values)
+                    values.extend([None] * (position + 1 - len(values)))
+                    values[position] = _value(element, strings, dates, epoch)
+                elif element.tag == f"{MAIN}row":
+                    if any(one is not None for one in values):
+                        yield int(element.get("r", "0")), values
+                    values = []
+                    element.clear()
 
     return title, rows()
 

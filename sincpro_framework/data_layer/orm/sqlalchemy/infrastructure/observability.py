@@ -186,8 +186,16 @@ def observe(engine: Engine, database: str, logger: LoggerProxy | None = None) ->
         """Context: `after_cursor_execute` never runs for a statement that raised, so this is
         the only place a failing statement is logged and its span closed. A process told to stop
         in the middle of one (`KeyboardInterrupt`) is not a failure of the database: nothing is
-        reported."""
+        reported. Nor is a connection found closed as it was going to be lent (`pool_pre_ping`),
+        which the pool replaces: a database that restarts would report one per connection."""
         error = context.original_exception
+        if context.is_pre_ping:
+            log.info(
+                "a connection the database had closed was replaced",
+                database=database,
+                error=type(error).__name__,
+            )
+            return
         log.error(
             "sql failed",
             database=database,

@@ -145,7 +145,8 @@ path, DTO, handler, access and role per line. A `ReadOnly` (a `Query` is one) is
 fields in the query string; ids are path `{fields}` of the DTO; an action whose fields are all in
 its path is sent with no body.
 
-`uvicorn my_service.entrypoints.http.app:app`. Who may call each route is the bus's
+`uvicorn my_service.entrypoints.http.app:app --timeout-keep-alive 75`: longer than the gateway in
+front keeps a connection, or a `POST` is lost now and then. Who may call each route is the bus's
 `AccessControl` (see `sincpro-framework-auth`) — open unless a use case restricts it.
 FastAPI is underneath `RestGateway`: the project
 gets its `APIRouter`s and its application. `prefix="/api"` goes before every path a client calls;

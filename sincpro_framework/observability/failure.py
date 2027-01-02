@@ -47,6 +47,11 @@ class CodeLocation:
         return f"{self.module}:{self.line} in {self.function}"
 
 
+def _notes(error: BaseException) -> list[str]:
+    """The `__notes__` of an exception, empty when it has none."""
+    return getattr(error, "__notes__", [])
+
+
 @dataclass(frozen=True)
 class Failure:
     """One failure as the handler that raised it saw it: the error, the DTO, the bus and
@@ -71,11 +76,16 @@ class Failure:
 
     @property
     def summary(self) -> str:
-        """The headline of its log line.
+        """The headline of its log line: the error, and the notes whoever raised it left on it —
+        what its message keeps from the caller, as the words of a database.
 
         "CreateInvoiceFeature failed: KeyError: 'x'"
+        "SaveInvoice failed: DuplicateAggregate: Invoice F-1 collides with a record already
+         stored (UNIQUE constraint failed: invoice.number)"
         """
-        return f"{self.handler} failed: {type(self.error).__name__}: {self.error}"
+        left = [note for note in _notes(self.error) if not note.startswith(NOTE_PREFIX)]
+        said = f"{self.error} ({'; '.join(left)})" if left else str(self.error)
+        return f"{self.handler} failed: {type(self.error).__name__}: {said}"
 
     @property
     def note(self) -> str:
@@ -224,11 +234,6 @@ def _causes(error: BaseException) -> Iterator[BaseException]:
         seen.add(id(current))
         yield current
         current = current.__cause__ or current.__context__
-
-
-def _notes(error: BaseException) -> list[str]:
-    """The `__notes__` of an exception, empty when it has none."""
-    return getattr(error, "__notes__", [])
 
 
 def failure_of(error: BaseException) -> Failure | None:
